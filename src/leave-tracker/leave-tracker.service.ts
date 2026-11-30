@@ -126,6 +126,9 @@ const CELL_SHORT: Record<LeaveTrackerCellCode, string> = {
 
 const DOW_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+// Maternity, Paternity and Adoption leave: not shown on the Leave Balance page, even when the company has them on.
+const BALANCE_PAGE_HIDDEN_CODES = new Set(['ML', 'PTL', 'ADL']);
+
 @Injectable()
 export class LeaveTrackerService {
   constructor(
@@ -961,9 +964,10 @@ export class LeaveTrackerService {
     for (const employee of employees) {
       const balanceEligible = balanceEligibleByEmployee.get(employee.id)!;
 
-      // Balances are still created for every eligible type; only the tracker's view/export skips hidden ones.
+      // Every active leave type the person is eligible for, including ones hidden from the Leave Tracker grid, except
+      // Maternity, Paternity and Adoption leave, which are never listed here even when switched on.
       const leaveBalances = balanceEligible
-        .filter((leaveType) => leaveType.showInLeaveTracker)
+        .filter((leaveType) => !BALANCE_PAGE_HIDDEN_CODES.has(leaveType.code))
         .flatMap((leaveType) => {
           const row =
             existingBalanceByKey.get(`${employee.id}:${leaveType.id}`) ??
