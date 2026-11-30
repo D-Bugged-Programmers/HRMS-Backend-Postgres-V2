@@ -14,6 +14,22 @@ export interface UpfrontCreditLeaveType {
   allocationType: AllocationType;
   annualQuota: number;
   prorateOnJoining: boolean;
+  // rules.prorateHalfMonths: the joining month counts as a full month when they joined on the 1st, half a month when
+  // on the 2nd-15th, none after the 15th (joined 15 June, April-March year -> 9.5 months). Off = the 15th rule.
+  rules?: unknown;
+}
+
+const halfMonths = (leaveType: { rules?: unknown }) =>
+  !!(leaveType.rules as { prorateHalfMonths?: boolean } | null)?.prorateHalfMonths;
+// Months of the year before the first counted part of the joining month, in halves (see prorateHalfMonths).
+function monthsBeforeJoiningHalf(joiningDateStr: string, yearStart: string, yearMonths: number): number {
+  const jy = Number(joiningDateStr.slice(0, 4));
+  const jm = Number(joiningDateStr.slice(5, 7));
+  const jd = Number(joiningDateStr.slice(8, 10));
+  const sy = Number(yearStart.slice(0, 4));
+  const sm = Number(yearStart.slice(5, 7));
+  const part = jd === 1 ? 0 : jd <= 15 ? 0.5 : 1;
+  return Math.min(yearMonths, Math.max(0, (jy - sy) * 12 + (jm - sm) + part));
 }
 
 /**
@@ -57,7 +73,10 @@ export function computeUpfrontCreditInYear(
     joinedInside && shouldProrateOnJoining(leaveType)
       ? Math.max(
           0,
-          bounds.months - monthsBeforeFirstCountedMonth(joiningDateStr, bounds),
+          bounds.months -
+            (halfMonths(leaveType)
+              ? monthsBeforeJoiningHalf(joiningDateStr, bounds.start, bounds.months)
+              : monthsBeforeFirstCountedMonth(joiningDateStr, bounds)),
         )
       : bounds.months;
   return Math.round(((leaveType.annualQuota * counted) / 12) * 100) / 100;
@@ -88,7 +107,9 @@ export function computeUpfrontCredit(
 
   // The 15th rule (see firstCountedMonthIndex): the joining month counts when they joined on or before the 15th,
   // otherwise counting starts the month after.
-  const remainingMonths = Math.max(0, 12 - firstCountedMonthIndex(joiningDate));
+  const remainingMonths = halfMonths(leaveType)
+    ? Math.max(0, 12 - monthsBeforeJoiningHalf(joiningDate.toISOString().slice(0, 10), `${balanceYear}-01-01`, 12))
+    : Math.max(0, 12 - firstCountedMonthIndex(joiningDate));
   return (
     Math.round(((leaveType.annualQuota * remainingMonths) / 12) * 100) / 100
   );
@@ -206,7 +227,11 @@ export function computeCarriedInExpiryFrom(
 ): string | null {
   if (expiryMonths === null || expiryMonths === undefined) return null;
   const d = new Date(`${yearStart}T00:00:00.000Z`);
-  d.setUTCMonth(d.getUTCMonth() + expiryMonths);
+  const whole = Math.floor(expiryMonths);
+  d.setUTCMonth(d.getUTCMonth() + whole);
+  // A half month is 15 days: April + 2.5 expires on 16 June, so the balance can be used up to 15 June.
+  const extraDays = Math.round((expiryMonths - whole) * 30);
+  if (extraDays > 0) d.setUTCDate(d.getUTCDate() + extraDays);
   return d.toISOString().slice(0, 10);
 }
 

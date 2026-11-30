@@ -36,6 +36,14 @@ export interface LeaveRules {
   restrictPrefixSuffixHoliday: boolean;
   maxConsecutiveDays: number | null;
   minGapBetweenRequestsDays: number;
+  // Company leave-policy limits (all optional; unset = no limit):
+  maxRequestsPerYear?: number | null; // separate requests of this type in a year (see requestsYearBasis)
+  requestsYearBasis?: 'CALENDAR' | 'LEAVE_YEAR'; // the year maxRequestsPerYear counts in; default CALENDAR
+  prorateHalfMonths?: boolean; // joining-month proration in half months (see leave-balance-math.ts)
+  onlyOnOptionalHolidays?: boolean; // usable only on the company's optional holidays; the annual quota is how many
+  maxDaysPerMonth?: number | null; // days of this type in any calendar month
+  noOtherLeaveSameMonth?: boolean; // no other leave type in a month this type is taken in
+  creditOnConfirmation?: boolean; // credited only after confirmation (see leave-eligibility.ts)
 }
 
 /**
@@ -572,4 +580,89 @@ export function checkLeaveRules(
   }
 
   return { ok: errors.length === 0, errors, totalDays };
+}
+
+export interface PolicyLeaveRow {
+  leaveTypeId: string;
+  startDate: string;
+  endDate: string;
+  totalDays: number;
+}
+
+// Days of [start, end] that fall in the calendar month `ym` (YYYY-MM), counted as calendar days; a half-day leave is 0.5.
+function daysInMonthOf(start: string, end: string, ym: string, totalDays: number): number {
+  const monthStart = `${ym}-01`;
+  const [y, m] = ym.split('-').map(Number);
+  const monthEnd = `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+  const from = start > monthStart ? start : monthStart;
+  const to = end < monthEnd ? end : monthEnd;
+  if (from > to) return 0;
+  if (totalDays < 1) return totalDays;
+  const span = countDaysInclusive(start, end);
+  // Charged days spread over the calendar days of the leave (sandwich rules can make them differ).
+  return Math.round(((countDaysInclusive(from, to) * totalDays) / span) * 100) / 100;
+}
+
+const monthsOf = (start: string, end: string): string[] => {
+  const out: string[] = [];
+  let y = Number(start.slice(0, 4));
+  let m = Number(start.slice(5, 7));
+  const endKey = end.slice(0, 7);
+  for (;;) {
+    const key = `${y}-${String(m).padStart(2, '0')}`;
+    out.push(key);
+    if (key >= endKey) break;
+    m += 1;
+    if (m > 12) { m = 1; y += 1; }
+  }
+  return out;
+};
+
+/**
+ * The company leave-policy limits that depend on the employee's other leave: at most N requests of this type a calendar
+ * year, at most N days of it in a month, and no other leave type in the same month. `others` are the employee's
+ * pending / approved leaves (any type, the request being changed left out). `otherTypeForbidsMixing` names the leave
+ * types whose own rule forbids mixing, so the rule holds whichever of the two is applied for second.
+ */
+export function checkPolicyLimits(
+  rules: Pick<LeaveRules, 'maxRequestsPerYear' | 'maxDaysPerMonth' | 'noOtherLeaveSameMonth' | 'requestsYearBasis'>,
+  request: { leaveTypeId: string; leaveTypeName: string; startDate: string; endDate: string; totalDays: number },
+  others: PolicyLeaveRow[],
+  otherTypeForbidsMixing: Set<string> = new Set(),
+  // The company's leave year, for requestsYearBasis = LEAVE_YEAR (e.g. April-March). Absent = calendar year.
+  leaveYear?: { keyOf: (date: string) => number; label: (key: number) => string },
+): string[] {
+  const errors: string[] = [];
+  const sameType = others.filter((o) => o.leaveTypeId === request.leaveTypeId);
+  if (rules.maxRequestsPerYear) {
+    const byLeaveYear = rules.requestsYearBasis === 'LEAVE_YEAR' && !!leaveYear;
+    const yearOf = (d: string) => (byLeaveYear ? String(leaveYear!.keyOf(d)) : d.slice(0, 4));
+    const year = yearOf(request.startDate);
+    const taken = sameType.filter((o) => yearOf(o.startDate) === year).length;
+    if (taken >= rules.maxRequestsPerYear) {
+      const name = byLeaveYear ? `leave year ${leaveYear!.label(Number(year))}` : year;
+      errors.push(`${request.leaveTypeName} can be taken at most ${rules.maxRequestsPerYear} time(s) in a ${byLeaveYear ? 'leave' : 'calendar'} year; ${taken} already taken or requested in ${name}.`);
+    }
+  }
+  const months = monthsOf(request.startDate, request.endDate);
+  if (rules.maxDaysPerMonth) {
+    for (const ym of months) {
+      const mine = daysInMonthOf(request.startDate, request.endDate, ym, request.totalDays);
+      const already = sameType.reduce((n, o) => n + daysInMonthOf(o.startDate, o.endDate, ym, o.totalDays), 0);
+      if (mine + already > rules.maxDaysPerMonth + 1e-9) {
+        errors.push(`At most ${rules.maxDaysPerMonth} day(s) of ${request.leaveTypeName} can be taken in a month; ${already} already taken or requested in ${ym.slice(5)}-${ym.slice(0, 4)}.`);
+        break;
+      }
+    }
+  }
+  const mixed = others.filter(
+    (o) =>
+      o.leaveTypeId !== request.leaveTypeId &&
+      (rules.noOtherLeaveSameMonth || otherTypeForbidsMixing.has(o.leaveTypeId)) &&
+      months.some((ym) => daysInMonthOf(o.startDate, o.endDate, ym, Math.max(o.totalDays, 0.5)) > 0),
+  );
+  if (mixed.length > 0) {
+    errors.push('Different leave types cannot be taken in the same month under the leave policy; there is already other leave in that month.');
+  }
+  return errors;
 }

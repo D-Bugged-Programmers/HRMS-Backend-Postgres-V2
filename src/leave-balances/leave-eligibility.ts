@@ -15,8 +15,13 @@ export interface EligibilityLeaveType {
   applicableDepartments: unknown;
   applicableEmployeeTypes: unknown;
   applicableGenders: unknown;
+  // Work location ids / grade names ([] or absent = everyone).
+  applicableWorkLocations?: unknown;
+  applicableGrades?: unknown;
   minServiceMonths: number;
   maxServiceMonths: number | null;
+  // rules.creditOnConfirmation: credited only once the employee is confirmed.
+  rules?: unknown;
 }
 
 export interface EligibilityEmployee {
@@ -24,6 +29,22 @@ export interface EligibilityEmployee {
   employeeType: string;
   joiningDate: Date;
   gender: string | null;
+  // The person's own work location, else their department's; their grade. Absent = not checked (callers that do not
+  // load them), so a location / grade limit never takes leave away by accident.
+  workLocationId?: string | null;
+  department?: { workLocationId?: string | null } | null;
+  gradeLevel?: string | null;
+  // For a type credited on confirmation. Left out = treated as confirmed (callers that do not load it).
+  employmentStatus?: string | null;
+  confirmationDate?: Date | string | null;
+}
+
+// Still before confirmation: on probation (or its extension) or onboarding, with no confirmation date recorded.
+const NOT_CONFIRMED = new Set(['ONBOARDING', 'PROBATION', 'EXTENDED_PROBATION']);
+export function isConfirmed(employee: EligibilityEmployee): boolean {
+  if (employee.confirmationDate) return true;
+  if (employee.employmentStatus === undefined) return true;
+  return !NOT_CONFIRMED.has(String(employee.employmentStatus ?? ''));
 }
 
 // Inclusive of the joining month itself, matching the original release's
@@ -60,7 +81,19 @@ export function isEligible(
   if (!matchesListFilter(leaveType.applicableGenders, employee.gender)) {
     return false;
   }
+  if (employee.workLocationId !== undefined || employee.department !== undefined) {
+    const location = employee.workLocationId ?? employee.department?.workLocationId ?? null;
+    if (!matchesListFilter(leaveType.applicableWorkLocations, location)) return false;
+  }
+  if (employee.gradeLevel !== undefined && !matchesListFilter(leaveType.applicableGrades, employee.gradeLevel)) {
+    return false;
+  }
 
+  // Credited on confirmation (e.g. Privilege Leave): nothing while still on probation; once confirmed, the usual
+  // pro-rata from the joining date applies.
+  if ((leaveType.rules as { creditOnConfirmation?: boolean } | null)?.creditOnConfirmation && !isConfirmed(employee)) {
+    return false;
+  }
   const service = monthsOfService(employee.joiningDate, asOf);
   if (service < leaveType.minServiceMonths) return false;
   if (

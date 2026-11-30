@@ -1404,6 +1404,9 @@ model LeaveType {
   applicableDepartments   Json @default("[]")
   applicableEmployeeTypes Json @default("[]")
   applicableGenders       Json @default("[]")
+  // Work location ids / grade names this type is for ([] = everyone); the person's own location, else their department's.
+  applicableWorkLocations Json @default("[]")
+  applicableGrades        Json @default("[]")
   minServiceMonths        Int  @default(0)
   maxServiceMonths        Int?
 

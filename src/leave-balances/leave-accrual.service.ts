@@ -175,7 +175,7 @@ export class LeaveAccrualService {
         joiningDate: true,
         departmentId: true,
         employeeType: true,
-        gender: true,
+        gender: true, employmentStatus: true, workLocationId: true, gradeLevel: true, department: { select: { workLocationId: true } }, confirmationDate: true,
       },
     });
     const touched = new Set<string>();

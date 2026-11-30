@@ -13,6 +13,7 @@ import {
   MaxLength,
   Min,
   ValidateNested,
+  IsUUID,
 } from 'class-validator';
 import {
   AllocationType,
@@ -164,6 +165,18 @@ export class CreateLeaveTypeDto {
   @IsArray()
   @IsEnum(Gender, { each: true })
   applicableGenders?: string[];
+
+  @ApiPropertyOptional({ type: [String], description: '[] = every work location; values are work location ids' })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('all', { each: true })
+  applicableWorkLocations?: string[];
+
+  @ApiPropertyOptional({ type: [String], description: '[] = every grade; values are grade names' })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  applicableGrades?: string[];
 
   @ApiPropertyOptional({ default: 0 })
   @IsOptional()

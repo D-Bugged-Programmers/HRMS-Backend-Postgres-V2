@@ -55,6 +55,8 @@ import { ListLeavesQueryDto } from './dto/list-leaves-query.dto';
 import { TeamCalendarQueryDto } from './dto/team-calendar-query.dto';
 import {
   checkLeaveRules,
+  checkPolicyLimits,
+  addDaysStr,
   applicationDocumentRule,
   chargedDatesInclusive,
   chargedKindsOf,
@@ -1933,7 +1935,7 @@ export class LeavesService {
     // ineligible employee (e.g. wrong gender/department, or below
     // minServiceMonths) could apply directly by leaveType id and the
     // request would silently proceed.
-    if (!opts?.importing && !isEligible(leaveType, actor)) {
+    if (!opts?.importing && !isEligible(leaveType, { ...actor, department: actor.departmentId ? await this.scopedPrisma.department.findFirst({ where: { id: actor.departmentId, organizationId }, select: { workLocationId: true } }) : null })) {
       throw new ForbiddenException('You are not eligible for this leave type.');
     }
 
@@ -2000,6 +2002,8 @@ export class LeavesService {
             endDate: true,
             isHalfDay: true,
             halfDaySession: true,
+            leaveTypeId: true,
+            totalDays: true,
           },
         }),
         actor.departmentId
@@ -2074,6 +2078,48 @@ export class LeavesService {
     );
     if (!ruleResult.ok) {
       throw new BadRequestException(ruleResult.errors.join(' '));
+    }
+    // Optional holiday quota: a type kept for optional holidays can be taken only on them (the employee's company-wide
+    // or own-department optional holidays), one day each; its yearly quota is how many they may pick.
+    if (!opts?.importing && (rules as { onlyOnOptionalHolidays?: boolean }).onlyOnOptionalHolidays) {
+      const optional = await this.scopedPrisma.holiday.findMany({
+        where: {
+          organizationId,
+          isActive: true,
+          isOptional: true,
+          date: { gte: dto.startDate, lte: dto.endDate },
+          OR: actor.departmentId ? [{ departmentId: null }, { departmentId: actor.departmentId }] : [{ departmentId: null }],
+        },
+        select: { date: true },
+      });
+      const optionalDates = new Set(optional.map((h) => h.date));
+      const notOptional: string[] = [];
+      for (let d = dto.startDate; d <= dto.endDate; d = addDaysStr(d, 1)) if (!optionalDates.has(d)) notOptional.push(d);
+      if (notOptional.length) {
+        throw new BadRequestException(`${leaveType.name} can be taken only on optional holidays; ${notOptional.slice(0, 3).join(', ')} ${notOptional.length === 1 ? 'is' : 'are'} not one.`);
+      }
+    }
+    // Company leave-policy limits on the employee's other leave (requests a year, days a month, no mixing of types in a
+    // month). Leave imported from an old system is not held to them.
+    if (!opts?.importing) {
+      const mixingTypes = await this.scopedPrisma.leaveType.findMany({
+        where: { organizationId, isActive: true },
+        select: { id: true, rules: true },
+      });
+      const forbidMixing = new Set(
+        mixingTypes.filter((t) => (t.rules as { noOtherLeaveSameMonth?: boolean } | null)?.noOtherLeaveSameMonth).map((t) => t.id),
+      );
+      const policyErrors = checkPolicyLimits(
+        rules,
+        { leaveTypeId: leaveType.id, leaveTypeName: leaveType.name, startDate: dto.startDate, endDate: dto.endDate, totalDays: ruleResult.totalDays },
+        otherLeaves.map((l) => ({ leaveTypeId: l.leaveTypeId, startDate: l.startDate, endDate: l.endDate, totalDays: l.totalDays })),
+        forbidMixing,
+        await (async () => {
+          const yc = await getLeaveYearConfig(this.scopedPrisma, organizationId);
+          return { keyOf: (d: string) => leaveYearOf(d, yc), label: (k: number) => leaveYearLabel(k, yc) };
+        })(),
+      );
+      if (policyErrors.length) throw new BadRequestException(policyErrors.join(' '));
     }
     // A day whose leave request was REJECTED cannot be asked for again (a rejected record is kept as it is; only a new request is refused).
     // Checked for every date of the range, so the message can name the date(s). Leave imported from an old system is not held to it.

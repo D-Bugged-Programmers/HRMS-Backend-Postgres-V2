@@ -94,6 +94,50 @@ export class LeaveRulesDto {
   @IsOptional()
   @IsInt()
   minGapBetweenRequestsDays?: number;
+
+  // At most this many requests of this type in a calendar year (e.g. PL in at most 2 separate periods). null = no limit.
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  maxRequestsPerYear?: number | null;
+
+  // The year maxRequestsPerYear counts in: the calendar year (default) or the company's leave year.
+  @ApiPropertyOptional({ enum: ['CALENDAR', 'LEAVE_YEAR'] })
+  @IsOptional()
+  @IsIn(['CALENDAR', 'LEAVE_YEAR'])
+  requestsYearBasis?: 'CALENDAR' | 'LEAVE_YEAR';
+
+  // Joining-month proration in half months: joined on the 1st = full month, 2nd-15th = half, after the 15th = none.
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  prorateHalfMonths?: boolean;
+
+  // Optional holiday quota: this type can be used only on the company's optional holidays (the annual quota = how many).
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  onlyOnOptionalHolidays?: boolean;
+
+  // At most this many days of this type in any calendar month (e.g. CL up to 2 days a month). null = no limit.
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsNumber()
+  @Min(0.5)
+  maxDaysPerMonth?: number | null;
+
+  // No other leave type may be taken in a month this type is taken in (and the other way round).
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  noOtherLeaveSameMonth?: boolean;
+
+  // Credited only once the employee is confirmed (off probation); the credit is then pro-rated from the joining date.
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  creditOnConfirmation?: boolean;
 }
 
 export class CarryForwardDto {
@@ -109,9 +153,13 @@ export class CarryForwardDto {
   @Max(365)
   maxDays?: number;
 
+  // Months after the leave year starts when the carried-in balance lapses; halves allowed (2.5 = 15 days into the third
+  // month, e.g. April + 2.5 = usable to 15 June).
   @ApiPropertyOptional()
   @IsOptional()
-  @IsInt()
+  @IsNumber()
+  @Min(0)
+  @Max(24)
   expiryMonths?: number | null;
 }
 

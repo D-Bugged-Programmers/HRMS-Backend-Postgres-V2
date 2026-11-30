@@ -359,6 +359,8 @@ export class LeaveTypesService {
         applicableDepartments: dto.applicableDepartments ?? [],
         applicableEmployeeTypes: dto.applicableEmployeeTypes ?? [],
         applicableGenders: dto.applicableGenders ?? [],
+        applicableWorkLocations: dto.applicableWorkLocations ?? [],
+        applicableGrades: dto.applicableGrades ?? [],
         minServiceMonths: dto.minServiceMonths ?? 0,
         maxServiceMonths: dto.maxServiceMonths,
         salaryImpactPercent: dto.salaryImpactPercent ?? 100,
@@ -527,6 +529,8 @@ export class LeaveTypesService {
           ...(dto.applicableGenders !== undefined && {
             applicableGenders: dto.applicableGenders,
           }),
+          ...(dto.applicableWorkLocations !== undefined && { applicableWorkLocations: dto.applicableWorkLocations }),
+          ...(dto.applicableGrades !== undefined && { applicableGrades: dto.applicableGrades }),
           ...(dto.minServiceMonths !== undefined && {
             minServiceMonths: dto.minServiceMonths,
           }),

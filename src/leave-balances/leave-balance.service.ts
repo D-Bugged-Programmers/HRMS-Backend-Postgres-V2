@@ -212,7 +212,7 @@ export class LeaveBalanceService {
         joiningDate: true,
         departmentId: true,
         employeeType: true,
-        gender: true,
+        gender: true, employmentStatus: true, workLocationId: true, gradeLevel: true, department: { select: { workLocationId: true } }, confirmationDate: true,
       },
     });
     const eligible = employees.filter(
@@ -544,6 +544,8 @@ export class LeaveBalanceService {
   ): Promise<LeaveType[]> {
     const employee = await this.scopedPrisma.user.findFirst({
       where: { id: employeeId, organizationId },
+      // Their department's work location, for a leave type limited to locations.
+      include: { department: { select: { workLocationId: true } } },
     });
     if (!employee) throw new NotFoundException('Employee not found.');
 

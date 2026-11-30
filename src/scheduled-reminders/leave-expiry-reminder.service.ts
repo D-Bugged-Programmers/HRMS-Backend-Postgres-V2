@@ -3,7 +3,8 @@
 // Responsibilities: runs daily and, 30 days before the lapse date and then every Monday until it, sends each
 // affected employee one message listing (a) year-end lapse: days above what the leave type lets them carry forward
 // (all of it if carry-forward is off), noting encashment when allowed, and (b) carried-in days that expire within
-// 30 days (LeaveBalance.carriedInExpiresOn). Leave years are calendar years, so year-end is 31 December.
+// 30 days (LeaveBalance.carriedInExpiresOn), and (c) comp-off with days left that expires within 7 days. Year-end is
+// the end of the company's leave year.
 // Important: respects the org-wide carry-forward/encashment switches; unlimited, no-allocation and comp-off types
 // never lapse; the title carries the date so a re-run the same day is a no-op.
 import { keepModuleEnabled } from '../module-access/module-gate';
@@ -14,7 +15,7 @@ import {
 } from '../leave-balances/leave-year';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { AllocationType, NotificationCategory } from '@prisma/client';
+import { AllocationType, CompOffStatus, NotificationCategory } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { todayInOrgTz } from '../common/org-date';
@@ -180,6 +181,33 @@ export class LeaveExpiryReminderService {
           );
         }
       }
+    }
+
+    // Comp-off about to expire (in the next 7 days) with days still unused: added to the same message.
+    const weekAhead = new Date(new Date(`${today}T00:00:00.000Z`).getTime() + 7 * 86400000).toISOString().slice(0, 10);
+    const expiringCompOffs = await this.scopedPrisma.compOff.findMany({
+      where: {
+        organizationId,
+        status: { in: [CompOffStatus.APPROVED, CompOffStatus.PARTIALLY_AVAILED] },
+        expiryDate: { gt: today, lte: weekAhead },
+        employee: { isActive: true },
+      },
+      select: {
+        employeeId: true,
+        daysEarned: true,
+        daysAvailed: true,
+        expiryDate: true,
+        employee: { select: { id: true, name: true, email: true, notificationPreferences: true } },
+      },
+    });
+    for (const c of expiringCompOffs) {
+      const left = Math.round((c.daysEarned - c.daysAvailed) * 100) / 100;
+      if (left <= 0 || !c.expiryDate) continue;
+      const daysLeft = leaveExpiryDaysLeft(today, c.expiryDate) ?? 7;
+      const entry = perEmployee.get(c.employeeId) ?? { employee: c.employee, lines: [] as string[], daysLeft };
+      entry.lines.push(`Comp-off: ${left} day(s) expire on ${formatDateDisplay(c.expiryDate, c.expiryDate)}`);
+      entry.daysLeft = Math.min(entry.daysLeft, daysLeft);
+      perEmployee.set(c.employeeId, entry);
     }
 
     const displayToday = formatDateDisplay(today, '');
