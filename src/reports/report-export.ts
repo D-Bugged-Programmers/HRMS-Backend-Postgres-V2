@@ -322,8 +322,78 @@ export function renderPdfTable(
   doc.end();
 }
 
+// Every date in a report reads DD-MM-YYYY: a YYYY-MM-DD string, and a date-time (a Date or an ISO string) as
+// DD-MM-YYYY HH:mm in the organization's timezone (a value at exactly midnight UTC is a stored date, shown date only).
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DATE_WITH_TIME = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})(:\d{2})?$/;
+const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+function formatInstant(d: Date, timeZone: string): string {
+  if (Number.isNaN(d.getTime())) return '';
+  if (d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0) {
+    return `${pad2(d.getUTCDate())}-${pad2(d.getUTCMonth() + 1)}-${d.getUTCFullYear()}`;
+  }
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(d)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.day}-${parts.month}-${parts.year} ${parts.hour}:${parts.minute}`;
+}
+export function reportDateValue(value: unknown, timeZone = 'Asia/Kolkata'): unknown {
+  if (value instanceof Date) return formatInstant(value, timeZone);
+  if (typeof value !== 'string') return value;
+  const m = DATE_ONLY.exec(value);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  const t = DATE_WITH_TIME.exec(value);
+  if (t) return `${t[3]}-${t[2]}-${t[1]} ${t[4]}`;
+  if (ISO_DATETIME.test(value)) return formatInstant(new Date(value), timeZone);
+  return value;
+}
+// A code such as WEEKLY_OFF or PAYROLL_TEMPLATE_SET_DEFAULT in a status / role / type / action column reads as words.
+const CODE_COLUMN = /^(status|role|action|type|source|.* status|.* type|leave type code)$/i;
+const CODE_VALUE = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/;
+const KEEP_UPPER = new Set(['HR', 'PF', 'ESI', 'ESIC', 'PT', 'LWF', 'NPS', 'TDS', 'CTC', 'LOP', 'WFH', 'OT', 'UAN', 'PAN', 'HRA', 'DA', 'EMI', 'ID']);
+export function readableCode(v: string): string {
+  const words = v.split('_').map((w) => (KEEP_UPPER.has(w) ? w : w.toLowerCase()));
+  const text = words.join(' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+// Details stored as JSON ({"module":"PF","effectiveFrom":"2026-12-01"}) read as "Module: PF; Effective from: 01-12-2026".
+function readableJson(v: string, timeZone?: string): string {
+  try {
+    const obj = JSON.parse(v);
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return v;
+    return Object.entries(obj)
+      .filter(([, x]) => x !== null && x !== undefined && x !== '')
+      .map(([k, x]) => {
+        const key = k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+        const val = typeof x === 'object' ? JSON.stringify(x) : String(reportDateValue(x, timeZone));
+        return `${key.charAt(0).toUpperCase()}${key.slice(1)}: ${val}`;
+      })
+      .join('; ');
+  } catch {
+    return v;
+  }
+}
+function readableCell(header: string, value: unknown, timeZone?: string): unknown {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number') return Number.isFinite(value) && !Number.isInteger(value) ? Math.round(value * 100) / 100 : value;
+  if (typeof value === 'string') {
+    if (value.startsWith('{') && value.endsWith('}')) return readableJson(value, timeZone);
+    if (CODE_COLUMN.test(header) && CODE_VALUE.test(value) && value.length > 1) return readableCode(value);
+  }
+  return reportDateValue(value, timeZone);
+}
+
+// Dates written inside text (a subtitle such as "in force on 2026-11-30").
+const reportDatesInText = (text: string) => text.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$3-$2-$1');
+
 export interface SendReportInput {
   title: string;
+  // The organization's timezone, for date-times (see reportDateValue). Defaults to India.
+  timeZone?: string;
   subtitle?: string;
   // Org's Branding > Report Logo, already read as bytes — see
   // report-branding.ts's sendReportBranded(), the entry point every
@@ -355,8 +425,13 @@ export async function sendReport(
     rows,
     filename,
     format,
+    timeZone,
   }: SendReportInput,
 ): Promise<void> {
+  // Readable in every format: dates DD-MM-YYYY, codes as words, Yes / No, no raw JSON, numbers to 2 decimals.
+  const headerOf = new Map(columns.map((c) => [c.key, c.header]));
+  rows = rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, readableCell(headerOf.get(k) ?? k, v, timeZone)])));
+  if (subtitle) subtitle = reportDatesInText(subtitle);
   // The report's own columns are the menu for the column picker: ?listColumns=1 answers with them instead of a file, and ?cols=a,b
   // keeps only those (in the report's own order). Unknown keys are ignored; if none match, every column is kept.
   const asked = (res as { locals?: { reportColumns?: { cols: string[]; list: boolean } } }).locals?.reportColumns;

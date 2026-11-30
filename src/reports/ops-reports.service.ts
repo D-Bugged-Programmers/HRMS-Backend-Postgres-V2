@@ -29,8 +29,8 @@ import type { ReportPayload } from './reports.service';
 type Actor = Omit<User, 'password'>;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const iso = (d: Date | null | undefined) =>
-  d ? d.toISOString().slice(0, 16).replace('T', ' ') : '';
+// A date-time is handed to the export as is: sendReport writes it as DD-MM-YYYY HH:mm in the organization's timezone.
+const iso = (d: Date | null | undefined): Date | string => d ?? '';
 const label = (v: string) =>
   v
     .toLowerCase()

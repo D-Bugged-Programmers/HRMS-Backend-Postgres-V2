@@ -3523,6 +3523,25 @@ export class PayrollService {
   // Months whose regular payslip has been worked out but not yet finalised (locked), for the caller's own record -
   // the employee cannot open these (see EMPLOYEE_VISIBLE_STATUSES), so the list carries only month and year: no
   // amounts, no status detail. A DRAFT row has no figures yet and is not counted.
+  // The latest month whose regular payroll is done (every run LOCKED or PAID), so the Payroll screen can open on the month
+  // after it. Null when no month is done yet.
+  async lastCompletedPeriod(organizationId: string): Promise<{ month: number; year: number } | null> {
+    const runs = await this.scopedPrisma.payrollRun.groupBy({
+      by: ['year', 'month', 'status'],
+      where: { organizationId, isFinalSettlement: false },
+      _count: { _all: true },
+    });
+    const byPeriod = new Map<string, { month: number; year: number; open: boolean }>();
+    for (const r of runs) {
+      const key = `${r.year}-${String(r.month).padStart(2, '0')}`;
+      const cur = byPeriod.get(key) ?? { month: r.month, year: r.year, open: false };
+      if (r.status !== PayrollRunStatus.LOCKED && r.status !== PayrollRunStatus.PAID) cur.open = true;
+      byPeriod.set(key, cur);
+    }
+    const done = [...byPeriod.entries()].filter(([, v]) => !v.open).sort(([a], [b]) => b.localeCompare(a));
+    return done.length ? { month: done[0][1].month, year: done[0][1].year } : null;
+  }
+
   async pendingPayslipMonths(actor: Actor, organizationId: string) {
     const runs = await this.scopedPrisma.payrollRun.findMany({
       where: {

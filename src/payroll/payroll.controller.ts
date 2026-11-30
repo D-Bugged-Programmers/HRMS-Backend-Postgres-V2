@@ -209,6 +209,15 @@ export class PayrollController {
     res.send(buffer);
   }
 
+  // The latest month whose payroll is done (all runs locked or paid): the Payroll screen opens on the month after it.
+  // Declared before ':id' so it is not read as a payroll run id.
+  @Get('last-completed')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  lastCompleted(@CurrentUser() caller: Caller) {
+    return this.payrollService.lastCompletedPeriod(caller.organizationId);
+  }
+
   // The months whose payslip exists but is not final yet (calculated / verified / approved) - month and year only, no
   // amounts - so the app can say "being finalised" instead of leaving the employee guessing. Own months only; any
   // authenticated caller. Registered before ':id' so it is not read as a payslip id.

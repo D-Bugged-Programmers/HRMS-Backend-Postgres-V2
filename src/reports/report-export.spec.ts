@@ -176,3 +176,30 @@ describe('Sr. No. and wrapping', () => {
     expect(listed).toEqual({ columns: [{ key: 'name', header: 'Name' }, { key: 'notes', header: 'Notes' }] });
   });
 });
+
+describe('report dates', () => {
+  it('reads DD-MM-YYYY (date-times in the organization timezone)', async () => {
+    const { reportDateValue } = jest.requireActual('./report-export');
+    expect(reportDateValue('2026-11-27')).toBe('27-11-2026');
+    expect(reportDateValue(new Date('2026-04-01T00:00:00.000Z'))).toBe('01-04-2026');
+    expect(reportDateValue('2026-11-27T04:20:00.000Z', 'Asia/Kolkata')).toBe('27-11-2026 09:50');
+    expect(reportDateValue('DP-00001')).toBe('DP-00001');
+    expect(reportDateValue(1500)).toBe(1500);
+  });
+});
+
+describe('readable report cells', () => {
+  it('turns codes into words, booleans into Yes / No and JSON into text', async () => {
+    let body = '';
+    const res = { setHeader: () => undefined, send: (b: Buffer) => { body = b.toString('utf8'); } };
+    await sendReport(res as never, {
+      title: 'T',
+      columns: [{ header: 'Status', key: 's' }, { header: 'Role', key: 'r' }, { header: 'Active', key: 'a' }, { header: 'Details', key: 'd' }, { header: 'Code', key: 'c' }],
+      rows: [{ s: 'WEEKLY_OFF', r: 'HR', a: true, d: '{"module":"PF","effectiveFrom":"2026-12-01"}', c: 'LWF_EMPLOYER' }],
+      filename: 'f',
+      format: 'csv',
+    });
+    const line = body.replace(/^﻿/, '').split('\n')[1];
+    expect(line).toBe('Weekly off,HR,Yes,Module: PF; Effective from: 01-12-2026,LWF_EMPLOYER');
+  });
+});

@@ -22,7 +22,7 @@ export async function sendReportBranded(
 ): Promise<void> {
   const org = await scopedPrisma.organization.findFirst({
     where: { id: organizationId },
-    select: { reportLogoUrl: true, companyLogoUrl: true, watermarkLogo: true },
+    select: { reportLogoUrl: true, companyLogoUrl: true, watermarkLogo: true, timezone: true },
   });
   // The Report Logo when one was uploaded, otherwise the company logo - an org that only ever set the company logo
   // (the common case) still gets a logo and, if enabled, the watermark on its reports, as payslips and letters do.
@@ -34,6 +34,7 @@ export async function sendReportBranded(
     ...input,
     logoBuffer,
     watermarkEnabled: org?.watermarkLogo ?? false,
+    timeZone: input.timeZone ?? org?.timezone ?? 'Asia/Kolkata',
   });
 }
 
