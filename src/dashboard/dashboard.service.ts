@@ -1255,6 +1255,10 @@ export class DashboardService {
         employeeId: r.employee.employeeId,
         profileImage: r.employee.profileImage ?? null,
         summary: `Reimbursement (${r.amount})`,
+        // What the employee wrote on the claim, with its category, so the approver can read it without opening the claim.
+        reason: [r.category && r.category !== 'OTHER' ? `${r.category.charAt(0)}${r.category.slice(1).toLowerCase()}` : null, r.description?.trim() || null]
+          .filter(Boolean)
+          .join(' · ') || null,
         date: r.claimDate,
         endDate: null as string | null,
         requestedAt: r.createdAt,
@@ -1295,6 +1299,7 @@ export class DashboardService {
               employeeId: r.employee.employeeId,
               profileImage: r.employee.profileImage ?? null,
               summary: 'Withdrawal of approved resignation',
+              reason: r.withdrawalReason?.trim() || null,
               date: (r.withdrawalRequestedAt ?? r.createdAt)
                 .toISOString()
                 .slice(0, 10),
@@ -1308,6 +1313,7 @@ export class DashboardService {
               employeeId: r.employee.employeeId,
               profileImage: r.employee.profileImage ?? null,
               summary: 'Resignation, last working day',
+              reason: r.reason?.trim() || null,
               date: r.requestedLwd,
               endDate: null as string | null,
               requestedAt: r.createdAt,

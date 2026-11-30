@@ -589,6 +589,10 @@ model User {
   // This person's own weekly offs, replacing their department's (null = follow the department). The same shape as
   // Department.weeklyOffs: weekday numbers (0=Sunday..6=Saturday), or { day, occurrences } for e.g. the 2nd/4th Saturday.
   weeklyOffsOverride            Json?
+  // This person's own work schedule, replacing their department's (null = follow the department). A shift rule naming
+  // them and their own weekly offs still win over it. See attendance/shift-rules.ts (shiftDepartmentFor).
+  workScheduleId                String?
+  workSchedule                  WorkSchedule?                     @relation("UserWorkSchedule", fields: [workScheduleId], references: [id])
   exitDate                      String?
   subordinates                  User[]   @relation("ReportingManager")
 
@@ -715,6 +719,7 @@ model User {
   @@index([departmentId])
   @@index([organizationId, reportingManagerId])
   @@index([organizationId, employmentStatus])
+  @@index([workScheduleId])
   @@index([organizationId, workLocationId])
   @@map("users")
 }
@@ -1145,6 +1150,8 @@ model WorkSchedule {
   isActive Boolean @default(true)
 
   departments Department[]
+  // People on this schedule themselves (see User.workScheduleId).
+  employees   User[]       @relation("UserWorkSchedule")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

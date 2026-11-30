@@ -6,6 +6,7 @@
 // whole scoped list.
 // Important: No new data models — everything here is a read/derivation over Attendance, Leave+LeaveType,
 // Holiday, LeaveBalance, and CompOff, exactly as those already exist.
+import { round2 } from '../common/round';
 import { showsAsWfh } from './wfh-cell';
 import { markPendingLeave } from './pending-leave-cells';
 import { holidayInEffect } from '../holidays/holiday-in-effect';
@@ -807,7 +808,7 @@ export class LeaveTrackerService {
           name: l.leaveType.name,
           days: 0,
         };
-        cur.days += days;
+        cur.days = round2(cur.days + days);
         byType.set(l.leaveType.code, cur);
         takenInPeriod.set(l.employeeId, byType);
       }

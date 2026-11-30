@@ -589,7 +589,7 @@ export class AttendanceService {
   ) {
     const employee = await db.user.findFirst({
       where: { id: employeeId, organizationId },
-      include: { department: true },
+      include: { department: true, workSchedule: true },
     });
     if (!employee) throw new NotFoundException('Employee not found.');
 
@@ -1031,7 +1031,7 @@ export class AttendanceService {
           isActive: true,
           ...(employeeIds?.length ? { id: { in: employeeIds } } : { departmentId: { in: departmentIds } }),
         },
-        select: { id: true, gender: true, departmentId: true, joiningDate: true, exitDate: true, weeklyOffsOverride: true },
+        select: { id: true, gender: true, departmentId: true, joiningDate: true, exitDate: true, weeklyOffsOverride: true, workSchedule: true },
       });
       if (employees.length === 0) return { updated: 0 };
       const lockedRuns = await this.scopedPrisma.payrollRun.findMany({
@@ -1438,7 +1438,7 @@ export class AttendanceService {
   ): Promise<ShiftConfig> {
     const employee = await this.scopedPrisma.user.findFirst({
       where: { id: employeeId, organizationId },
-      include: { department: true },
+      include: { department: true, workSchedule: true },
     });
     const org = await this.prisma.organization.findUnique({
       where: { id: organizationId },
@@ -2644,7 +2644,7 @@ export class AttendanceService {
     const [employee, org] = await Promise.all([
       this.scopedPrisma.user.findFirst({
         where: { id: actor.id, organizationId },
-        include: { department: true },
+        include: { department: true, workSchedule: true },
       }),
       this.scopedPrisma.organization.findFirst({
         where: { id: organizationId },
@@ -3218,7 +3218,7 @@ export class AttendanceService {
     if (actor.role !== Role.EMPLOYEE && !(await inReviewerScope(this.scopedPrisma, actor, organizationId, employeeId))) {
       throw new ForbiddenException('You can only view attendance for the people you look after.');
     }
-    const employee = await this.scopedPrisma.user.findFirst({ where: { id: employeeId, organizationId }, include: { department: true } });
+    const employee = await this.scopedPrisma.user.findFirst({ where: { id: employeeId, organizationId }, include: { department: true, workSchedule: true } });
     if (!employee) throw new NotFoundException('Employee not found.');
     const [record, overtime, org] = await Promise.all([
       this.scopedPrisma.attendance.findFirst({ where: { organizationId, employeeId, date } }),
@@ -3609,7 +3609,7 @@ export class AttendanceService {
           departmentId: true,
           createdAt: true,
           exitDate: true,
-          weeklyOffsOverride: true,
+          weeklyOffsOverride: true, workSchedule: true,
         },
       }),
       this.scopedPrisma.attendance.findMany({
@@ -4481,7 +4481,7 @@ export class AttendanceService {
     const [employee, org] = await Promise.all([
       this.scopedPrisma.user.findFirst({
         where: { id: row.employeeId, organizationId },
-        include: { department: true },
+        include: { department: true, workSchedule: true },
       }),
       this.prisma.organization.findUnique({ where: { id: organizationId } }),
     ]);
@@ -5106,7 +5106,7 @@ export class AttendanceService {
             gender: true,
             departmentId: true,
             department: true,
-            weeklyOffsOverride: true,
+            weeklyOffsOverride: true, workSchedule: true,
           },
         })
       : [];
@@ -5617,11 +5617,7 @@ export class AttendanceService {
     if (from > today || (genders.length === 0 && employeeIds.length === 0)) {
       return { updated: 0, locked: [] };
     }
-    const rows = await this.scopedPrisma.attendance.findMany({
-      where: {
-        organizationId,
-        date: { gte: from, lte: today },
-        OR: [
+    return this.rejudgeRecorded(organizationId, from, today, [
           ...(genders.length
             ? [
                 {
@@ -5633,8 +5629,38 @@ export class AttendanceService {
               ]
             : []),
           ...(employeeIds.length ? [{ employeeId: { in: employeeIds } }] : []),
-        ],
-      },
+    ]);
+  }
+
+  // A shift changed (a department's shift or work schedule, or a shift rule): the days already recorded this month are judged
+  // again under the new timings, so Late / Early out / status follow them. Runs after the save without holding it up; days in a
+  // locked or paid payroll month are left as they are. Scope: the departments and / or people the change touches, or everyone.
+  recalculateAfterShiftChange(
+    organizationId: string,
+    scope: { departmentIds?: string[]; employeeIds?: string[]; everyone?: boolean },
+  ): void {
+    void (async () => {
+      const today = todayInOrgTz(await this.getOrgTimezone(organizationId));
+      const from = `${today.slice(0, 8)}01`;
+      const or: Prisma.AttendanceWhereInput[] = scope.everyone
+        ? []
+        : [
+            ...(scope.departmentIds?.length ? [{ employee: { departmentId: { in: scope.departmentIds } } }] : []),
+            ...(scope.employeeIds?.length ? [{ employeeId: { in: scope.employeeIds } }] : []),
+          ];
+      if (!scope.everyone && or.length === 0) return;
+      await this.rejudgeRecorded(organizationId, from, today, scope.everyone ? null : or);
+    })().catch((err) => this.logger.warn(`Attendance recalculation after a shift change failed: ${String(err)}`));
+  }
+
+  private async rejudgeRecorded(
+    organizationId: string,
+    from: string,
+    to: string,
+    or: Prisma.AttendanceWhereInput[] | null,
+  ): Promise<{ updated: number; locked: { name: string; date: string }[] }> {
+    const rows = await this.scopedPrisma.attendance.findMany({
+      where: { organizationId, date: { gte: from, lte: to }, ...(or ? { OR: or } : {}) },
       select: { employeeId: true, date: true, employee: { select: { name: true } } },
       take: 20000,
     });
@@ -5707,7 +5733,7 @@ export class AttendanceService {
         organizationId,
         id: { in: [...new Set(rows.map((r) => r.employeeId))] },
       },
-      include: { department: true },
+      include: { department: true, workSchedule: true },
     });
     const employeeById = new Map(employees.map((e) => [e.id, e]));
     const recalcShiftRules = await this.shiftRulesOf(this.scopedPrisma, organizationId);
@@ -5808,7 +5834,7 @@ export class AttendanceService {
           isActive: true,
           role: { in: [Role.HR, Role.ADMIN] },
         },
-        include: { department: true },
+        include: { department: true, workSchedule: true },
         orderBy: { employeeId: 'asc' },
       }),
       this.prisma.organization.findUnique({ where: { id: organizationId } }),

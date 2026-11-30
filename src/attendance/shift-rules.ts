@@ -25,6 +25,45 @@ export interface ShiftPerson {
   id?: string | null;
   gender?: Gender | null;
   departmentId?: string | null;
+  // The person's own work schedule (User.workScheduleId), replacing their department's shift when set.
+  workSchedule?: PersonSchedule | null;
+}
+
+export interface PersonSchedule {
+  startTime: string;
+  endTime: string;
+  breakMinutes: number;
+  workingDays: unknown;
+  alternateWeeklyOffs: unknown;
+  isFlexible: boolean;
+  flexFullDayHours: number | null;
+  flexHalfDayHours: number | null;
+}
+
+// A work schedule's working days and alternate offs as weekly offs (the same as WorkSchedulesService.assign writes onto a
+// department): every day not worked and not alternately off, plus the alternate offs.
+function scheduleWeeklyOffs(s: PersonSchedule): unknown[] {
+  const working = Array.isArray(s.workingDays) ? (s.workingDays as number[]) : [1, 2, 3, 4, 5];
+  const alternate = Array.isArray(s.alternateWeeklyOffs) ? (s.alternateWeeklyOffs as { day: number }[]) : [];
+  const altDays = new Set(alternate.map((a) => a.day));
+  return [...[0, 1, 2, 3, 4, 5, 6].filter((d) => !working.includes(d) && !altDays.has(d)), ...alternate];
+}
+
+// The department's shift fields with the person's own schedule laid over them (timing, break, weekly offs, flexible hours).
+// Without a department the schedule is laid over the company default (thresholds come from the organization).
+function withPersonSchedule<D extends DepartmentShiftFields>(department: D | null | undefined, s: PersonSchedule): D {
+  const fields = {
+    shiftStartTime: s.startTime,
+    shiftEndTime: s.endTime,
+    breakMinutes: s.breakMinutes,
+    weeklyOffs: scheduleWeeklyOffs(s),
+    crossesMidnight: !s.isFlexible && crosses(s.startTime, s.endTime),
+    isFlexibleShift: s.isFlexible,
+    ...(s.isFlexible && s.flexFullDayHours != null && s.flexHalfDayHours != null
+      ? { minHoursForPresent: s.flexFullDayHours, minHoursForHalfDay: s.flexHalfDayHours }
+      : {}),
+  };
+  return (department ? { ...department, ...fields } : { ruleOverCompanyDefault: true, ...fields }) as unknown as D;
 }
 
 export function pickShiftRule<T extends ShiftRuleLite>(
@@ -69,13 +108,25 @@ export function shiftDepartmentFor<D extends DepartmentShiftFields>(
   person: ShiftPerson,
   rules: ShiftRuleLite[] | null | undefined,
 ): D | null | undefined {
-  const rule = pickShiftRule(rules, {
+  if (person.workSchedule) department = withPersonSchedule(department, person.workSchedule);
+  const picked = pickShiftRule(rules, {
     ...person,
     departmentId:
       (department as { id?: string } | null)?.id ?? person.departmentId,
   });
-  // Without a department there is nothing to lay a rule over (the company default shift applies); a flexible shift has no times
-  // to replace.
+  // A person on their own schedule is changed only by a rule that names them, not by a gender rule.
+  const rule = person.workSchedule && picked && !(picked.employeeIds ?? []).includes(person.id ?? '') ? null : picked;
+  // Without a department the rule's timing is laid over the company default shift (resolveShiftConfig fills the rest from the
+  // organization's defaults); a flexible shift has no times to replace.
+  if (rule && !department) {
+    return {
+      ruleOverCompanyDefault: true,
+      shiftStartTime: rule.startTime,
+      shiftEndTime: rule.endTime,
+      ...(rule.breakMinutes != null ? { breakMinutes: rule.breakMinutes } : {}),
+      crossesMidnight: crosses(rule.startTime, rule.endTime),
+    } as unknown as D;
+  }
   if (!rule || !department || department.isFlexibleShift) return department;
   return {
     ...department,

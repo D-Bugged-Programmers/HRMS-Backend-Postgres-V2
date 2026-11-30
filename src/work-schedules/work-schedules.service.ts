@@ -158,6 +158,8 @@ export class WorkSchedulesService {
       where: { organizationId },
       include: {
         departments: { select: { id: true, name: true } },
+        // People on this schedule themselves (not through their department).
+        employees: { where: { isActive: true }, select: { id: true, name: true, employeeId: true }, orderBy: { name: 'asc' } },
       },
       orderBy: { name: 'asc' },
     });
@@ -376,6 +378,9 @@ export class WorkSchedulesService {
         affected.map((d) => d.id),
         actor.id,
       );
+      // People on this schedule themselves (User.workScheduleId) are judged again too.
+      const people = await this.scopedPrisma.user.findMany({ where: { organizationId, workScheduleId: id }, select: { id: true } });
+      if (people.length) void this.attendanceService.rederiveCurrentMonth(organizationId, [], actor.id, people.map((p) => p.id));
     }
 
     await this.auditLogService.log({

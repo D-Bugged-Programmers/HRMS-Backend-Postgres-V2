@@ -1,3 +1,4 @@
+import { round2 } from '../common/round';
 import { CompOffStatus } from '@prisma/client';
 
 /**
@@ -108,7 +109,7 @@ export function releaseCompOff(
 
 // Sum of unconsumed comp-off across the given (already-filtered) rows.
 export function sumAvailable(rows: CompOffRow[]): number {
-  return rows.reduce((sum, row) => sum + (row.daysEarned - row.daysAvailed), 0);
+  return round2(rows.reduce((sum, row) => sum + (row.daysEarned - row.daysAvailed), 0));
 }
 
 /**

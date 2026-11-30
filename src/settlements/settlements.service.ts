@@ -16,6 +16,7 @@
 // with no minBalanceToRetain cap since there's no future balance to protect. The settlement notification
 // email goes to the employee's personalEmail, not their login email, since by process() time the account is
 // already deactivated.
+import { round2 } from '../common/round';
 import { isCleanDraft } from './settlement-clean';
 import { getLeaveYearConfig } from '../leave-balances/leave-year-config';
 import { leaveYearOf } from '../leave-balances/leave-year';
@@ -438,9 +439,9 @@ export class SettlementsService {
           balanceRow.closing - lapsed - (balanceRow.pending ?? 0),
         );
         if (days > 0 && !allowLeaveEncashment) {
-          leaveDaysNotPaid += days;
+          leaveDaysNotPaid = round2(leaveDaysNotPaid + days);
         } else if (days > 0) {
-          leaveDaysEncashed += days;
+          leaveDaysEncashed = round2(leaveDaysEncashed + days);
           leaveEncashmentDetail.push({
             leaveTypeId: leaveType.id,
             year: lwdLeaveYear,

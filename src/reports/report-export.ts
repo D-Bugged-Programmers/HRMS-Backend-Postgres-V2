@@ -15,6 +15,8 @@ export interface ReportColumn {
 
 export type ReportFormat = 'xlsx' | 'csv' | 'pdf';
 
+const SR_NO_KEY = '__srNo';
+
 // ExcelJS's addImage only accepts these three raster formats — sniffed from
 // the file's magic bytes rather than trusting a stored extension/mimetype,
 // since branding uploads accept any image type (an SVG or WEBP Report Logo
@@ -181,8 +183,9 @@ export function buildWorkbook(
     };
     cell.border = { bottom: { style: 'thin', color: { argb: 'FF9A9AB0' } } };
   });
+  // Long text wraps inside its column (a column is at most 50 characters wide) instead of running into the next one.
   rows.forEach((row) => {
-    sheet.addRow(sanitizeRow(row)).alignment = { vertical: 'top' };
+    sheet.addRow(sanitizeRow(row)).alignment = { vertical: 'top', wrapText: true };
   });
   sheet.views = [{ state: 'frozen', ySplit: headerRowNo }];
   sheet.autoFilter = {
@@ -233,7 +236,46 @@ export function renderPdfTable(
   doc.moveDown(0.5);
 
   const pageWidth = doc.page.width - 60;
-  const colWidth = pageWidth / columns.length;
+  // Column widths from what is in them: each is at least as wide as its longest word (so no word, ID or number is ever
+  // split) and the spare room goes to the columns with the most text. A wide table gets a smaller font until it fits.
+  const cellText = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? ''));
+  const sample = rows.slice(0, 300);
+  const PAD = 6;
+  const measure = (size: number) => {
+    const mins: number[] = [];
+    const prefs: number[] = [];
+    columns.forEach((c) => {
+      doc.font('Helvetica-Bold').fontSize(size);
+      let min = Math.max(...c.header.split(/\s+/).map((w) => doc.widthOfString(w)));
+      let pref = Math.min(doc.widthOfString(c.header), 110);
+      doc.font('Helvetica').fontSize(size);
+      for (const row of sample) {
+        const t = cellText(row[c.key]);
+        if (!t) continue;
+        min = Math.max(min, ...t.split(/\s+/).map((w) => doc.widthOfString(w)));
+        pref = Math.max(pref, Math.min(doc.widthOfString(t), 160));
+      }
+      mins.push(min + PAD);
+      prefs.push(Math.max(min, pref) + PAD);
+    });
+    return { mins, prefs };
+  };
+  let fontSize = 8;
+  let { mins, prefs } = measure(fontSize);
+  while (mins.reduce((x, y) => x + y, 0) > pageWidth && fontSize > 5) {
+    fontSize -= 0.5;
+    ({ mins, prefs } = measure(fontSize));
+  }
+  const minTotal = mins.reduce((x, y) => x + y, 0);
+  const prefTotal = prefs.reduce((x, y) => x + y, 0);
+  const colWidths =
+    prefTotal <= pageWidth
+      ? prefs.map((p) => (p * pageWidth) / prefTotal)
+      : minTotal >= pageWidth
+        ? mins.map((m) => (m * pageWidth) / minTotal)
+        : mins.map((m, i) => m + ((prefs[i] - m) * (pageWidth - minTotal)) / (prefTotal - minTotal));
+  const colX = colWidths.map((_, i) => colWidths.slice(0, i).reduce((x, y) => x + y, 0));
+  doc.font('Helvetica');
   const startX = 30;
   let y = doc.y;
 
@@ -244,21 +286,21 @@ export function renderPdfTable(
     values: (string | number | boolean | null | undefined)[],
     isHeader = false,
   ) => {
-    doc.fontSize(8).font(isHeader ? 'Helvetica-Bold' : 'Helvetica');
+    doc.fontSize(fontSize).font(isHeader ? 'Helvetica-Bold' : 'Helvetica');
     const texts = values.map((val) => String(val ?? ''));
-    const textWidth = colWidth - 5;
+    const widthOf = (i: number) => Math.max(8, colWidths[i] - PAD + 2);
     const rowHeight = Math.max(
       16,
-      ...texts.map((t) => doc.heightOfString(t, { width: textWidth }) + 6),
+      ...texts.map((t, i) => doc.heightOfString(t, { width: widthOf(i) }) + 6),
     );
     if (!isHeader && y + rowHeight > doc.page.height - 40) {
       doc.addPage();
       y = 40;
       drawRow(headerValues, true);
-      doc.fontSize(8).font('Helvetica');
+      doc.fontSize(fontSize).font('Helvetica');
     }
     texts.forEach((t, i) => {
-      doc.text(t, startX + i * colWidth, y, { width: textWidth });
+      doc.text(t, startX + colX[i], y, { width: widthOf(i) });
     });
     y += rowHeight;
   };
@@ -325,6 +367,12 @@ export async function sendReport(
   const picked = asked?.cols ?? [];
   const chosen = columns.filter((c) => picked.includes(c.key));
   if (chosen.length > 0) columns = chosen;
+  // Excel and PDF are read by people: every row is numbered. A CSV stays exactly the report's own columns, since it is
+  // often uploaded elsewhere (a bank's bulk-payment portal, another system) where an extra first column would break it.
+  if (format !== 'csv' && !columns.some((c) => c.key === SR_NO_KEY)) {
+    columns = [{ header: 'Sr. No.', key: SR_NO_KEY, width: 7 }, ...columns];
+    rows = rows.map((row, i) => ({ [SR_NO_KEY]: i + 1, ...row }));
+  }
   if (format === 'pdf') {
     renderPdfTable(
       res,

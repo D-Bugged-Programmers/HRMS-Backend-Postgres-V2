@@ -253,6 +253,7 @@ export class ShiftRulesService {
       organizationId,
       targetId: created.id,
     });
+    this.recheck([created]);
     return created;
   }
 
@@ -334,6 +335,7 @@ export class ShiftRulesService {
       organizationId,
       targetId: id,
     });
+    this.recheck([cur, updated]);
     return updated;
   }
 
@@ -350,7 +352,20 @@ export class ShiftRulesService {
       organizationId,
       targetId: id,
     });
+    this.recheck([cur]);
     return { deleted: true };
+  }
+
+  // This month's recorded days of the people a rule touches (before and after the change) are judged again in the background.
+  private recheck(rules: ({ organizationId: string; gender: unknown; departmentIds: string[]; employeeIds: string[] } | null | undefined)[]) {
+    const list = rules.filter((r): r is NonNullable<typeof r> => !!r);
+    if (!list.length) return;
+    const everyone = list.some((r) => r.gender != null && r.departmentIds.length === 0);
+    this.attendance.recalculateAfterShiftChange(list[0].organizationId, {
+      everyone,
+      departmentIds: [...new Set(list.flatMap((r) => (r.gender != null ? r.departmentIds : [])))],
+      employeeIds: [...new Set(list.flatMap((r) => r.employeeIds))],
+    });
   }
 
   // Judges the attendance already recorded again under the shift rules as they now stand (offered after a rule is saved).

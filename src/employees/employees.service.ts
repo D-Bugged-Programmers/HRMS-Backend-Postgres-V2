@@ -34,7 +34,8 @@ import { EMPLOYEE_ORDER_BY } from '../common/employee-order';
 import { AttendanceService } from '../attendance/attendance.service';
 import { PayrollService } from '../payroll/payroll.service';
 import { todayInOrgTz } from '../common/org-date';
-import { enumerateDateStrings } from '../attendance/attendance-shift-config';
+import { enumerateDateStrings, resolveShiftConfig, type OrganizationAttendancePrefs } from '../attendance/attendance-shift-config';
+import { pickShiftRule, shiftDepartmentFor } from '../attendance/shift-rules';
 import {
   BadRequestException,
   ConflictException,
@@ -1336,17 +1337,67 @@ export class EmployeesService {
       }
     }
 
+    const shifts = actor.role === Role.EMPLOYEE ? null : await this.shiftsFor(rows, organizationId);
+
     return {
       data: rows.map((r) => ({
         ...(actor.role === Role.EMPLOYEE && r.id !== actor.id
           ? slimForEmployeeViewer(this.forViewer(toSafe(r, maskFor(actor, r.id)), r.id, actor))
           : this.forViewer(toSafe(r, maskFor(actor, r.id)), r.id, actor)),
         ...(review.has(r.id) ? { documentReview: review.get(r.id) } : {}),
+        ...(shifts?.has(r.id) ? { shift: shifts.get(r.id) } : {}),
       })),
       total,
       page: query.page,
       limit: query.limit,
     };
+  }
+
+  // Each person's shift for the directory: its name and timings, worked out exactly as attendance does (a rule naming the
+  // person, else a gender rule, else their department's shift / work schedule, else the company default).
+  private async shiftsFor(
+    rows: { id: string; gender: Gender | null; departmentId: string | null; workScheduleId?: string | null }[],
+    organizationId: string,
+  ): Promise<Map<string, { name: string; startTime: string; endTime: string; flexible: boolean }>> {
+    const deptIds = [...new Set(rows.map((r) => r.departmentId).filter((d): d is string => !!d))];
+    const ownIds = [...new Set(rows.map((r) => r.workScheduleId).filter((d): d is string => !!d))];
+    const ownSchedules = new Map(
+      (ownIds.length ? await this.scopedPrisma.workSchedule.findMany({ where: { organizationId, id: { in: ownIds } } }) : []).map((w) => [w.id, w]),
+    );
+    const [departments, rules, org] = await Promise.all([
+      this.scopedPrisma.department.findMany({
+        where: { organizationId, id: { in: deptIds } },
+        include: { workSchedule: { select: { name: true } } },
+      }),
+      this.scopedPrisma.shiftRule.findMany({ where: { organizationId, isActive: true } }),
+      this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { attendancePayrollPrefs: true } }),
+    ]);
+    const byId = new Map(departments.map((d) => [d.id, d]));
+    const prefs = org?.attendancePayrollPrefs as OrganizationAttendancePrefs | null;
+    const out = new Map<string, { name: string; startTime: string; endTime: string; flexible: boolean }>();
+    for (const r of rows) {
+      const dept = r.departmentId ? byId.get(r.departmentId) ?? null : null;
+      const own = r.workScheduleId ? ownSchedules.get(r.workScheduleId) ?? null : null;
+      const picked = pickShiftRule(rules, { id: r.id, gender: r.gender, departmentId: r.departmentId });
+      const rule = own && picked && !(picked.employeeIds ?? []).includes(r.id) ? null : picked;
+      const cfg = resolveShiftConfig(shiftDepartmentFor(dept, { ...r, workSchedule: own }, rules), prefs);
+      out.set(r.id, {
+        name: rule?.name ?? own?.name ?? dept?.workSchedule?.name ?? (dept ? `${dept.name} shift` : 'Company default'),
+        startTime: cfg.shiftStartTime,
+        endTime: cfg.shiftEndTime,
+        flexible: cfg.flexible === true,
+      });
+    }
+    return out;
+  }
+
+  // One person's shift (for the full profile).
+  async shiftOf(id: string, organizationId: string) {
+    const person = await this.scopedPrisma.user.findFirst({
+      where: { id, organizationId },
+      select: { id: true, gender: true, departmentId: true, workScheduleId: true },
+    });
+    return person ? (await this.shiftsFor([person], organizationId)).get(person.id) ?? null : null;
   }
 
   async findOne(id: string, actor: Actor, organizationId: string) {
@@ -1381,7 +1432,9 @@ export class EmployeesService {
           select: { id: true, name: true, employeeId: true },
         })
       : [];
-    return { ...toSafe(employee, maskFor(actor, employee.id)), additionalReportingManagers };
+    // The shift attendance applies to this person (name and timings), shown on their profile.
+    const shift = (await this.shiftsFor([employee], organizationId)).get(employee.id);
+    return { ...toSafe(employee, maskFor(actor, employee.id)), additionalReportingManagers, shift };
   }
 
   // A status picked from the company's own list (see organizations/employment-status-config.ts): a custom status is stored as the
@@ -1500,6 +1553,11 @@ export class EmployeesService {
     }
     if (clean.alwaysPresent === false) (clean as Record<string, unknown>).alwaysPresentFrom = null;
     await this.assertWorkLocationInOrg(clean.workLocationId, organizationId);
+    // A work schedule from this organization only (null = follow the department).
+    if (clean.workScheduleId) {
+      const schedule = await this.scopedPrisma.workSchedule.findFirst({ where: { id: clean.workScheduleId, organizationId, isActive: true }, select: { id: true } });
+      if (!schedule) throw new BadRequestException('That work schedule was not found.');
+    }
     // The company brand may be changed, never to an inactive or foreign one; the employee ID is untouched either way.
     if (clean.brandId !== undefined && !(await sisterCompaniesOn(organizationId))) delete clean.brandId;
     if (clean.brandId && clean.brandId !== before.brandId) await this.assertBrandUsable(clean.brandId, organizationId);
@@ -1831,6 +1889,19 @@ export class EmployeesService {
         );
       }
       throw err;
+    }
+
+    // Their own work schedule changed: this month's days are judged again under it.
+    if (clean.workScheduleId !== undefined && (clean.workScheduleId ?? null) !== ((before as unknown as { workScheduleId?: string | null }).workScheduleId ?? null)) {
+      void this.attendanceService.rederiveCurrentMonth(organizationId, [], actor.id, [id]);
+      await this.auditLogService.log({
+        actorId: actor.id,
+        action: 'EMPLOYEE_WORK_SCHEDULE_CHANGED',
+        module: 'EMPLOYEE',
+        organizationId,
+        targetId: id,
+        details: { from: (before as unknown as { workScheduleId?: string | null }).workScheduleId ?? null, to: clean.workScheduleId ?? null },
+      });
     }
 
     // Their own weekly offs changed: this month's days are judged again under the new ones (a Wednesday that is now a working day, a
@@ -2698,6 +2769,7 @@ export class EmployeesService {
     const { employeeIds, ...changes } = dto;
     const patch = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined && v !== '')) as Partial<UpdateEmployeeDto>;
     if (Object.keys(patch).length === 0) throw new BadRequestException('Choose at least one thing to change.');
+    if ((patch as { workScheduleId?: string | null }).workScheduleId === 'DEPARTMENT') (patch as { workScheduleId?: string | null }).workScheduleId = null;
     if (patch.reportingManagerId && employeeIds.includes(patch.reportingManagerId)) {
       throw new BadRequestException('A person cannot be moved under themselves. Remove them from the selection or pick another manager.');
     }

@@ -7,6 +7,7 @@
 // Important: review() implements a two-level workflow where a MANAGER's approval on a 2-level leave type
 // only records level-1 sign-off (status stays PENDING); only ADMIN/HR can give final approval. releaseHold()
 // is the single place that reverses whatever a leave's current status implied, shared by update() and cancel().
+import { round2 } from '../common/round';
 import { recalcClosing } from '../leave-balances/leave-balance-math';
 import { managerIdsOf } from '../common/managers';
 import { keepModuleEnabled } from '../module-access/module-gate';
@@ -2252,7 +2253,7 @@ export class LeavesService {
             select: { totalDays: true },
           }),
         ]);
-        const held = pendingHolds.reduce((sum, l) => sum + l.totalDays, 0);
+        const held = round2(pendingHolds.reduce((sum, l) => sum + l.totalDays, 0));
         const free = Math.round((validBalance - held) * 100) / 100;
         if (free + 0.001 < totalDays) {
           throw new ForbiddenException(

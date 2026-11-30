@@ -55,6 +55,9 @@ export interface DepartmentShiftFields {
   breakMinutes: number;
   crossesMidnight: boolean;
   isFlexibleShift?: boolean;
+  // Set by shiftDepartmentFor for a person with no department whose shift rule or own work schedule applies: the timing (and
+  // what the schedule sets: break, weekly offs, flexible hours) comes from there; everything else is the company default.
+  ruleOverCompanyDefault?: boolean;
 }
 
 export interface OrganizationAttendancePrefs {
@@ -150,6 +153,22 @@ function resolveShiftConfigWithoutZone(
   department: DepartmentShiftFields | null | undefined,
   orgPrefs: OrganizationAttendancePrefs | null | undefined,
 ): ShiftConfig {
+  if (department?.ruleOverCompanyDefault) {
+    const base = resolveShiftConfigWithoutZone(null, orgPrefs);
+    const d = department as Partial<DepartmentShiftFields>;
+    return {
+      ...base,
+      shiftStartTime: department.shiftStartTime,
+      shiftEndTime: department.shiftEndTime,
+      breakMinutes: department.breakMinutes ?? base.breakMinutes,
+      crossesMidnight: department.crossesMidnight,
+      // A person's own work schedule (no department) also brings its weekly offs and flexible hours.
+      ...(d.weeklyOffs !== undefined ? { weeklyOffs: asWeeklyOffArray(d.weeklyOffs, base.weeklyOffs) } : {}),
+      ...(d.minHoursForPresent !== undefined ? { minHoursForPresent: d.minHoursForPresent } : {}),
+      ...(d.minHoursForHalfDay !== undefined ? { minHoursForHalfDay: d.minHoursForHalfDay } : {}),
+      ...(d.isFlexibleShift ? { flexible: true } : {}),
+    };
+  }
   if (department) {
     return {
       shiftStartTime: department.shiftStartTime,

@@ -4,6 +4,7 @@
 // assertManagerDeptScope.
 // Important: rateMultiplier is fixed per type at creation and not recalculated later, so a later change to
 // RATE_MULTIPLIERS only affects new records, not historical ones.
+import { round2 } from '../common/round';
 import {
   AUTO_APPROVAL_NOTE,
   findAutoApprover,
@@ -486,11 +487,11 @@ export class OvertimeService {
       select: { date: true, hours: true },
     });
     return {
-      usedThisQuarter: quarterRows.reduce((a, r) => a + r.hours, 0),
-      usedThisMonth: rows.reduce((a, r) => a + r.hours, 0),
-      usedToday: rows
-        .filter((r) => r.date === date)
-        .reduce((a, r) => a + r.hours, 0),
+      usedThisQuarter: round2(quarterRows.reduce((a, r) => a + r.hours, 0)),
+      usedThisMonth: round2(rows.reduce((a, r) => a + r.hours, 0)),
+      usedToday: round2(
+        rows.filter((r) => r.date === date).reduce((a, r) => a + r.hours, 0),
+      ),
     };
   }
 
@@ -553,7 +554,7 @@ export class OvertimeService {
       }),
       this.scopedPrisma.user.findFirst({
         where: { id: actor.id, organizationId },
-        include: { department: true },
+        include: { department: true, workSchedule: true },
       }),
       this.scopedPrisma.attendance.findFirst({
         where: { organizationId, employeeId: actor.id, date: dto.date },

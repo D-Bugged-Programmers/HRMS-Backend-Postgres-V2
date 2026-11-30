@@ -10,6 +10,7 @@ import {
   IsString,
   IsUUID,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 
 // The statuses a bulk change may set. Resigned, Released, Terminated and Absconded go only through Resignation / Offboarding.
@@ -50,4 +51,11 @@ export class BulkUpdateEmployeesDto {
   @IsOptional()
   @IsEnum(AttendanceMethod)
   attendanceMethod?: AttendanceMethod;
+
+  // Everyone selected onto this work schedule, or 'DEPARTMENT' to have them follow their department's again.
+  @ApiPropertyOptional()
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== 'DEPARTMENT')
+  @IsUUID()
+  workScheduleId?: string;
 }

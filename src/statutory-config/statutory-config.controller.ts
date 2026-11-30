@@ -55,6 +55,13 @@ export class StatutoryConfigController {
     );
   }
 
+  // Which statutory items are on today, for hiding the ones that are off. Every signed-in role (declared before ':module').
+  @Get('enabled')
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER, Role.EMPLOYEE)
+  enabled(@CurrentUser() caller: Caller) {
+    return this.statutoryConfigService.enabledToday(caller.organizationId);
+  }
+
   // Guided setup. Declared before ':module' routes so 'setup' is not read as a module name.
   // Tab-bar dots: which rules are in force today and which have a change scheduled (declared before ':module' so it is not read as one).
   @Get('summary')

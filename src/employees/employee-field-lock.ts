@@ -44,6 +44,7 @@ const LOCKED_FIELDS_FOR_EMPLOYEE: (keyof UpdateEmployeeDto)[] = [
   'employeeType',
   // Their own weekly offs are set by Admin / HR, never by the employee.
   'weeklyOffsOverride',
+  'workScheduleId',
 ];
 
 /**

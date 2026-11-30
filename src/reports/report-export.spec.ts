@@ -1,4 +1,5 @@
 import { PassThrough } from 'stream';
+import * as ExcelJS from 'exceljs';
 import {
   buildWorkbook,
   renderPdfTable,
@@ -131,5 +132,47 @@ describe('xlsx layout', () => {
     const csv = buildWorkbook('PF ECR', columns, rows).worksheets[0];
     expect(csv.getCell(1, 1).value).toBe('UAN');
     expect(csv.getCell(2, 1).value).toBe('100123456789');
+  });
+});
+
+describe('Sr. No. and wrapping', () => {
+  const columns = [
+    { header: 'Name', key: 'name' },
+    { header: 'Notes', key: 'notes' },
+  ];
+  const rows = [
+    { name: 'A', notes: 'x' },
+    { name: 'B', notes: 'a long note '.repeat(10) },
+  ];
+  const capture = () => {
+    let body = Buffer.alloc(0);
+    const res = { setHeader: () => undefined, send: (b: Buffer) => { body = Buffer.from(b); } };
+    return { res, body: () => body };
+  };
+
+  it('numbers every row of an Excel report and wraps long text', async () => {
+    const c = capture();
+    await sendReport(c.res as never, { title: 'T', columns, rows, filename: 'f', format: 'xlsx' });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(c.body() as never);
+    const sheet = wb.worksheets[0];
+    expect(sheet.getCell(3, 1).value).toBe('Sr. No.');
+    expect(sheet.getCell(3, 2).value).toBe('Name');
+    expect(sheet.getCell(4, 1).value).toBe(1);
+    expect(sheet.getCell(5, 1).value).toBe(2);
+    expect(sheet.getCell(5, 3).alignment?.wrapText).toBe(true);
+  });
+
+  it('leaves a CSV as the report\'s own columns (it may be uploaded elsewhere)', async () => {
+    const c = capture();
+    await sendReport(c.res as never, { title: 'T', columns, rows, filename: 'f', format: 'csv' });
+    expect(c.body().toString('utf8').replace(/^﻿/, '').split('\n')[0]).toBe('Name,Notes');
+  });
+
+  it('the column picker lists only the report\'s own columns', async () => {
+    let listed: unknown;
+    const res = { locals: { reportColumns: { cols: [], list: true } }, json: (b: unknown) => { listed = b; } };
+    await sendReport(res as never, { title: 'T', columns, rows, filename: 'f', format: 'xlsx' });
+    expect(listed).toEqual({ columns: [{ key: 'name', header: 'Name' }, { key: 'notes', header: 'Notes' }] });
   });
 });

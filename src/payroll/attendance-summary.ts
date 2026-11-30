@@ -3,6 +3,7 @@ import {
   AttendanceStatus,
   OvertimeType,
 } from '@prisma/client';
+import { noise, round2 } from '../common/round';
 import { clampLeaveDaysToMonth, daysInMonth } from './payroll-date-math';
 
 /**
@@ -183,12 +184,12 @@ export function computeAttendanceSummary(
     totalDaysInMonth,
     workingDays,
     presentDays,
-    paidLeaveDays,
-    unpaidLeaveDays,
+    paidLeaveDays: noise(paidLeaveDays),
+    unpaidLeaveDays: noise(unpaidLeaveDays),
     halfDays,
-    overtimeHours,
-    overtimeWeightedHours,
-    overtimeDayPayDays,
+    overtimeHours: round2(overtimeHours),
+    overtimeWeightedHours: noise(overtimeWeightedHours),
+    overtimeDayPayDays: noise(overtimeDayPayDays),
     lateMarks,
     holidayWorkDays,
     weekendWorkDays,

@@ -301,12 +301,14 @@ export class EmployeesController {
   @Get(':id/full-profile')
   @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
   @UseGuards(RolesGuard)
-  getFullProfile(@Param('id') id: string, @CurrentUser() caller: Caller) {
-    return this.employeeProfileService.getFullProfile(
+  async getFullProfile(@Param('id') id: string, @CurrentUser() caller: Caller) {
+    const profile = await this.employeeProfileService.getFullProfile(
       id,
       caller,
       caller.organizationId,
     );
+    // The shift attendance applies to this person, shown under Department.
+    return { ...profile, shift: await this.employeesService.shiftOf(id, caller.organizationId) };
   }
 
   @Get(':id/role-history')

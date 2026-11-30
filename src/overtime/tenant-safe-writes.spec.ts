@@ -83,7 +83,7 @@ describe('tenant-safe writes', () => {
       },
       user: { findMany: jest.fn().mockResolvedValue([]) },
     };
-    const svc = new ShiftRulesService(db as never, audit as never, {} as never);
+    const svc = new ShiftRulesService(db as never, audit as never, { recalculateAfterShiftChange: () => undefined } as never);
     await expect(
       svc.update('s1', { isActive: false }, 'org', { id: 'u' }),
     ).resolves.toBeDefined();

@@ -114,7 +114,7 @@ export class CheckInReminderService {
         gender: true,
         departmentId: true,
         department: true,
-        weeklyOffsOverride: true,
+        weeklyOffsOverride: true, workSchedule: true,
       },
     });
     if (employees.length === 0) return 0;
@@ -261,7 +261,7 @@ export class CheckInReminderService {
       select: {
         employeeId: true,
         date: true,
-        employee: { select: { gender: true, department: true, weeklyOffsOverride: true } },
+        employee: { select: { gender: true, department: true, weeklyOffsOverride: true, workSchedule: true } },
       },
     });
 
@@ -357,7 +357,7 @@ export class CheckInReminderService {
       select: {
         employeeId: true,
         date: true,
-        employee: { select: { gender: true, department: true, weeklyOffsOverride: true } },
+        employee: { select: { gender: true, department: true, weeklyOffsOverride: true, workSchedule: true } },
       },
     });
 

@@ -4,6 +4,7 @@
 // COMPOFF-type Leave is approved or cancelled, rather than duplicating comp-off math there.
 // Important: consumeForLeave() throws on insufficient balance rather than partially consuming — callers
 // must check availability before approving. sweepExpired() runs inline before reads, not on a cron.
+import { round2 } from '../common/round';
 import {
   AUTO_APPROVAL_NOTE,
   findAutoApprover,
@@ -578,7 +579,7 @@ export class CompOffService {
         results.push({ date, ok: false, days: 0, hoursWorked: null, note: null, error: err.message });
       }
     }
-    return { dates: results, totalDays: results.reduce((n, r) => n + r.days, 0) };
+    return { dates: results, totalDays: round2(results.reduce((n, r) => n + r.days, 0)) };
   }
 
   /** One comp-off request per date (days worked out from attendance); a date that cannot earn is reported, the rest go through. */

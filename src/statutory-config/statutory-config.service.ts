@@ -44,6 +44,7 @@ import {
 } from './statutory-setup';
 
 import { dmyText } from '../payroll/format-date';
+import { applyStatutoryOverrides, type EffectiveConfigsByModule } from '../payroll/statutory-overlay';
 // The deduction/contribution modules - "statutory not set up" means none of these is on.
 const SETUP_MODULES: StatutoryModule[] = [
   StatutoryModule.PF,
@@ -343,6 +344,35 @@ export class StatutoryConfigService {
   }
 
   // One line per module for the Statutory Compliance Center's tab bar: in force today, and any change already scheduled.
+  // Which statutory items are switched on today (Organization settings / Statutory Compliance, as payroll applies them), so every
+  // screen can hide one that is off. No figures, only on/off, so any signed-in person may read it.
+  async enabledToday(organizationId: string): Promise<Record<'PF' | 'ESI' | 'PT' | 'LWF' | 'NPS' | 'GRATUITY' | 'BONUS', boolean>> {
+    const today = localDateStr(await this.getOrgTimezone(organizationId));
+    const [settings, versions] = await Promise.all([
+      this.scopedPrisma.payrollSettings.findFirst({ where: { organizationId } }),
+      this.scopedPrisma.statutoryConfigVersion.findMany({
+        where: { organizationId, effectiveFrom: { lte: today }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: today } }] },
+        orderBy: { effectiveFrom: 'desc' },
+        select: { module: true, config: true, isEnabled: true },
+      }),
+    ]);
+    if (!settings) return { PF: false, ESI: false, PT: false, LWF: false, NPS: false, GRATUITY: false, BONUS: false };
+    const configs: EffectiveConfigsByModule = {};
+    for (const v of versions) {
+      if (!configs[v.module]) configs[v.module] = { config: v.config, isEnabled: v.isEnabled };
+    }
+    const r = applyStatutoryOverrides(settings, configs);
+    return {
+      PF: r.pfEnabled,
+      ESI: r.esiEnabled,
+      PT: r.ptEnabled,
+      LWF: r.lwfEnabled,
+      NPS: r.npsEnabled,
+      GRATUITY: r.gratuityEnabled,
+      BONUS: r.bonusEnabled,
+    };
+  }
+
   async getSummary(organizationId: string) {
     const today = localDateStr(await this.getOrgTimezone(organizationId));
     const versions = await this.scopedPrisma.statutoryConfigVersion.findMany({

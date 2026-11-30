@@ -45,6 +45,12 @@ export class UpdateEmployeeDto {
   @IsArray()
   weeklyOffsOverride?: Array<number | { day: number; occurrences: number[] }> | null;
 
+  // This person's own work schedule, replacing their department's (null = follow the department). Admin / HR only.
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsUUID()
+  workScheduleId?: string | null;
+
   // Trimmed + non-empty when present: a whitespace-only name used to be
   // stored as-is.
   @ApiPropertyOptional()
