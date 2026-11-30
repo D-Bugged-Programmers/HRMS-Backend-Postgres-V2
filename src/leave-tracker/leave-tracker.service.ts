@@ -384,6 +384,21 @@ export class LeaveTrackerService {
       }
     }
 
+    // A holiday the person actually worked (company-wide, or their own department's; never an optional one): the cell keeps
+    // what was worked (Present, Half Day, WFH...) and this marks it, holiday name included, so the grid can flag it.
+    const workedHoliday: Record<string, Record<number, string>> = {};
+    const WORKED = new Set(['PRESENT', 'HALF_DAY', 'WFH', 'IN_PROGRESS', 'INCOMPLETE']);
+    for (const employee of employees) {
+      for (const day of days) {
+        const code = cells[employee.id]?.[day.day];
+        if (!code || !WORKED.has(code)) continue;
+        const h = holidays.find(
+          (x) => x.date === day.dateStr && !x.isOptional && (x.departmentId === null || x.departmentId === employee.departmentId),
+        );
+        if (h) (workedHoliday[employee.id] ??= {})[day.day] = h.name;
+      }
+    }
+
     // Each person's own weekly offs (their department's shift, else the organisation's default - not always Saturday and
     // Sunday) are shown as Weekly Off from their joining date, even before the nightly job has written the row. A
     // working day strictly before today, on or after the joining date, with no Attendance row at all — no punch, no
@@ -448,6 +463,8 @@ export class LeaveTrackerService {
       cells,
       // Days whose leave cell is a pending application (employee id -> day numbers), so clients can mark them.
       pending,
+      // Holidays that were worked (employee id -> day -> holiday name), so clients can mark them.
+      workedHoliday,
       hours,
       minutes,
     };
