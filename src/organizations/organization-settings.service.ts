@@ -102,6 +102,9 @@ const ATTENDANCE_PREFS_KEYS = [
   // 2nd/4th Saturday style weeks: [{ day: 6, occurrences: [2, 4] }]
   'alternateWeeklyOffs',
   'defaultBreakMinutes',
+  // The company's attendance rules (late-arrival cut-off, regularization, late-mark deduction, alerts): the engine,
+  // payroll and the alerts read them from attendancePayrollPrefs.
+  'attendanceRules',
 ] as const;
 
 const SECTION_FIELDS: Record<string, string[]> = {

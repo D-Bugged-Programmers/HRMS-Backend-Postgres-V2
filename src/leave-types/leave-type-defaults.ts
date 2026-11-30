@@ -23,6 +23,8 @@ export interface LeaveTypeDefault {
   minServiceMonths?: number;
   documentsRequired?: boolean;
   countInTotalBalance?: boolean;
+  // Created switched off when false (the company turns it on); omitted = on.
+  isActive?: boolean;
   documentRequiredAfterDays?: number;
   eventGrant?: {
     unit: 'CALENDAR_DAYS' | 'WORKING_DAYS';
@@ -86,6 +88,28 @@ export const LEAVE_TYPE_DEFAULTS: LeaveTypeDefault[] = [
     },
     carryForward: { allowed: true, maxDays: 10, expiryMonths: 12 },
     encashment: { allowed: true, maxDaysPerYear: 10, minBalanceToRetain: 5 },
+  },
+  // On Duty (Out-door Duty): work away from the office - a client visit, field work, a training. Requested ahead with
+  // a notice period and approved like leave, but the day counts as Present and paid, with no balance. Created switched
+  // off; a company that uses it turns it on (and can make its own "counts as present" types the same way).
+  {
+    code: 'OD',
+    name: 'On Duty',
+    description: 'Out-door duty: work away from the office (client visit, field work, training). Counts as present.',
+    color: '#14b8a6',
+    isPaid: true,
+    displayOrder: 16,
+    allocationType: AllocationType.UNLIMITED,
+    countInTotalBalance: false,
+    isActive: false,
+    rules: {
+      countsAsPresent: true,
+      minDurationDays: 1,
+      allowHalfDay: false,
+      noticePeriodDays: 1,
+      allowBackdated: false,
+      allowFutureDated: true,
+    },
   },
   // Built in alongside Earned Leave: many companies call their annual paid leave Privilege Leave, some keep both. The
   // quota starts at 0 like Earned Leave's; each company sets its own rules, or switches off the one it does not use.

@@ -1,3 +1,4 @@
+import { resolveAttendanceRules } from './attendance-rules';
 /**
  * Pure shift-config resolution for AttendanceService.recalculateAttendanceForDay,
  * ported from the original release's attendanceController module getOrgDefaultShiftConfig
@@ -38,6 +39,10 @@ export interface ShiftConfig {
   // IANA timezone the shift times are wall-clock in (the organisation's). Shift start/end, grace thresholds and the
   // shift-day boundary are evaluated in it; absent = the schema default for organisations, Asia/Kolkata.
   timezone?: string;
+  // The company's late-arrival cut-off (attendance rules): arriving more than this many minutes after the shift start
+  // makes the day lateArrivalOutcome (Half Day / Absent) instead of Present. Absent = no cut-off.
+  lateArrivalCutoffMinutes?: number | null;
+  lateArrivalOutcome?: 'HALF_DAY' | 'ABSENT';
 }
 
 // Subset of Department's shift-config columns (all present with schema
@@ -77,6 +82,8 @@ export interface OrganizationAttendancePrefs {
   // just mirrors the same "org default, department can override" shape
   // every other attendance preference already has.
   defaultCrossesMidnight?: boolean;
+  // The company's attendance rules - see attendance-rules.ts.
+  attendanceRules?: Record<string, unknown>;
 }
 
 const HARDCODED_FALLBACK: ShiftConfig = {
@@ -146,7 +153,12 @@ export function resolveShiftConfig(
   timezone?: string,
 ): ShiftConfig {
   const resolved = resolveShiftConfigWithoutZone(department, orgPrefs);
-  return timezone ? { ...resolved, timezone } : resolved;
+  const rules = resolveAttendanceRules(orgPrefs);
+  const withRules =
+    rules.lateArrivalCutoffMinutes !== null
+      ? { ...resolved, lateArrivalCutoffMinutes: rules.lateArrivalCutoffMinutes, lateArrivalOutcome: rules.lateArrivalOutcome }
+      : resolved;
+  return timezone ? { ...withRules, timezone } : withRules;
 }
 
 function resolveShiftConfigWithoutZone(

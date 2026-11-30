@@ -17,6 +17,7 @@ describe('approving a leave on a day with Work From Home', () => {
   async function approve(isHalfDay: boolean) {
     const updates: Record<string, unknown>[] = [];
     const tx = {
+      leaveType: { findFirst: async () => ({ rules: {} }) },
       attendance: {
         findMany: async () => [wfhRow],
         updateMany: async (a: { data: Record<string, unknown> }) => {

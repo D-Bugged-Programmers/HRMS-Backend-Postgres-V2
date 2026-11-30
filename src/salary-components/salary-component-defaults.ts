@@ -176,6 +176,16 @@ export const SALARY_COMPONENT_DEFAULTS: SalaryComponentDefault[] = [
     displayOrder: 22,
   },
   {
+    // The company's late-mark rule (Organization Settings > Attendance rules): late marks beyond the free ones in a month
+    // x days per mark x a day's pay (full-month monthly earnings / days in the month). 0 when the company has no rule.
+    name: 'Late Mark Deduction',
+    code: 'LATE_DEDUCTION',
+    type: SalaryComponentType.DEDUCTION,
+    calcType: CalcType.FORMULA,
+    formula: 'ROUND(LATE_PENALTY_DAYS * (FULL_MONTH_GROSS / TOTAL_DAYS_IN_MONTH), 0)',
+    displayOrder: 22,
+  },
+  {
     name: 'Leave Deduction',
     code: 'LEAVE_DEDUCTION',
     type: SalaryComponentType.DEDUCTION,

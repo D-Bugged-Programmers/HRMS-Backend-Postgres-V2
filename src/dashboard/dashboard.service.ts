@@ -1425,6 +1425,8 @@ export class DashboardService {
           requestedAt: a.updatedAt,
           // Why the employee asked for the correction: the approver needs it to decide.
           reason: reg?.reason?.trim() || null,
+          // Two approvals (attendance rules): the manager has approved, HR / Admin give the final decision.
+          levelOneApprovedAt: (reg as { levelOneApprovedAt?: string | null } | null)?.levelOneApprovedAt ?? null,
           // The supporting document, as a signed short-lived link (the stored value is a bare key that serves nothing).
           evidenceUrl: reg?.evidenceUrl
             ? `/files/${signFileToken(organizationId, reg.evidenceUrl)}`

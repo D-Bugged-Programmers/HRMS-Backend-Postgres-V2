@@ -48,6 +48,8 @@ export const SYSTEM_VARS = [
   // Days of pay granted for weekend/holiday work compensated in whole days (1 day, 2 days ...) - overtime approval.
   'OT_DAY_PAY_DAYS',
   'LATE_MARKS',
+  // Days of pay the company's late-mark rule takes this month (late marks beyond the free ones x days per mark).
+  'LATE_PENALTY_DAYS',
   'HOLIDAY_WORK_DAYS',
   'WEEKEND_WORK_DAYS',
   // Absent / unmarked days only - unpaid-leave days are counted in UNPAID_LEAVE_DAYS. TOTAL_UNPAID_DAYS is both.
@@ -79,6 +81,8 @@ export const SYSTEM_VARS = [
   // The company's overtime rate basis (Payroll Settings > Overtime): the full-month total of the earning components it
   // picked (Basic by default), and the hours / days in a month it is divided by.
   'OT_RATE_BASE',
+  // Monthly earnings for a full month (before LOP / joining proration); a day's pay = this / TOTAL_DAYS_IN_MONTH.
+  'FULL_MONTH_GROSS',
   'OT_HOURS_PER_MONTH',
   'OT_DAYS_PER_MONTH',
   'PF_WAGES',

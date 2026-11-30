@@ -42,6 +42,7 @@ describe('approving a leave: which days are marked On Leave', () => {
   it('the attendance write creates rows for just the dates it is given', async () => {
     const created: { date: string; status: string }[] = [];
     const tx = {
+      leaveType: { findFirst: async () => ({ rules: {} }) },
       attendance: {
         findMany: async () => [],
         updateMany: async () => ({ count: 0 }),

@@ -7,6 +7,7 @@
 // workArrangement/regularization fields owned by other write paths — see the inline comments throughout
 // for several other ported-behavior and concurrency-safety notes (e.g. sequential writes in
 // executeImportBatch even though Attendance has a unique constraint on (organizationId, employeeId, date)).
+import { resolveAttendanceRules, type AttendanceRules } from './attendance-rules';
 import { keepModuleEnabled } from '../module-access/module-gate';
 import { LEAVE_TYPE_CODES } from '../common/reserved-codes';
 import { BulkManualPunchDto } from './dto/bulk-manual-punch.dto';
@@ -445,6 +446,10 @@ interface RegularizationState {
   reviewComments: string;
   // Optional supporting document - a stored relativeKey, signed fresh by signedRegularization() on every read.
   evidenceUrl?: string | null;
+  // Two approval levels (attendance rules): the manager's first approval, while it waits for HR / Admin.
+  levelOneApprovedBy?: string | null;
+  levelOneApprovedAt?: string | null;
+  levelOneComments?: string;
 }
 
 // A day with no request in force: what a new row starts with, and what withdrawing a pending request goes back to.
@@ -784,6 +789,11 @@ export class AttendanceService {
       });
     }
 
+    // A day that has just become Late may bring the person to the company's repeated-lateness alert (attendance rules).
+    if (isLate && !existing?.isLate && !opts?.quiet) {
+      void this.maybeTardinessAlert(organizationId, employeeId, dateStr).catch(() => undefined);
+    }
+
     if (!opts?.quiet) {
       await this.suggestOvertimeFromPunchOut(
         db,
@@ -945,6 +955,16 @@ export class AttendanceService {
           AttendanceStatus[
             statusForWorkedMinutes(workDurationMinutes, shiftConfig)
           ];
+        // The company's late-arrival cut-off: arriving after it (e.g. after 11:00 for a 10:00 start) makes a Present day
+        // Half Day or Absent, however long the person then stayed. A flexible shift has no start to be late for.
+        if (
+          !shiftConfig.flexible &&
+          shiftConfig.lateArrivalCutoffMinutes != null &&
+          status === AttendanceStatus.PRESENT &&
+          inTime.getTime() - shiftStart.getTime() > shiftConfig.lateArrivalCutoffMinutes * 60000
+        ) {
+          status = shiftConfig.lateArrivalOutcome === 'ABSENT' ? AttendanceStatus.ABSENT : AttendanceStatus.HALF_DAY;
+        }
       }
     } else {
       const approvedLeave =
@@ -962,7 +982,9 @@ export class AttendanceService {
       status = approvedLeave
         ? approvedLeave.isHalfDay
           ? AttendanceStatus.HALF_DAY
-          : AttendanceStatus.ON_LEAVE
+          : approvedLeave.leaveTypeId && (await this.leaveCountsAsPresent(db, approvedLeave.leaveTypeId, organizationId))
+            ? AttendanceStatus.PRESENT
+            : AttendanceStatus.ON_LEAVE
         : AttendanceStatus.ABSENT;
     }
 
@@ -3839,9 +3861,13 @@ export class AttendanceService {
     // Imported leave leaves a day that already has recorded or punched attendance as it is; other leave replaces it.
     keepWorkedDays = false,
   ) {
+    // On duty (a leave type that counts as present): the full day is Present and paid, not leave.
+    const onDuty = await this.leaveCountsAsPresent(tx, leave.leaveTypeId, organizationId);
     const status = leave.isHalfDay
       ? AttendanceStatus.HALF_DAY
-      : AttendanceStatus.ON_LEAVE;
+      : onDuty
+        ? AttendanceStatus.PRESENT
+        : AttendanceStatus.ON_LEAVE;
 
     let dates = onlyDates ?? enumerateDateStrings(leave.startDate, leave.endDate);
     if (dates.length === 0) return;
@@ -3928,6 +3954,8 @@ export class AttendanceService {
   ) {
     const dates = enumerateDateStrings(leave.startDate, leave.endDate);
     if (dates.length === 0) return;
+    // On duty stamped its days Present (see writeAttendanceForApprovedLeave), so those are the ones to put back.
+    const onDuty = await this.leaveCountsAsPresent(tx, leave.leaveTypeId, organizationId);
 
     const [rows, otherLeaves] = await Promise.all([
       tx.attendance.findMany({
@@ -3937,7 +3965,9 @@ export class AttendanceService {
           date: { in: dates },
           source: AttendanceSource.SYSTEM,
           status: {
-            in: [AttendanceStatus.ON_LEAVE, AttendanceStatus.HALF_DAY],
+            in: onDuty
+              ? [AttendanceStatus.PRESENT, AttendanceStatus.HALF_DAY]
+              : [AttendanceStatus.ON_LEAVE, AttendanceStatus.HALF_DAY],
           },
         },
       }),
@@ -3994,6 +4024,12 @@ export class AttendanceService {
     actor: Actor,
     organizationId: string,
   ) {
+    // The company may not allow employees to correct their own punches (e.g. "forgot to punch" is not accepted).
+    if (!(await this.getAttendanceRules(organizationId)).regularizationEnabled) {
+      throw new ForbiddenException(
+        'Attendance corrections are not requested by employees in your company. Ask HR to record the correct times.',
+      );
+    }
     const orgTimezone = await this.getOrgTimezone(organizationId);
     const today = todayInOrgTz(orgTimezone);
     if (dto.date > today) {
@@ -4270,6 +4306,117 @@ export class AttendanceService {
   }
 
   // The lookback window for regularization requests (Organization.regularizationWindowDays; 7 until HR changes it).
+  // Absent N working days in a row with no leave (attendance rules, e.g. 3 = absconding): HR / Admin and the person's
+  // reporting manager are told once, on the day the run reaches N. Weekly offs and holidays inside the run neither count
+  // nor break it; any other day (worked, leave, WFH...) ends it. Exported for the nightly job (markYesterdayAbsences).
+  async alertAbsenceStreaks(organizationId: string, dateStr: string) {
+    const days = (await this.getAttendanceRules(organizationId)).absenceAlertConsecutiveDays;
+    if (!days) return;
+    const absentToday = await this.scopedPrisma.attendance.findMany({
+      where: { organizationId, date: dateStr, status: AttendanceStatus.ABSENT, inTime: null, outTime: null },
+      select: { employeeId: true },
+    });
+    if (absentToday.length === 0) return;
+    const from = addDaysStr(dateStr, -(days * 3 + 14));
+    const rows = await this.scopedPrisma.attendance.findMany({
+      where: { organizationId, employeeId: { in: absentToday.map((r) => r.employeeId) }, date: { gte: from, lte: dateStr } },
+      select: { employeeId: true, date: true, status: true, inTime: true, outTime: true },
+      orderBy: { date: 'desc' },
+    });
+    const byEmployee = new Map<string, typeof rows>();
+    for (const r of rows) byEmployee.set(r.employeeId, [...(byEmployee.get(r.employeeId) ?? []), r]);
+    const { dateFormat, timeZone } = await resolveOrgDateTimeFormat(this.scopedPrisma, organizationId);
+    for (const [employeeId, list] of byEmployee) {
+      let run = 0;
+      let first = dateStr;
+      for (const r of list) {
+        if (r.status === AttendanceStatus.WEEKLY_OFF || r.status === AttendanceStatus.HOLIDAY) continue;
+        if (r.status === AttendanceStatus.ABSENT && !r.inTime && !r.outTime) {
+          run += 1;
+          first = r.date;
+          continue;
+        }
+        break;
+      }
+      if (run !== days) continue;
+      const employee = await this.scopedPrisma.user.findFirst({
+        where: { id: employeeId, organizationId, isActive: true },
+        select: { name: true, employeeId: true, reportingManagerId: true },
+      });
+      if (!employee) continue;
+      const people = await this.scopedPrisma.user.findMany({
+        where: {
+          organizationId,
+          isActive: true,
+          OR: [{ role: { in: [Role.ADMIN, Role.HR] } }, ...(employee.reportingManagerId ? [{ id: employee.reportingManagerId }] : [])],
+          id: { not: employeeId },
+        },
+        select: { id: true },
+      });
+      for (const p of people) {
+        await this.notificationsService.create({
+          organizationId,
+          userId: p.id,
+          title: `Absent ${days} days in a row`,
+          message: `${employee.name} (${employee.employeeId}) has been absent without leave since ${formatDateDisplay(first, '', dateFormat, timeZone)} (${days} working days). Check whether they are absconding.`,
+          category: NotificationCategory.ATTENDANCE,
+        });
+      }
+    }
+  }
+
+  // Repeated lateness (attendance rules): when someone's late marks this month reach the company's number, HR / Admin and
+  // their reporting manager are told - once a month, on the day the number is reached.
+  private async maybeTardinessAlert(organizationId: string, employeeId: string, dateStr: string) {
+    const threshold = (await this.getAttendanceRules(organizationId)).tardinessAlertLateMarks;
+    if (!threshold) return;
+    const month = dateStr.slice(0, 7);
+    // This day counts whether or not its write is committed yet.
+    const others = await this.scopedPrisma.attendance.count({
+      where: { organizationId, employeeId, isLate: true, date: { gte: `${month}-01`, lte: `${month}-31`, not: dateStr } },
+    });
+    if (others + 1 !== threshold) return;
+    const employee = await this.scopedPrisma.user.findFirst({
+      where: { id: employeeId, organizationId },
+      select: { name: true, employeeId: true, reportingManagerId: true },
+    });
+    if (!employee) return;
+    const people = await this.scopedPrisma.user.findMany({
+      where: {
+        organizationId,
+        isActive: true,
+        OR: [{ role: { in: [Role.ADMIN, Role.HR] } }, ...(employee.reportingManagerId ? [{ id: employee.reportingManagerId }] : [])],
+        id: { not: employeeId },
+      },
+      select: { id: true },
+    });
+    const { dateFormat, timeZone } = await resolveOrgDateTimeFormat(this.scopedPrisma, organizationId);
+    for (const p of people) {
+      await this.notificationsService.create({
+        organizationId,
+        userId: p.id,
+        title: 'Repeated late arrival',
+        message: `${employee.name} (${employee.employeeId}) has been late ${threshold} times this month (latest on ${formatDateDisplay(dateStr, '', dateFormat, timeZone)}).`,
+        category: NotificationCategory.ATTENDANCE,
+      });
+    }
+  }
+
+  // A leave type marked "counts as present" (On Duty and the like): its approved days are Present, not leave.
+  private async leaveCountsAsPresent(db: Pick<Prisma.TransactionClient, 'leaveType'>, leaveTypeId: string, organizationId: string): Promise<boolean> {
+    const t = await db.leaveType.findFirst({ where: { id: leaveTypeId, organizationId }, select: { rules: true } });
+    return (t?.rules as { countsAsPresent?: unknown } | null)?.countsAsPresent === true;
+  }
+
+  // The company's attendance rules (Organization Settings > Attendance rules), with their defaults.
+  async getAttendanceRules(organizationId: string): Promise<AttendanceRules> {
+    const org = await this.scopedPrisma.organization.findFirst({
+      where: { id: organizationId },
+      select: { orgPayrollAttendancePrefs: true },
+    });
+    return resolveAttendanceRules(org?.orgPayrollAttendancePrefs);
+  }
+
   async getRegularizationWindowDays(organizationId: string): Promise<number> {
     const org = await this.scopedPrisma.organization.findFirst({
       where: { id: organizationId },
@@ -4287,10 +4434,14 @@ export class AttendanceService {
         regularizationResubmitLimit: true,
       },
     });
+    const rules = await this.getAttendanceRules(organizationId);
     return {
       windowDays: await this.getRegularizationWindowDays(organizationId),
       monthlyLimit: org?.regularizationMonthlyLimit ?? null,
       resubmitLimit: org?.regularizationResubmitLimit ?? null,
+      // Off = employees cannot ask for corrections (the screens hide the request); 2 = manager, then HR / Admin.
+      enabled: rules.regularizationEnabled,
+      approvalLevels: rules.regularizationApprovalLevels,
     };
   }
 
@@ -4659,6 +4810,35 @@ export class AttendanceService {
       throw new BadRequestException(
         'This regularization request has already been reviewed.',
       );
+    }
+    // Two approval levels: a manager's approval records the first one and the request waits for HR / Admin, who give the
+    // final decision (and may decide without the manager). A rejection at either level ends it.
+    const levels = (await this.getAttendanceRules(organizationId)).regularizationApprovalLevels;
+    const isHrOrAdmin = actor.role === Role.ADMIN || actor.role === Role.HR;
+    if (levels === 2 && dto.decision === 'APPROVED' && !isHrOrAdmin) {
+      if (existingReg.levelOneApprovedBy) {
+        throw new ForbiddenException('This correction is already approved by the manager and is waiting for HR / Admin.');
+      }
+      const levelOne: RegularizationState = {
+        ...existingReg,
+        levelOneApprovedBy: actor.id,
+        levelOneApprovedAt: new Date().toISOString(),
+        levelOneComments: dto.comments ?? '',
+      };
+      const { count: marked } = await this.scopedPrisma.attendance.updateMany({
+        where: { id, organizationId, regularization: { path: ['status'], equals: 'pending' } },
+        data: { regularization: levelOne as unknown as Prisma.InputJsonValue },
+      });
+      if (marked === 0) throw new ConflictException('This regularization request was already reviewed.');
+      await this.auditLogService.log({
+        actorId: actor.id,
+        action: 'REGULARIZATION_LEVEL1_APPROVED',
+        module: 'ATTENDANCE',
+        organizationId,
+        targetId: id,
+        details: { employeeId: row.employeeId, date: row.date, comments: dto.comments ?? '' },
+      });
+      return this.scopedPrisma.attendance.findFirstOrThrow({ where: { id, organizationId } });
     }
     const regularization: RegularizationState = {
       ...existingReg,

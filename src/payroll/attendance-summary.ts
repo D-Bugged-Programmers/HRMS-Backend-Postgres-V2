@@ -37,6 +37,8 @@ export interface LeaveRowWithType {
   leaveType: {
     isPaid: boolean;
     salaryImpactPercent: number;
+    // { countsAsPresent: true } for On Duty and the like: its days are worked (Present), not paid leave.
+    rules?: unknown;
   };
 }
 
@@ -66,6 +68,9 @@ export interface AttendanceSummary {
   // records are paid by the day, so they are left out of overtimeWeightedHours.
   overtimeDayPayDays: number;
   lateMarks: number;
+  // Days of pay the late marks cost under the company's late-mark rule (attendance rules): the LATE_PENALTY_DAYS formula
+  // variable. Set by payroll after the summary is built; 0 when there is no rule.
+  latePenaltyDays?: number;
   holidayWorkDays: number;
   weekendWorkDays: number;
   holidays: number;
@@ -127,6 +132,8 @@ export function computeAttendanceSummary(
   let paidLeaveDays = 0;
   let unpaidLeaveDays = 0;
   for (const leave of leaveRows) {
+    // On duty is a worked day (its attendance is Present), not leave: it is not counted as paid leave.
+    if ((leave.leaveType.rules as { countsAsPresent?: unknown } | null | undefined)?.countsAsPresent === true) continue;
     const days = clampLeaveDaysToMonth(leave, month, year);
     if (!leave.leaveType.isPaid) {
       unpaidLeaveDays += days;

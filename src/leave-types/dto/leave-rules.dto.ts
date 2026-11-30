@@ -138,6 +138,13 @@ export class LeaveRulesDto {
   @IsOptional()
   @IsBoolean()
   creditOnConfirmation?: boolean;
+
+  // On duty (Out-door Duty, training, client visit...): an approved request counts the day as Present and paid, not as
+  // leave taken. Usually with an unlimited allocation and a notice period.
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  countsAsPresent?: boolean;
 }
 
 export class CarryForwardDto {

@@ -1,0 +1,94 @@
+// Purpose: the company's own attendance rules (Organization Settings > Attendance rules), all optional and off by default
+//   so nothing changes for a company until it switches a rule on. Stored in Organization.attendancePayrollPrefs.attendanceRules.
+// Responsibilities: one place that reads the rules with their defaults (resolveAttendanceRules) and checks a save
+//   (attendanceRulesProblem). Used by the attendance engine, regularization, payroll (late-mark deduction) and the alerts.
+// Important: every value is optional; a missing or malformed value falls back to the default, never to a guess.
+
+export type LateArrivalOutcome = 'HALF_DAY' | 'ABSENT';
+
+export interface AttendanceRules {
+  // Employees may ask to correct a day's punches (regularization). Off = only HR / Admin record corrections.
+  regularizationEnabled: boolean;
+  // 1 = one approval (manager or HR). 2 = the manager approves first, then HR / Admin give the final approval.
+  regularizationApprovalLevels: 1 | 2;
+  // Late-mark deduction: the first `freePerMonth` late marks of a month are free; each one after that deducts
+  // `daysPerMark` days of pay (a "Late mark deduction" line on the payslip). Null = no deduction.
+  latePenalty: { freePerMonth: number; daysPerMark: number } | null;
+  // Arriving more than this many minutes after the person's shift start makes the day `lateArrivalOutcome` instead of
+  // Present. Null = no cut-off.
+  lateArrivalCutoffMinutes: number | null;
+  lateArrivalOutcome: LateArrivalOutcome;
+  // Tell HR / Admin and the manager when someone reaches this many late marks in a month. Null = off.
+  tardinessAlertLateMarks: number | null;
+  // Tell HR / Admin and the manager when someone is absent this many working days in a row with no leave. Null = off.
+  absenceAlertConsecutiveDays: number | null;
+}
+
+export const DEFAULT_ATTENDANCE_RULES: AttendanceRules = {
+  regularizationEnabled: true,
+  regularizationApprovalLevels: 1,
+  latePenalty: null,
+  lateArrivalCutoffMinutes: null,
+  lateArrivalOutcome: 'HALF_DAY',
+  tardinessAlertLateMarks: null,
+  absenceAlertConsecutiveDays: null,
+};
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+export function resolveAttendanceRules(prefs: unknown): AttendanceRules {
+  const raw = (prefs as { attendanceRules?: Record<string, unknown> } | null | undefined)?.attendanceRules;
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const d = DEFAULT_ATTENDANCE_RULES;
+  const lp = r.latePenalty as Record<string, unknown> | null | undefined;
+  const free = num(lp?.freePerMonth);
+  const perMark = num(lp?.daysPerMark);
+  return {
+    regularizationEnabled: r.regularizationEnabled !== false,
+    regularizationApprovalLevels: r.regularizationApprovalLevels === 2 ? 2 : 1,
+    latePenalty: lp && free !== null && perMark !== null && perMark > 0 ? { freePerMonth: free, daysPerMark: perMark } : null,
+    lateArrivalCutoffMinutes: num(r.lateArrivalCutoffMinutes),
+    lateArrivalOutcome: r.lateArrivalOutcome === 'ABSENT' ? 'ABSENT' : d.lateArrivalOutcome,
+    tardinessAlertLateMarks: num(r.tardinessAlertLateMarks),
+    absenceAlertConsecutiveDays: num(r.absenceAlertConsecutiveDays),
+  };
+}
+
+// Days of pay a month's late marks cost under the rule (0 when there is no rule or the marks are within the free ones).
+export function latePenaltyDays(lateMarks: number, rules: Pick<AttendanceRules, 'latePenalty'>): number {
+  if (!rules.latePenalty || lateMarks <= rules.latePenalty.freePerMonth) return 0;
+  return Math.round((lateMarks - rules.latePenalty.freePerMonth) * rules.latePenalty.daysPerMark * 100) / 100;
+}
+
+// What is wrong with a submitted attendanceRules object, or null when it can be saved.
+export function attendanceRulesProblem(v: unknown): string | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'object' || Array.isArray(v)) return 'attendanceRules must be an object.';
+  const r = v as Record<string, unknown>;
+  const intIn = (k: string, min: number, max: number) => {
+    const x = r[k];
+    if (x === undefined || x === null) return null;
+    return typeof x === 'number' && Number.isInteger(x) && x >= min && x <= max ? null : `${k} must be a whole number from ${min} to ${max}.`;
+  };
+  if (r.regularizationEnabled !== undefined && typeof r.regularizationEnabled !== 'boolean') return 'regularizationEnabled must be true or false.';
+  if (r.regularizationApprovalLevels !== undefined && r.regularizationApprovalLevels !== 1 && r.regularizationApprovalLevels !== 2)
+    return 'regularizationApprovalLevels must be 1 or 2.';
+  if (r.latePenalty !== undefined && r.latePenalty !== null) {
+    const lp = r.latePenalty as Record<string, unknown>;
+    if (typeof lp !== 'object' || Array.isArray(lp)) return 'latePenalty must be an object or null.';
+    if (lp.freePerMonth === null || lp.freePerMonth === undefined || lp.daysPerMark === null || lp.daysPerMark === undefined)
+      return 'Late-mark deduction is on: enter the free late marks per month and the deduction for each late mark after that.';
+    if (!(typeof lp.freePerMonth === 'number' && Number.isInteger(lp.freePerMonth) && lp.freePerMonth >= 0 && lp.freePerMonth <= 31))
+      return 'Free late marks per month must be a whole number from 0 to 31.';
+    if (!(typeof lp.daysPerMark === 'number' && lp.daysPerMark > 0 && lp.daysPerMark <= 1 && Math.round(lp.daysPerMark * 4) === lp.daysPerMark * 4))
+      return 'Days deducted per late mark must be 0.25, 0.5, 0.75 or 1.';
+  }
+  const problem =
+    intIn('lateArrivalCutoffMinutes', 1, 720) ??
+    intIn('tardinessAlertLateMarks', 1, 31) ??
+    intIn('absenceAlertConsecutiveDays', 1, 31);
+  if (problem) return problem;
+  if (r.lateArrivalOutcome !== undefined && r.lateArrivalOutcome !== 'HALF_DAY' && r.lateArrivalOutcome !== 'ABSENT')
+    return 'lateArrivalOutcome must be HALF_DAY or ABSENT.';
+  return null;
+}

@@ -5,6 +5,7 @@
 // bare string and permanently corrupt the org's config). Normalizes numeric-string inputs to numbers.
 // Important: validation only looks at the keys actually present in the incoming body — legacy stored data
 // is never re-validated on an unrelated save.
+import { attendanceRulesProblem } from '../attendance/attendance-rules';
 import { isValidIndianMobile } from '../common/indian-mobile';
 import { BadRequestException } from '@nestjs/common';
 import { isIanaTimeZone } from '../common/is-iana-timezone.validator';
@@ -481,6 +482,11 @@ function validateAttendancePrefs(p: Record<string, unknown>) {
         integer: true,
       });
     }
+  }
+  // The company's attendance rules (regularization, late-mark deduction, late arrival cut-off, alerts).
+  if (p.attendanceRules !== undefined) {
+    const problem = attendanceRulesProblem(p.attendanceRules);
+    if (problem) bad(`${path('attendanceRules')}: ${problem}`);
   }
   if (p.overtimePolicy !== undefined) {
     const o = p.overtimePolicy;

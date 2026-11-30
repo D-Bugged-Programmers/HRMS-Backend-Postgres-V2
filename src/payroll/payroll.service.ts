@@ -9,6 +9,7 @@
 // afterLock() marks approved-unprocessed leave encashments PROCESSED so a future run can't double-count
 // them. afterPay()'s notification/email failures are swallowed deliberately — the payment transition has
 // already committed by that point and must not be rolled back by a PDF/email failure.
+import { latePenaltyDays, resolveAttendanceRules } from '../attendance/attendance-rules';
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
 import { sandwichKindsOf, type LeaveRules } from '../leaves/leave-rules';
 import { leaveFreezeDayOf } from '../leaves/leave-freeze';
@@ -846,6 +847,11 @@ export class PayrollService {
       employed.daysBeforeJoining + employed.daysNotElapsed,
     );
     attendanceSummary.daysBeforeJoining = employed.daysBeforeJoining;
+    // The company's late-mark rule: late marks beyond the free ones cost days of pay (the Late Mark Deduction line).
+    attendanceSummary.latePenaltyDays = latePenaltyDays(
+      attendanceSummary.lateMarks,
+      resolveAttendanceRules(org?.attendancePayrollPrefs),
+    );
     attendanceSummary.absenceSandwichDays = absentThroughout ? 0 : sandwichedOffDays.size;
     // Payroll run before the month is over (e.g. November run on the 28th): the days still to come, up to the month end or
     // the person's last working day, are paid as present. Approved unpaid leave already on those dates is still unpaid. A
@@ -1220,10 +1226,14 @@ export class PayrollService {
           .reduce((sum, l) => sum + l.amount, 0),
         settings.esiUseWagesRule,
       );
+      // Everything the structure pays for a full month (monthly earnings, before LOP / joining proration): a day's pay
+      // for the late-mark deduction is this / the days in the month.
+      afterEarnings.FULL_MONTH_GROSS = fullMonthLines.reduce((sum, l) => sum + l.amount, 0);
       afterEarnings.FULL_MONTH_BASIC_DA = fullMonthLines
         .filter((l) => l.code === 'BASIC' || l.code === 'DA')
         .reduce((sum, l) => sum + l.amount, 0);
     }
+    if (!afterEarnings.FULL_MONTH_GROSS) afterEarnings.FULL_MONTH_GROSS = afterEarnings.GROSS_EARNINGS ?? 0;
     // Wage bases and the ESI coverage flag — all depend on this month's gross, so they're derived here.
     Object.assign(
       afterEarnings,
@@ -5692,6 +5702,7 @@ export class PayrollService {
       LOP_DAYS: 0,
       TOTAL_UNPAID_DAYS: 0,
       LATE_MARKS: 0,
+      LATE_PENALTY_DAYS: 0,
       OT_HOURS: 0,
       OT_WEIGHTED_HOURS: 0,
       OT_DAY_PAY_DAYS: 0,

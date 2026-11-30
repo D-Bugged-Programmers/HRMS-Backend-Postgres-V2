@@ -304,6 +304,10 @@ export function buildBaseContext(
     OT_HOURS_PER_MONTH: settings.overtimeHoursPerMonth || 208,
     OT_DAYS_PER_MONTH: settings.overtimeDaysPerMonth || 30,
     LATE_MARKS: attendance.lateMarks,
+    // Days of pay the company's late-mark rule takes for this month (attendance rules); 0 when there is no rule.
+    LATE_PENALTY_DAYS: attendance.latePenaltyDays ?? 0,
+    // Set once the month's earnings are known (payroll.service); 0 until then so a formula using it never fails.
+    FULL_MONTH_GROSS: 0,
     HOLIDAY_WORK_DAYS: attendance.holidayWorkDays,
     WEEKEND_WORK_DAYS: attendance.weekendWorkDays,
     // Days with no pay for any reason: absent/unmarked days (LOP_DAYS) plus unpaid-leave days. LOP_DAYS alone leaves
