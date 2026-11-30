@@ -293,8 +293,12 @@ export class LeaveTrackerService {
     // The same figure in whole minutes: clients show worked time as "8h 30m", and a decimal-hours value can't
     // give back the exact minute (8.33h -> 8h 20m vs the real 8h 19m).
     const minutes: Record<string, Record<number, number>> = {};
+    const today = todayInOrgTz(org?.timezone ?? 'Asia/Kolkata');
     for (const row of attendanceRows) {
       if (!onBooks(row.employeeId, row.date)) continue;
+      // A future day can't be Absent yet: an empty Absent row dated ahead is only a placeholder (an approved Work From
+      // Home day is kept that way until it happens), so the cell stays blank until the day arrives.
+      if (row.date > today && row.status === AttendanceStatus.ABSENT && !row.inTime && !row.outTime) continue;
       const day = Number(row.date.slice(8, 10));
       if (row.workDurationMinutes > 0) {
         (hours[row.employeeId] ??= {})[day] =
@@ -386,7 +390,6 @@ export class LeaveTrackerService {
     // leave, nothing — means the employee simply didn't show up: mark it ABSENT rather than leaving it blank. Today
     // itself is left alone (the day isn't over — someone can still check in), future days are never marked Absent, and
     // days before someone joined or after they left are never touched (blank, not Absent).
-    const today = todayInOrgTz(org?.timezone ?? 'Asia/Kolkata');
     const orgPrefs =
       (org?.attendancePayrollPrefs as OrganizationAttendancePrefs | null) ??
       null;
