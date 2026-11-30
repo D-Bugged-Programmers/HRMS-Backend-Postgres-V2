@@ -882,9 +882,14 @@ export class PayrollService {
     if (!options?.finalSettlement) {
       const carried = await this.priorMonthAssumedLop(organizationId, employee, month, year, weeklyOffs);
       if (carried > 0) {
+        // Each missed day is worth a day of LAST month's pay (its own day count), so it is taken out of this month's
+        // payable days scaled by this month's length: 2 November days (30-day month) = 2 x 31/30 December days.
+        const prevMonth = month === 1 ? 12 : month - 1;
+        const prevYear = month === 1 ? year - 1 : year;
+        const equivalent = (carried * daysInMonth(month, year)) / daysInMonth(prevMonth, prevYear);
         attendanceSummary.priorMonthLopDays = carried;
         attendanceSummary.lopDays = round(attendanceSummary.lopDays + carried, 'nearest', 2);
-        attendanceSummary.payableDays = Math.max(0, round(attendanceSummary.payableDays - carried, 'nearest', 2));
+        attendanceSummary.payableDays = Math.max(0, round(attendanceSummary.payableDays - equivalent, 'nearest', 4));
       }
     }
     // Payable days before a manual LOP correction replaces them (a month split by a mid-month revision is paid

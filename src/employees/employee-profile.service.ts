@@ -6,6 +6,7 @@
 // Important: assertSelfOrHr() gates personal-data/document/asset self-service so a non-HR actor can only
 // touch their own profile; getFullProfile() is the HR/Admin-only variant that returns everything, unlike
 // the password-stripped-only view elsewhere.
+import { statutorySwitchesToday } from '../statutory-config/statutory-switches';
 import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
 import { profileScore, withAccountFields, withRootGender } from './profile-score';
 import { LettersService } from '../letters/letters.service';
@@ -216,7 +217,7 @@ export class EmployeeProfileService {
           contactNumber: true, profileImage: true, designation: true, departmentId: true, employeeCategory: true, workLocationId: true,
         },
       }),
-      this.scopedPrisma.payrollSettings.findFirst({ where: { organizationId }, select: { pfEnabled: true, npsEnabled: true } }),
+      statutorySwitchesToday(this.scopedPrisma, organizationId),
     ]);
     const visible = employees.filter(
       (e) => actor.id === e.id || actor.role === Role.ADMIN || !(e.role === Role.ADMIN || e.role === Role.HR),
@@ -378,10 +379,8 @@ export class EmployeeProfileService {
     employee: { employeeType: string | null; personalData?: unknown },
     organizationId: string,
   ): Promise<{ uanRequired: boolean; aadhaarRequired: boolean; pranRequired: boolean }> {
-    const settings = await this.scopedPrisma.payrollSettings.findFirst({
-      where: { organizationId },
-      select: { pfEnabled: true, esiEnabled: true, npsEnabled: true },
-    });
+    // What is switched on today (a version switched off in Statutory Compliance counts as off).
+    const settings = await statutorySwitchesToday(this.scopedPrisma, organizationId);
     return {
       pranRequired: pranRequiredFor({ npsEnabled: settings?.npsEnabled ?? false, personalData: employee.personalData }),
       uanRequired: uanRequiredFor({ pfEnabled: settings?.pfEnabled ?? false, employeeType: employee.employeeType }),

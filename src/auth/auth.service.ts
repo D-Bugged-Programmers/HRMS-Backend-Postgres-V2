@@ -9,6 +9,7 @@
 // rotate on every use (revoke-and-reissue) to limit replay of a leaked token. forgotPassword() and
 // findRefreshTokenByHash() deliberately return the same response/bypass tenant scoping for tenant-unknown
 // lookups by design, not by oversight.
+import { statutorySwitchesToday } from '../statutory-config/statutory-switches';
 import { statusLabel } from '../organizations/employment-status-config';
 import { ClientType, SIGNED_IN_ELSEWHERE_MESSAGE } from './client-type';
 import { isPlaceholderEmail, loginRefusal, readLoginPolicy } from '../common/no-email';
@@ -787,10 +788,8 @@ export class AuthService {
         })
       : [];
     // The profile form marks UAN required when PF applies to this person (company PF on, employee category covered).
-    const payrollSettings = await this.scopedPrisma.payrollSettings.findFirst({
-      where: { organizationId },
-      select: { pfEnabled: true, esiEnabled: true, npsEnabled: true },
-    });
+    // What is switched on today (a version switched off in Statutory Compliance counts as off).
+    const payrollSettings = await statutorySwitchesToday(this.scopedPrisma, organizationId);
     const pranRequired = pranRequiredFor({ npsEnabled: payrollSettings?.npsEnabled ?? false, personalData: user.personalData });
     const uanRequired = uanRequiredFor({
       pfEnabled: payrollSettings?.pfEnabled ?? false,

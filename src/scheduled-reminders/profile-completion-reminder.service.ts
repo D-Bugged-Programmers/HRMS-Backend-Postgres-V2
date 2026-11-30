@@ -5,6 +5,7 @@
 //   then notifies. Uses the in-app notice and push; the missing-documents job already sends its own email.
 // Important: nothing is sent to someone at 100%; the notifier skips a person reminded in the last 6 days, so a restart or a manual
 //   run never nags twice.
+import { statutorySwitchesToday } from '../statutory-config/statutory-switches';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { EmployeeDocumentCategory, NotificationCategory, Role } from '@prisma/client';
@@ -43,7 +44,7 @@ export class ProfileCompletionReminderService {
       this.notifier.activeUsers(organizationId),
       p.documentRequirement.findMany({ where: { organizationId, isMandatory: true, isActive: true }, select: { name: true, isMandatory: true, isActive: true } }),
       p.employeeDocument.findMany({ where: { organizationId, category: EmployeeDocumentCategory.DOCUMENT }, select: { employeeId: true, docType: true, status: true } }),
-      p.payrollSettings.findFirst({ where: { organizationId }, select: { pfEnabled: true, npsEnabled: true } }),
+      statutorySwitchesToday(p, organizationId),
       p.user.findMany({
         where: { organizationId, isActive: true, exitDate: null },
         select: { id: true, email: true, gender: true, personalData: true, employeeType: true, contactNumber: true, profileImage: true, designation: true, departmentId: true, employeeCategory: true, workLocationId: true },

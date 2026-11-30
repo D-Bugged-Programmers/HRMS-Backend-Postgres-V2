@@ -218,7 +218,9 @@ describe('payroll engine: attendance, leave and proration', () => {
       '2027-01-05',
     );
     expect(r.attendanceSummary.priorMonthLopDays).toBe(1);
-    expect(r.attendanceSummary.payableDays).toBe(30);
+    // One November day (30-day month) at November's rate = 31/30 of a December day.
+    expect(r.attendanceSummary.payableDays).toBeCloseTo(31 - 31 / 30, 3);
+    expect(r.grossSalary).toBe(Math.round(42000 - 42000 / 30));
   });
 
   it('the 1st of a month pays the whole month as present', async () => {
