@@ -265,6 +265,9 @@ export function ageOnDate(dob: unknown, dateStr: string): number | null {
 // EPS membership ends at 58 (the pension age).
 export const EPS_PENSION_AGE = 58;
 
+// A context key marking an earning component as part of the overtime rate (OT_RATE_BASE): OT_RATE_FROM__BASIC = 1.
+export const OT_RATE_FLAG = 'OT_RATE_FROM__';
+
 export function buildBaseContext(
   attendance: AttendanceSummary,
   settings: OverlaidSettings,
@@ -293,6 +296,13 @@ export function buildBaseContext(
     OT_HOURS: attendance.overtimeHours,
     OT_WEIGHTED_HOURS: attendance.overtimeWeightedHours,
     OT_DAY_PAY_DAYS: attendance.overtimeDayPayDays,
+    // The company's overtime rate basis (Payroll Settings > Overtime). Which components make up OT_RATE_BASE is passed
+    // as OT_RATE_FROM__<code> = 1 flags; resolveGroup adds up their full-month amounts.
+    ...Object.fromEntries(
+      (settings.overtimeRateComponents?.length ? settings.overtimeRateComponents : ['BASIC']).map((c) => [`${OT_RATE_FLAG}${c}`, 1]),
+    ),
+    OT_HOURS_PER_MONTH: settings.overtimeHoursPerMonth || 208,
+    OT_DAYS_PER_MONTH: settings.overtimeDaysPerMonth || 30,
     LATE_MARKS: attendance.lateMarks,
     HOLIDAY_WORK_DAYS: attendance.holidayWorkDays,
     WEEKEND_WORK_DAYS: attendance.weekendWorkDays,

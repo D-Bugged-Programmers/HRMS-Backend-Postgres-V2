@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 export class ReviewOvertimeDto {
   @ApiProperty({ enum: ['APPROVED', 'REJECTED'] })
@@ -20,4 +20,14 @@ export class ReviewOvertimeDto {
   @IsString()
   @MaxLength(1000)
   comments?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Approving only: the hours to approve instead of the requested ones, after seeing the punches. Up to the rule set\'s approver limit per day (else its daily cap).',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.25)
+  @Max(24)
+  hours?: number;
 }

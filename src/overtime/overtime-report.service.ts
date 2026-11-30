@@ -12,7 +12,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { OvertimeStatus } from '@prisma/client';
-import { loadMonthlyBasics } from './overtime-basics';
+import { loadMonthlyBasics, loadOvertimeRateSettings } from './overtime-basics';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -92,14 +92,15 @@ export class OvertimeReportService {
     const add = (b: Bucket, r: (typeof records)[number]) => {
       b.people.add(r.employee.id);
       if (r.status === OvertimeStatus.APPROVED) {
-        // Same maths as the standard Overtime Pay formula: hours x multiplier x (Basic / 208), plus pay days x (Basic / 30).
+        // Same maths as the standard Overtime Pay formula: hours x multiplier x (base / hours per month), plus pay days x
+        // (base / days per month) - the company's overtime rate basis (Payroll Settings).
         // Work compensated with comp-off or days of pay is not paid by the hour.
         const paidHours = r.compensationKey ? 0 : r.hours * r.rateMultiplier;
         b.approved += r.hours;
         b.weighted += paidHours;
         const basic = basics.get(r.employee.id);
         if (basic === undefined) withoutBasic.add(r.employee.id);
-        else b.cost += paidHours * (basic / 208) + r.payDays * (basic / 30);
+        else b.cost += paidHours * (basic / rate.hoursPerMonth) + r.payDays * (basic / rate.daysPerMonth);
       } else b.pending += r.hours;
     };
     // Each person's monthly Basic, for the cost estimate: from the salary structure (fixed, or a percentage of CTC or of
@@ -116,11 +117,13 @@ export class OvertimeReportService {
           .map((r) => r.employee.id),
       ),
     ];
+    const rate = await loadOvertimeRateSettings(this.db, organizationId);
     const basics = await loadMonthlyBasics(
       this.db,
       approvedIds,
       to,
       organizationId,
+      rate.components,
     );
     const withoutBasic = new Set<string>();
     const byDept = new Map<string, Bucket>();

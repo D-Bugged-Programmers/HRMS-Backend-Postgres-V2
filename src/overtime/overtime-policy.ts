@@ -45,6 +45,9 @@ export interface OvertimePolicy {
   // Hours that must be worked in the day (from the punches) before any overtime counts for it; null = no requirement.
   minWorkedHours: number | null;
   maxHoursPerDay: number | null;
+  // An approver may approve more than maxHoursPerDay for one day, up to this many hours, after seeing the punches (e.g.
+  // cap 6, approver up to 7). Null = approvers can only keep or lower the hours within the daily cap.
+  approverMaxHoursPerDay: number | null;
   maxHoursPerMonth: number | null;
   capMode: OvertimeCapMode;
   // Days after the date within which overtime may still be requested; null = no limit.
@@ -68,6 +71,7 @@ export const DEFAULT_OVERTIME_POLICY: OvertimePolicy = {
   roundingMode: 'DOWN',
   minWorkedHours: null,
   maxHoursPerDay: null,
+  approverMaxHoursPerDay: null,
   maxHoursPerMonth: null,
   capMode: 'BLOCK',
   claimWithinDays: null,
@@ -121,6 +125,7 @@ export function resolveOvertimePolicy(prefs: unknown): OvertimePolicy {
       : d.roundingMode) as OvertimeRoundingMode,
     minWorkedHours: num(p.minWorkedHours),
     maxHoursPerDay: num(p.maxHoursPerDay),
+    approverMaxHoursPerDay: num(p.approverMaxHoursPerDay),
     maxHoursPerMonth: num(p.maxHoursPerMonth),
     capMode: p.capMode === 'WARN' ? 'WARN' : 'BLOCK',
     claimWithinDays: num(p.claimWithinDays),
@@ -237,4 +242,10 @@ export function quarterRange(date: string): { from: string; to: string } {
   const lastDay = new Date(Date.UTC(y, lastMonth, 0)).getUTCDate();
   const pad = (n: number) => String(n).padStart(2, '0');
   return { from: `${y}-${pad(q * 3 + 1)}-01`, to: `${y}-${pad(lastMonth)}-${pad(lastDay)}` };
+}
+
+// The most hours an approver may approve for one day: the approver limit, else the daily cap, else no limit (null).
+export function approverDayLimit(policy: OvertimePolicy): number | null {
+  if (policy.approverMaxHoursPerDay !== null) return Math.max(policy.approverMaxHoursPerDay, policy.maxHoursPerDay ?? 0);
+  return policy.maxHoursPerDay;
 }

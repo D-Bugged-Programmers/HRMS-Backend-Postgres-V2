@@ -181,3 +181,13 @@ describe('brand fonts', () => {
     expect(() => validateSectionData({ bodyFont: 'Merriweather' })).toThrow(/bodyFont must be one of/);
   });
 });
+
+describe('company overtime: approver limit per day', () => {
+  const ot = (policy: Record<string, unknown>) =>
+    validateSectionData({ orgPayrollAttendancePrefs: { overtimePolicy: policy } });
+  it('accepts a limit at or above the daily cap, refuses one below it', () => {
+    expect(() => ot({ maxHoursPerDay: 6, approverMaxHoursPerDay: 7 })).not.toThrow();
+    expect(() => ot({ maxHoursPerDay: 6, approverMaxHoursPerDay: 5 })).toThrow(/approver limit/);
+    expect(() => ot({ approverMaxHoursPerDay: 30 })).toThrow();
+  });
+});

@@ -6,6 +6,8 @@
 // Important: departmentHeadDashboard() intentionally ports a quirk from the original release — a manager with no
 // department matches every other no-department user via departmentId: null, not zero rows.
 // computeHeadcountTrend() is shared with the Reports module so headcount numbers stay consistent everywhere.
+import { approverDayLimit } from '../overtime/overtime-policy';
+import { getEffectiveOvertime } from '../overtime/overtime.service';
 import { withWfhMonthLimit, wfhLimitNote } from '../attendance/wfh-month-limit';
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
 import { reviewerScope } from '../common/dept-scope';
@@ -726,6 +728,34 @@ export class DashboardService {
 
   // Pending Work From Home rows -> requests: the days of one multi-day request (same wfhRequestId) are one entry, a
   // single day stands alone. Days are in date order within a request; requests keep the oldest-first order.
+  // For overtime waiting for approval: the day's first punch-in / last punch-out and the most hours an approver may
+  // approve for that day (the rule set's approver limit, else its daily cap; null = no limit).
+  private async overtimeReviewFacts(
+    organizationId: string,
+    rows: { id: string; employeeId: string; date: string }[],
+  ): Promise<Map<string, { punchIn: Date | null; punchOut: Date | null; approverMaxHours: number | null }>> {
+    const out = new Map<string, { punchIn: Date | null; punchOut: Date | null; approverMaxHours: number | null }>();
+    if (rows.length === 0) return out;
+    const [attendance, owners] = await Promise.all([
+      this.scopedPrisma.attendance.findMany({
+        where: { organizationId, OR: rows.map((r) => ({ employeeId: r.employeeId, date: r.date })) },
+        select: { employeeId: true, date: true, inTime: true, outTime: true },
+      }),
+      this.scopedPrisma.user.findMany({
+        where: { organizationId, id: { in: [...new Set(rows.map((r) => r.employeeId))] } },
+        select: { id: true, departmentId: true, employeeType: true, designation: true },
+      }),
+    ]);
+    const punches = new Map(attendance.map((a) => [`${a.employeeId}|${a.date}`, a]));
+    const ownerById = new Map(owners.map((o) => [o.id, o]));
+    for (const r of rows) {
+      const { policy } = await getEffectiveOvertime(this.scopedPrisma, organizationId, ownerById.get(r.employeeId) ?? { id: r.employeeId }, r.date);
+      const p = punches.get(`${r.employeeId}|${r.date}`);
+      out.set(r.id, { punchIn: p?.inTime ?? null, punchOut: p?.outTime ?? null, approverMaxHours: approverDayLimit(policy) });
+    }
+    return out;
+  }
+
   private groupWfhRows<
     T extends { wfhRequestId: string | null; date: string; id: string },
   >(rows: T[]): { requestId: string | null; rows: T[] }[] {
@@ -1322,6 +1352,8 @@ export class DashboardService {
       ),
     ];
     const wfhLimited = await withWfhMonthLimit(this.scopedPrisma, organizationId, wfh);
+    // Overtime: the day's punches and the most hours the approver may approve, so the app can show and edit them.
+    const otFacts = await this.overtimeReviewFacts(organizationId, overtime);
     const items = [
       ...hrItems,
       ...leaves.map((l) => ({
@@ -1434,6 +1466,10 @@ export class DashboardService {
         // Weekend / holiday work is compensated by the approver's choice, so the app needs these to offer it.
         overtimeType: o.type,
         employeeUserId: o.employeeId,
+        hours: o.hours,
+        punchIn: otFacts.get(o.id)?.punchIn ?? null,
+        punchOut: otFacts.get(o.id)?.punchOut ?? null,
+        approverMaxHours: otFacts.get(o.id)?.approverMaxHours ?? null,
       })),
       ...compOffs.map((c) => ({
         type: 'COMP_OFF' as const,

@@ -130,6 +130,8 @@ function build(
     payrollRun: {
       findFirst: async (a: Row) =>
         runs.find((r) => a.where.status.in.includes(r.status)) ?? null,
+      findMany: async (a: Row) =>
+        runs.filter((r) => a.where.status.in.includes(r.status)),
       updateMany: async (a: Row) => {
         const hits = runs.filter((r) => a.where.status.in.includes(r.status));
         hits.forEach((r) => Object.assign(r, a.data));

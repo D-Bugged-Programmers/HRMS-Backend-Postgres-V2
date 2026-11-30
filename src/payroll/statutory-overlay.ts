@@ -43,6 +43,10 @@ export type EffectiveConfigsByModule = Partial<
 >;
 
 export interface OverlaidSettings {
+  // Overtime rate basis (Payroll Settings > Overtime), read by the formula context.
+  overtimeRateComponents?: string[];
+  overtimeHoursPerMonth?: number;
+  overtimeDaysPerMonth?: number;
   financialYearStartMonth: number;
   processingDay: number;
   paymentDay: number;
@@ -123,6 +127,9 @@ export function applyStatutoryOverrides(
   effectiveConfigs: EffectiveConfigsByModule,
 ): OverlaidSettings {
   const resolved: OverlaidSettings = {
+    overtimeRateComponents: settings.overtimeRateComponents?.length ? settings.overtimeRateComponents : ['BASIC'],
+    overtimeHoursPerMonth: settings.overtimeHoursPerMonth ?? 208,
+    overtimeDaysPerMonth: settings.overtimeDaysPerMonth ?? 30,
     financialYearStartMonth: settings.financialYearStartMonth,
     processingDay: settings.processingDay,
     paymentDay: settings.paymentDay,

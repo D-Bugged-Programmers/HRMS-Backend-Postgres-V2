@@ -76,6 +76,11 @@ export const SYSTEM_VARS = [
   'BASIC_DA_RATE',
   // Basic for a full month, before attendance proration (the hourly rate of overtime is based on it).
   'BASIC_RATE',
+  // The company's overtime rate basis (Payroll Settings > Overtime): the full-month total of the earning components it
+  // picked (Basic by default), and the hours / days in a month it is divided by.
+  'OT_RATE_BASE',
+  'OT_HOURS_PER_MONTH',
+  'OT_DAYS_PER_MONTH',
   'PF_WAGES',
   'GRATUITY_WAGES',
   'NPS_WAGES',

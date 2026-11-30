@@ -1307,7 +1307,10 @@ export class AttendanceService {
     // so don't also create a second, auto-suggested one for the same day.
     if (existing && !existingAuto) return;
 
-    const hours = roundOvertimeHours(overshootMinutes / 60, policy);
+    // Created from the punches: at most the daily cap. An approver can raise it up to the rule set's approver limit
+    // after seeing the punches (review()).
+    const worked = roundOvertimeHours(overshootMinutes / 60, policy);
+    const hours = policy.maxHoursPerDay !== null ? Math.min(worked, policy.maxHoursPerDay) : worked;
     if (hours <= 0) return;
     const rateMultiplier = rates[type];
 

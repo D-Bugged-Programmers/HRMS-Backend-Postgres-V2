@@ -160,6 +160,13 @@ export function sanitizeRuleSetPolicy(raw: unknown): Record<string, unknown> {
     }
   }
   numberIn(o, 'maxHoursPerDay', 0.25, 24, { nullable: true });
+  numberIn(o, 'approverMaxHoursPerDay', 0.25, 24, { nullable: true });
+  if (
+    typeof o.approverMaxHoursPerDay === 'number' &&
+    typeof o.maxHoursPerDay === 'number' &&
+    o.approverMaxHoursPerDay < o.maxHoursPerDay
+  )
+    bad('The approver limit per day cannot be below the daily cap.');
   numberIn(o, 'maxHoursPerMonth', 0.25, 744, { nullable: true });
   numberIn(o, 'claimWithinDays', 1, 90, { integer: true, nullable: true });
   const oneOf = (k: string, allowed: unknown[]) => {
@@ -179,6 +186,7 @@ export function sanitizeRuleSetPolicy(raw: unknown): Record<string, unknown> {
     'roundingMode',
     'minWorkedHours',
     'maxHoursPerDay',
+    'approverMaxHoursPerDay',
     'maxHoursPerMonth',
     'capMode',
     'claimWithinDays',

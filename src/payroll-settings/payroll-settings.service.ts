@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
-import { PayrollSettings, Prisma, StatutoryModule } from '@prisma/client';
+import { PayrollSettings, Prisma, SalaryComponentType, StatutoryModule } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { RedisCacheService } from '../common/redis-cache';
@@ -210,11 +210,31 @@ export class PayrollSettingsService {
         dto.workCompensation,
       ) as unknown as Record<string, unknown>;
     }
+    // The overtime rate is made of the company's own earning components (Basic, DA, an allowance...): each must be one.
+    if (effective.overtimeRateComponents !== undefined) {
+      const codes = [...new Set(effective.overtimeRateComponents.map((c) => String(c).trim().toUpperCase()).filter(Boolean))];
+      const known = await this.scopedPrisma.salaryComponent.findMany({
+        where: { organizationId, code: { in: codes }, type: SalaryComponentType.EARNING },
+        select: { code: true },
+      });
+      const missing = codes.filter((c) => !known.some((k) => k.code === c));
+      if (codes.length === 0 || missing.length) {
+        throw new BadRequestException(
+          codes.length === 0
+            ? 'Choose at least one earning component for the overtime rate.'
+            : `Not an earning component of this company: ${missing.join(', ')}.`,
+        );
+      }
+      effective.overtimeRateComponents = codes;
+    }
     if (!(await isOvertimePayEnabled(this.scopedPrisma, organizationId))) {
       delete effective.otRegularRate;
       delete effective.otHolidayRate;
       delete effective.otWeekendRate;
       delete effective.otNightRate;
+      delete effective.overtimeRateComponents;
+      delete effective.overtimeHoursPerMonth;
+      delete effective.overtimeDaysPerMonth;
     }
     await this.scopedPrisma.payrollSettings.updateMany({
       where: { organizationId },

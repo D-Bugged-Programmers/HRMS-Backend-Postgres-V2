@@ -1,5 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -7,6 +9,7 @@ import {
   IsNumber,
   IsObject,
   IsOptional,
+  IsString,
   Max,
   Min,
 } from 'class-validator';
@@ -186,6 +189,30 @@ export class UpdatePayrollSettingsDto {
   @Min(2, { message: 'otNightRate must be at least 2 - overtime is paid at not less than twice the normal rate of wages (Code on Wages, section 14).' })
   @Max(10)
   otNightRate?: number;
+
+  // The overtime rate basis: the full-month total of these earning components (Basic by default), divided by the hours
+  // (per hour) and days (per day of pay) in a month. Defaults: Basic, 208 hours, 30 days.
+  @ApiPropertyOptional({ type: [String], description: 'Earning component codes whose full-month total makes up the overtime rate (e.g. BASIC, DA).' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  overtimeRateComponents?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(400)
+  overtimeHoursPerMonth?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(31)
+  overtimeDaysPerMonth?: number;
 
   // How weekend/holiday work is compensated - { defaultKey, options: [{ key, label, compOffDays, payDays }] }.
   // Validated in PayrollSettingsService.update (overtime/work-compensation.ts).

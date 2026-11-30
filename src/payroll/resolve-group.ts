@@ -1,3 +1,4 @@
+import { OT_RATE_FLAG } from './formula-context';
 // Purpose: Resolve a group of salary components (earnings, deductions or employer contributions) to amounts, in
 //   dependency order, against a formula context.
 // Responsibilities: orders the components by what they reference, evaluates each with its per-employee override, applies
@@ -49,7 +50,14 @@ export function resolveGroup(
     const override = overridesByCode.get(c.code) ?? null;
     // BASIC_RATE is Basic before attendance proration, so a formula using it has to wait for BASIC.
     edges[c.code] = extractDependencies(c, override)
-      .map((name) => (name === 'BASIC_RATE' ? 'BASIC' : name))
+      .flatMap((name) =>
+        name === 'BASIC_RATE'
+          ? ['BASIC']
+          : // OT_RATE_BASE waits for every component the company counts in the overtime rate.
+            name === 'OT_RATE_BASE'
+            ? Object.keys(context).filter((k) => k.startsWith(OT_RATE_FLAG) && context[k] === 1).map((k) => k.slice(OT_RATE_FLAG.length))
+            : [name],
+      )
       .filter((code) => byCode.has(code));
   }
   const order = topoSortComponents(edges);
@@ -57,6 +65,9 @@ export function resolveGroup(
   const results: ResolvedLine[] = [];
   const localContext = { ...context };
   localContext.BASIC_RATE ??= 0;
+  // Rebuilt from this group's own components (a context carried over from an earlier pass must not be added to twice).
+  if (components.some((c) => localContext[`${OT_RATE_FLAG}${c.code}`] === 1)) localContext.OT_RATE_BASE = 0;
+  localContext.OT_RATE_BASE ??= 0;
 
   for (const code of order) {
     const component = byCode.get(code);
@@ -76,6 +87,11 @@ export function resolveGroup(
     // month (joiner, leave, LOP) must not lower the hourly rate of the overtime actually worked.
     if (code === 'BASIC') {
       localContext.BASIC_RATE = roundAmount(Math.max(0, value));
+    }
+    // The overtime rate base: the full-month amounts (before proration, like BASIC_RATE) of the components the company
+    // counts in the overtime rate.
+    if (localContext[`${OT_RATE_FLAG}${code}`] === 1) {
+      localContext.OT_RATE_BASE = roundAmount((localContext.OT_RATE_BASE ?? 0) + Math.max(0, value));
     }
     if (valueType === CalcType.FIXED) {
       value = value * prorationFactor;

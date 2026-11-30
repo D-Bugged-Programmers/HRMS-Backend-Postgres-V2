@@ -115,8 +115,11 @@ export const SALARY_COMPONENT_DEFAULTS: SalaryComponentDefault[] = [
     // 1.75x night). Hourly rate = full-month Basic (BASIC_RATE, not the part-month figure) / (26 days x 8 hours = 208), the Minimum Wages convention. The old default used the raw OT_HOURS, so every OT hour was paid at 1x. Existing orgs still
     // on the old default text are migrated by 20260924030000_payroll_correctness_fixes.
     // + OT_DAY_PAY_DAYS x (full-month Basic / 30): weekend/holiday work compensated in whole days of pay.
+    // The rate basis is the company's (Payroll Settings > Overtime): OT_RATE_BASE is the full-month total of the earning
+    // components it picked (Basic by default), per OT_HOURS_PER_MONTH hours (208) and OT_DAYS_PER_MONTH days (30). Migration 20270214090000 moved
+    // the old fixed-208 default onto this one.
     formula:
-      'ROUND(OT_WEIGHTED_HOURS * (BASIC_RATE / 208) + OT_DAY_PAY_DAYS * (BASIC_RATE / 30), 0)',
+      'ROUND(OT_WEIGHTED_HOURS * (OT_RATE_BASE / OT_HOURS_PER_MONTH) + OT_DAY_PAY_DAYS * (OT_RATE_BASE / OT_DAYS_PER_MONTH), 0)',
     displayOrder: 9,
   },
   {

@@ -23,7 +23,7 @@ import {
   isOvertimePayEnabled,
   isOvertimeSwitchOn,
 } from './overtime-pay';
-import { estimateOvertimeAmount, loadMonthlyBasics } from './overtime-basics';
+import { estimateOvertimeAmount, loadMonthlyBasics, loadOvertimeRateSettings } from './overtime-basics';
 import {
   BadRequestException,
   ConflictException,
@@ -55,6 +55,7 @@ import {
   daysSince,
   getOvertimePolicy,
   overtimeCapProblem,
+  approverDayLimit,
   inNightWindow,
   quarterRange,
   roundOvertimeHours,
@@ -871,18 +872,54 @@ export class OvertimeService {
       ),
     ];
     const asOf = page.data[0]?.date ?? (await orgToday(this.scopedPrisma, organizationId));
+    const rate = await loadOvertimeRateSettings(this.scopedPrisma, organizationId);
     const basics = await loadMonthlyBasics(
       this.scopedPrisma,
       payIds,
       asOf,
       organizationId,
+      rate.components,
     );
+    // The day's first punch-in and last punch-out, so the approver sees when the person was at work, and for a request
+    // still waiting, the most hours the approver may approve for that day (see review()).
+    const attendance = page.data.length
+      ? await this.scopedPrisma.attendance.findMany({
+          where: {
+            organizationId,
+            OR: page.data.map((r) => ({ employeeId: r.employeeId, date: r.date })),
+          },
+          select: { employeeId: true, date: true, inTime: true, outTime: true },
+        })
+      : [];
+    const punchesOf = new Map(attendance.map((a) => [`${a.employeeId}|${a.date}`, a]));
+    const limitOf = new Map<string, number | null>();
+    if (actor.role !== Role.EMPLOYEE) {
+      const pending = page.data.filter((r) => r.status === OvertimeStatus.PENDING);
+      const owners = await this.scopedPrisma.user.findMany({
+        where: { organizationId, id: { in: [...new Set(pending.map((r) => r.employeeId))] } },
+        select: { id: true, departmentId: true, employeeType: true, designation: true },
+      });
+      const ownerById = new Map(owners.map((o) => [o.id, o]));
+      for (const r of pending) {
+        const { policy } = await getEffectiveOvertime(
+          this.scopedPrisma,
+          organizationId,
+          ownerById.get(r.employeeId) ?? { id: r.employeeId },
+          r.date,
+        );
+        limitOf.set(r.id, approverDayLimit(policy));
+      }
+    }
     return {
       ...page,
       data: page.data.map((r) => {
         const basic = basics.get(r.employeeId);
+        const punches = punchesOf.get(`${r.employeeId}|${r.date}`);
         return {
           ...r,
+          punchIn: punches?.inTime ?? null,
+          punchOut: punches?.outTime ?? null,
+          ...(limitOf.has(r.id) && { approverMaxHours: limitOf.get(r.id) }),
           employee: {
             ...r.employee,
             profileImage: r.employee.profileImage ? signProfilePhotoLink(r.organizationId, r.employee.profileImage) : null,
@@ -891,7 +928,7 @@ export class OvertimeService {
             r.status !== OvertimeStatus.REJECTED &&
             canSeePay(r.employeeId) &&
             basic !== undefined
-              ? estimateOvertimeAmount(r, basic)
+              ? estimateOvertimeAmount(r, basic, rate)
               : null,
         };
       }),
@@ -913,8 +950,9 @@ export class OvertimeService {
       },
     });
     const ids = [...new Set(records.map((r) => r.employeeId))];
+    const rate = await loadOvertimeRateSettings(this.scopedPrisma, organizationId);
     const [basics, runs] = await Promise.all([
-      loadMonthlyBasics(this.scopedPrisma, ids, to, organizationId),
+      loadMonthlyBasics(this.scopedPrisma, ids, to, organizationId, rate.components),
       this.scopedPrisma.payrollRun.findMany({
         where: {
           organizationId,
@@ -947,7 +985,7 @@ export class OvertimeService {
           basic === undefined
             ? null
             : Math.round(
-                mine.reduce((a, r) => a + estimateOvertimeAmount(r, basic), 0) *
+                mine.reduce((a, r) => a + estimateOvertimeAmount(r, basic, rate), 0) *
                   100,
               ) / 100,
         onPayslip: onPayslip.has(id) ? (onPayslip.get(id) as number) : null,
@@ -1027,6 +1065,36 @@ export class OvertimeService {
       'overtime',
     );
 
+    // The approver may change the hours after seeing the punches: never on a rejection, and the day's approved total
+    // (this one plus any other overtime already approved that day) stays within the approver limit (else the daily cap).
+    let approvedHours: number | undefined;
+    if (dto.hours !== undefined) {
+      if (dto.status !== OvertimeStatus.APPROVED) {
+        throw new BadRequestException('Hours can only be changed when approving.');
+      }
+      const hours = Math.round(dto.hours * 100) / 100;
+      const limit = approverDayLimit(ownerPolicy);
+      if (limit !== null) {
+        const others = await this.scopedPrisma.overtimeRecord.aggregate({
+          where: {
+            organizationId,
+            employeeId: record.employeeId,
+            date: record.date,
+            status: OvertimeStatus.APPROVED,
+            id: { not: record.id },
+          },
+          _sum: { hours: true },
+        });
+        const used = others._sum.hours ?? 0;
+        if (used + hours > limit + 1e-9) {
+          throw new BadRequestException(
+            `At most ${limit} hour(s) of overtime can be approved for one day${used > 0 ? ` (${Math.round(used * 100) / 100} already approved)` : ''}.`,
+          );
+        }
+      }
+      if (hours !== record.hours) approvedHours = hours;
+    }
+
     // Weekend/holiday work can be compensated in comp-off and/or whole days of pay instead of hours x multiplier. The
     // approver's choice (or the organisation's default) is stored on the record; payroll and the comp-off balance
     // follow from it. Ordinary-day overtime stays on the hourly rate.
@@ -1100,6 +1168,7 @@ export class OvertimeService {
           status: dto.status,
           approvedById: actor.id,
           decisionNote: dto.comments?.trim() || null,
+          ...(approvedHours !== undefined && { hours: approvedHours }),
           ...(option && {
             compensationKey: option.key,
             payDays: option.payDays,
@@ -1167,6 +1236,7 @@ export class OvertimeService {
       details: {
         employeeId: record.employeeId,
         status: dto.status,
+        ...(approvedHours !== undefined && { requestedHours: record.hours, approvedHours }),
         ...(dto.comments?.trim() && { comments: dto.comments.trim() }),
         ...(option && {
           compensation: option.key,

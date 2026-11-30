@@ -42,3 +42,12 @@ describe('overtime policy', () => {
     expect(daysSince('2026-10-10', '2026-10-17')).toBe(7);
   });
 });
+
+describe('approverDayLimit', () => {
+  const { approverDayLimit, DEFAULT_OVERTIME_POLICY } = jest.requireActual('./overtime-policy');
+  it('the approver limit when set, else the daily cap, else no limit', () => {
+    expect(approverDayLimit({ ...DEFAULT_OVERTIME_POLICY, maxHoursPerDay: 6, approverMaxHoursPerDay: 7 })).toBe(7);
+    expect(approverDayLimit({ ...DEFAULT_OVERTIME_POLICY, maxHoursPerDay: 6, approverMaxHoursPerDay: null })).toBe(6);
+    expect(approverDayLimit({ ...DEFAULT_OVERTIME_POLICY, maxHoursPerDay: null, approverMaxHoursPerDay: null })).toBeNull();
+  });
+});

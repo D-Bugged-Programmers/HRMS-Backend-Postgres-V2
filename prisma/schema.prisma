@@ -1808,6 +1808,13 @@ model PayrollSettings {
   otHolidayRate Float @default(2)
   otWeekendRate Float @default(2)
   otNightRate   Float @default(2)
+  // The hourly / daily overtime rate: the full-month total of these earning components (codes; Basic by default, or
+  // e.g. Basic + DA, Basic + Special Allowance) / overtimeHoursPerMonth per hour and / overtimeDaysPerMonth per day of
+  // pay. Used by the default Overtime Pay formula (OT_RATE_BASE, OT_HOURS_PER_MONTH, OT_DAYS_PER_MONTH) and every
+  // overtime pay estimate.
+  overtimeRateComponents String[] @default(["BASIC"])
+  overtimeHoursPerMonth Float @default(208)
+  overtimeDaysPerMonth  Float @default(30)
 
   // How weekend/holiday work is compensated: { defaultKey: string|null, options: [{ key, label, compOffDays, payDays }] }.
   // Empty options = the built-in set (see overtime/work-compensation.ts). A null defaultKey keeps the hourly rate

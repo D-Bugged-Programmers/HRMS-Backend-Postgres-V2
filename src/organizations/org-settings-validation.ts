@@ -503,6 +503,11 @@ function validateAttendancePrefs(p: Record<string, unknown>) {
         max: 24,
         allowEmpty: true,
       });
+      checkNumber(o, 'approverMaxHoursPerDay', op('approverMaxHoursPerDay'), {
+        min: 0.25,
+        max: 24,
+        allowEmpty: true,
+      });
       checkNumber(o, 'maxHoursPerMonth', op('maxHoursPerMonth'), {
         min: 0.25,
         max: 744,

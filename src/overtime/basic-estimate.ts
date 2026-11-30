@@ -24,8 +24,10 @@ export function estimateMonthlyBasic(input: {
   rows: StructureRow[];
   ctcMonthly: number | null;
   lastRunBasics: number[];
+  // The component to estimate: Basic by default, or e.g. DA (overtime on Basic + DA).
+  code?: string;
 }): number | null {
-  const basic = input.rows.find((r) => r.componentCode === 'BASIC');
+  const basic = input.rows.find((r) => r.componentCode === (input.code ?? 'BASIC'));
   if (basic) {
     const fixed = monthly(basic);
     if (fixed !== null) return fixed;
