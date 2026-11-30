@@ -6,6 +6,7 @@
 // Important: departmentHeadDashboard() intentionally ports a quirk from the original release — a manager with no
 // department matches every other no-department user via departmentId: null, not zero rows.
 // computeHeadcountTrend() is shared with the Reports module so headcount numbers stay consistent everywhere.
+import { withWfhMonthLimit, wfhLimitNote } from '../attendance/wfh-month-limit';
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
 import { reviewerScope } from '../common/dept-scope';
 import { employedOnWhere } from '../common/managers';
@@ -1320,6 +1321,7 @@ export class DashboardService {
             },
       ),
     ];
+    const wfhLimited = await withWfhMonthLimit(this.scopedPrisma, organizationId, wfh);
     const items = [
       ...hrItems,
       ...leaves.map((l) => ({
@@ -1400,8 +1402,10 @@ export class DashboardService {
             : null,
         };
       }),
-      ...this.groupWfhRows(wfh).map((g) => ({
+      ...this.groupWfhRows(wfhLimited).map((g) => ({
         type: 'WFH' as const,
+        // Past the company's monthly WFH limit: the approver is told (advice; the request can still be approved).
+        wfhLimitNote: wfhLimitNote(g.rows),
         // A multi-day request is decided as one, through its request id (groupId); a single day by its row id.
         id: g.rows[0].id,
         groupId: g.requestId,
