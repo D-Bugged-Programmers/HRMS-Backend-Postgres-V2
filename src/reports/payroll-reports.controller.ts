@@ -69,7 +69,7 @@ export class PayrollReportsController {
     @CurrentUser() caller: Caller,
     @Res() res: Response,
   ) {
-    const report = await this.salaryStructurePdf.bulkReport(caller.organizationId, query.asOf);
+    const report = await this.salaryStructurePdf.bulkReport(caller.organizationId, query.asOf, query.companyId);
     await sendReportBranded(res, this.scopedPrisma, caller.organizationId, {
       ...report,
       format: query.format ?? 'xlsx',

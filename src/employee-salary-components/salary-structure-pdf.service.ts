@@ -458,6 +458,9 @@ export class SalaryStructurePdfService {
     const synthesized = synthesizeMissingRows(withRef, structureComponents, asOf);
     const breakdown = breakdownStructure([...current, ...synthesized], nameByCode);
     if (breakdown.annualCTC <= 0) return null;
+    // Filled-in defaults are dated today, so the start date comes from the saved rows only.
+    const savedFrom = current.reduce<string | null>((latest, r) => (!latest || r.effectiveFrom > latest ? r.effectiveFrom : latest), null);
+    if (savedFrom) breakdown.effectiveFrom = savedFrom;
     const saved = current.map((r) => ({
       componentCode: r.componentCode,
       valueType: r.valueType,
@@ -502,15 +505,18 @@ export class SalaryStructurePdfService {
   // Every active employee's current salary structure in one sheet (Reports > Salary structures): one row per person, a
   // column per earning, their PF / ESI / PT / NPS, what the company pays on top, the total CTC and the take-home.
   // People with no structure on file are listed with a note instead of being left out.
-  async bulkReport(organizationId: string, asOfParam?: string): Promise<ReportPayload> {
+  async bulkReport(organizationId: string, asOfParam?: string, companyId?: string): Promise<ReportPayload> {
     const org = await this.scopedPrisma.organization.findFirst({
       where: { id: organizationId },
       select: { timezone: true },
     });
     const asOf = asOfParam ?? todayInOrgTz(org?.timezone ?? 'Asia/Kolkata');
+    // A chosen company (Reports' company filter): only its people.
+    const scope = await this.brandingLookup.companyScope(organizationId, companyId);
+    const brandFilter = 'brandId' in scope ? { brandId: scope.brandId ?? null } : {};
     const [employees, allRows, shared] = await Promise.all([
       this.scopedPrisma.user.findMany({
-        where: { organizationId, isActive: true },
+        where: { organizationId, isActive: true, ...brandFilter },
         select: {
           id: true,
           name: true,
@@ -524,7 +530,7 @@ export class SalaryStructurePdfService {
         orderBy: EMPLOYEE_ORDER_BY,
       }),
       this.scopedPrisma.employeeSalaryComponent.findMany({
-        where: { organizationId, employee: { isActive: true } },
+        where: { organizationId, employee: { isActive: true, ...brandFilter } },
         include: { component: { select: STRUCTURE_COMPONENT_SELECT } },
       }),
       this.loadShared(organizationId, asOf),

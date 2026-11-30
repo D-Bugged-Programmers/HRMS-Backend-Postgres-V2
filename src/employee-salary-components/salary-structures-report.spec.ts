@@ -39,7 +39,7 @@ describe('bulk salary structures report', () => {
     };
     return new SalaryStructurePdfService(
       prisma as never,
-      {} as never,
+      { companyScope: async () => ({ runWhere: {}, registration: null, company: null }) } as never,
       { getOrCreate: async () => defaultSettings({ pfEnabled: true, esiEnabled: true }) } as never,
       { getEffective: async () => ({ version: null }) } as never,
     );
@@ -54,6 +54,8 @@ describe('bulk salary structures report', () => {
     expect(asha.employeeId).toBe('E001');
     expect(asha.department).toBe('Tech');
     expect(asha.m_BASIC).toBe(15000);
+    // The saved row's own start date, not today's (filled-in defaults are dated today).
+    expect(asha.effectiveFrom).toBe('2020-01-01');
     const deductions = asha.deductionsMonthly as number;
     const employer = asha.employerMonthly as number;
     expect(asha.takeHome).toBe((asha.fixedMonthly as number) - deductions);

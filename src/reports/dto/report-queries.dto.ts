@@ -169,4 +169,11 @@ export class SalaryStructuresReportQueryDto extends FormatQueryDto {
   @IsOptional()
   @IsValidCalendarDateString()
   asOf?: string;
+
+  // Same as the payroll reports: 'ALL' / blank = everyone, 'MAIN' = people with no sister company, or a sister company's id.
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  companyId?: string;
 }
