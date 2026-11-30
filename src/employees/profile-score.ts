@@ -3,7 +3,7 @@
 // Responsibilities: pure scoring over the personal data, the personal email and the mandatory-document requirements; no database.
 // Important: the personal fields are the same list that decides profileCompleted (REQUIRED_FOR_COMPLETION in personal-data.ts) plus the
 //   personal email (where the final documents go after an exit) and the PAN (needed for tax); a mandatory document counts once an
-//   upload exists that is not rejected. "payrollReady" is stricter and narrower: bank details and PAN only.
+//   upload exists that is not rejected. "payrollReady" is stricter and narrower: PAN only (bank details are optional on the profile; the payroll run's own readiness check asks for them where salary is paid by bank transfer).
 import { isPlaceholderEmail } from '../common/no-email';
 
 export interface MissingItem {
@@ -49,10 +49,10 @@ const FIELDS: Field[] = [
   { key: 'totalExperience', label: 'Total experience', group: 'Experience' },
   { key: 'currentOrganization', label: 'Last organization', group: 'Experience' },
   { key: 'relevantExperience', label: 'Relevant experience / skills summary', group: 'Experience' },
-  { key: 'bankAccountHolderName', label: 'Bank account holder name', group: 'Bank & tax', payroll: true },
-  { key: 'bankName', label: 'Bank name', group: 'Bank & tax', payroll: true },
-  { key: 'bankAccountNo', label: 'Bank account number', group: 'Bank & tax', payroll: true },
-  { key: 'bankIFSC', label: 'Bank IFSC code', group: 'Bank & tax', payroll: true },
+  { key: 'bankAccountHolderName', label: 'Bank account holder name', group: 'Bank & tax' },
+  { key: 'bankName', label: 'Bank name', group: 'Bank & tax' },
+  { key: 'bankAccountNo', label: 'Bank account number', group: 'Bank & tax' },
+  { key: 'bankIFSC', label: 'Bank IFSC code', group: 'Bank & tax' },
   { key: 'panNumber', label: 'PAN card number', group: 'Bank & tax', payroll: true },
   { key: 'aadharNumber', label: 'Aadhaar card number', group: 'Bank & tax' },
   { key: 'cancelledChequeUrl', label: 'Cancelled cheque', group: 'Bank & tax' },

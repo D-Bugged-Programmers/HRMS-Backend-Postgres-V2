@@ -4,6 +4,7 @@
 // regularization already requested, and notifies the employee in-app and by the MISSED_PUNCH_OUT template.
 // Important: at most one nudge per employee per date (notification title carries the date). Runs after the 01:00
 // absence job and the 09:00 digests, at 10:00, when people are at their desks.
+import { formatTimeInZone, resolveOrgTimeContext } from '../payroll/format-date';
 import { keepModuleEnabled } from '../module-access/module-gate';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -75,13 +76,11 @@ export class MissedPunchOutService {
       },
     });
     const displayDate = formatDateDisplay(date, '');
+    // The punch-in time in the company's 12 / 24-hour Time Format.
+    const { timeFormat } = await resolveOrgTimeContext(this.scopedPrisma, organizationId);
     let sent = 0;
     for (const row of rows) {
-      const inTime = row.inTime!.toLocaleTimeString('en-GB', {
-        timeZone: timezone,
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+      const inTime = formatTimeInZone(row.inTime!, timezone, timeFormat);
       const delivered = await this.notifier.send({
         organizationId,
         user: row.employee,

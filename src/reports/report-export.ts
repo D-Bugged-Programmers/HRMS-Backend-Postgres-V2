@@ -328,6 +328,10 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_WITH_TIME = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})(:\d{2})?$/;
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+// The org's Time Format (Organization Settings): '24' = 18:30, '12' = 06:30 PM.
+let reportHour12 = false;
+const clock = (h: number, m: number) =>
+  reportHour12 ? `${pad2(h % 12 || 12)}:${pad2(m)} ${h >= 12 ? 'PM' : 'AM'}` : `${pad2(h)}:${pad2(m)}`;
 function formatInstant(d: Date, timeZone: string): string {
   if (Number.isNaN(d.getTime())) return '';
   if (d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0) {
@@ -338,7 +342,7 @@ function formatInstant(d: Date, timeZone: string): string {
       .formatToParts(d)
       .map((p) => [p.type, p.value]),
   );
-  return `${parts.day}-${parts.month}-${parts.year} ${parts.hour}:${parts.minute}`;
+  return `${parts.day}-${parts.month}-${parts.year} ${clock(Number(parts.hour), Number(parts.minute))}`;
 }
 export function reportDateValue(value: unknown, timeZone = 'Asia/Kolkata'): unknown {
   if (value instanceof Date) return formatInstant(value, timeZone);
@@ -346,7 +350,10 @@ export function reportDateValue(value: unknown, timeZone = 'Asia/Kolkata'): unkn
   const m = DATE_ONLY.exec(value);
   if (m) return `${m[3]}-${m[2]}-${m[1]}`;
   const t = DATE_WITH_TIME.exec(value);
-  if (t) return `${t[3]}-${t[2]}-${t[1]} ${t[4]}`;
+  if (t) return `${t[3]}-${t[2]}-${t[1]} ${clock(Number(t[4].slice(0, 2)), Number(t[4].slice(3, 5)))}`;
+  // A shift range such as "09:30 - 18:30" follows the Time Format too.
+  const range = /^(.*?)\b([01]\d|2[0-3]):([0-5]\d)\s*([-–])\s*([01]\d|2[0-3]):([0-5]\d)\b(.*)$/.exec(value);
+  if (range) return `${range[1]}${clock(Number(range[2]), Number(range[3]))} ${range[4]} ${clock(Number(range[5]), Number(range[6]))}${range[7]}`;
   if (ISO_DATETIME.test(value)) return formatInstant(new Date(value), timeZone);
   return value;
 }
@@ -394,6 +401,8 @@ export interface SendReportInput {
   title: string;
   // The organization's timezone, for date-times (see reportDateValue). Defaults to India.
   timeZone?: string;
+  // The organization's Time Format: '12' (06:30 PM) or '24' (18:30, the default).
+  timeFormat?: '12' | '24';
   subtitle?: string;
   // Org's Branding > Report Logo, already read as bytes — see
   // report-branding.ts's sendReportBranded(), the entry point every
@@ -426,8 +435,10 @@ export async function sendReport(
     filename,
     format,
     timeZone,
+    timeFormat,
   }: SendReportInput,
 ): Promise<void> {
+  reportHour12 = timeFormat === '12';
   // Readable in every format: dates DD-MM-YYYY, codes as words, Yes / No, no raw JSON, numbers to 2 decimals.
   const headerOf = new Map(columns.map((c) => [c.key, c.header]));
   rows = rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, readableCell(headerOf.get(k) ?? k, v, timeZone)])));

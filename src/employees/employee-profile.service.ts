@@ -251,7 +251,7 @@ export class EmployeeProfileService {
         // Just the first few, enough for a list; the profile shows them all.
         missingPreview: score.missing.slice(0, 3).map((m) => m.label),
         // Which payroll fields (PAN, bank details) are empty, so the list can name them instead of a generic "Bank / PAN".
-        payrollMissing: score.missing.filter((m) => ['panNumber', 'bankAccountHolderName', 'bankName', 'bankAccountNo', 'bankIFSC'].includes(m.key)).map((m) => m.key),
+        payrollMissing: score.missing.filter((m) => m.key === 'panNumber').map((m) => m.key),
       };
     });
     data.sort((a, b) => a.percent - b.percent || a.name.localeCompare(b.name));

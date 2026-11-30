@@ -22,7 +22,11 @@ describe('profileScore', () => {
     const s = profileScore(rest, [], []);
     expect(s.missing.map((m) => m.key).sort()).toEqual(['bankIFSC', 'bloodGroup']);
     expect(s.percent).toBe(Math.round((28 / 30) * 100));
-    expect(s.payrollReady).toBe(false);
+    // Bank details are optional on the profile: a missing IFSC does not block payroll readiness; a missing PAN does.
+    expect(s.payrollReady).toBe(true);
+    const { panNumber: _pan, ...noPan } = FULL;
+    void _pan;
+    expect(profileScore(noPan, [], []).payrollReady).toBe(false);
   });
 
   it('stays payroll-ready when only a non-payroll field is missing', () => {

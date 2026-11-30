@@ -962,7 +962,17 @@ export class AttendanceService {
     // stays leave. Either way there is no shift that day, so it is never late or early.
     const weeklyOff = isWeeklyOff(dateStr, shiftConfig.weeklyOffs);
     if (holiday) {
-      status = AttendanceStatus.HOLIDAY;
+      // A holiday with nothing worked is a Holiday. A day actually worked on it (punches, from the device, the app, an
+      // upload or a manual punch) shows Present or Half Day with its times, like a worked weekly off, and raises Holiday
+      // overtime (suggestOvertimeFromPunchOut checks the calendar, not this status). Approved leave stays a Holiday.
+      if (
+        status === AttendanceStatus.ABSENT ||
+        status === AttendanceStatus.INCOMPLETE ||
+        status === AttendanceStatus.ON_LEAVE ||
+        inProgress
+      ) {
+        status = AttendanceStatus.HOLIDAY;
+      }
       isLate = false;
       isEarlyOut = false;
     } else if (weeklyOff) {
@@ -1192,7 +1202,19 @@ export class AttendanceService {
     );
     // A weekly off or holiday has no regular shift to go past: everything worked that day (less the unpaid break) is
     // overtime, at the weekend/holiday rate. On an ordinary day only the time beyond the shift end counts.
-    const isHolidayDay = status === AttendanceStatus.HOLIDAY;
+    // By the calendar as well as the status: a holiday that was worked is saved as Present / Half Day.
+    const isHolidayDay =
+      status === AttendanceStatus.HOLIDAY ||
+      (await db.holiday.findFirst({
+        where: {
+          organizationId,
+          AND: [holidayInEffect],
+          isOptional: false,
+          date: dateStr,
+          OR: person?.departmentId ? [{ departmentId: null }, { departmentId: person.departmentId }] : [{ departmentId: null }],
+        },
+        select: { id: true },
+      })) !== null;
     const isOffDay =
       isHolidayDay || isWeeklyOff(dateStr, shiftConfig.weeklyOffs);
     const overshootMinutes = isOffDay
@@ -3352,9 +3374,8 @@ export class AttendanceService {
     // rows actually being returned, not the whole date range.
     const holidayDates = [
       ...new Set(
-        result.data
-          .filter((r) => r.status === AttendanceStatus.HOLIDAY)
-          .map((r) => r.date),
+        // Every listed date: a holiday that was worked is saved as Present / Half Day and still shows its holiday name.
+        result.data.map((r) => r.date),
       ),
     ];
     const leaveRows = result.data.filter(
@@ -3458,8 +3479,10 @@ export class AttendanceService {
         // Prefer a department-specific holiday over a company-wide one for
         // the same date, matching recalculateAttendanceForDay's own lookup.
         let holidayName: string | undefined;
-        if (record.status === AttendanceStatus.HOLIDAY) {
-          const sameDate = holidays.filter((h) => h.date === record.date);
+        {
+          const sameDate = holidays.filter(
+            (h) => h.date === record.date && (record.status === AttendanceStatus.HOLIDAY || !h.isOptional),
+          );
           const employeeDepartmentId = record.employee.department?.id ?? null;
           const holiday =
             sameDate.find((h) => h.departmentId === employeeDepartmentId) ??

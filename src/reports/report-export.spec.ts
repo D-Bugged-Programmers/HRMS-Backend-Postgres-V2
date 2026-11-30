@@ -203,3 +203,19 @@ describe('readable report cells', () => {
     expect(line).toBe('Weekly off,HR,Yes,Module: PF; Effective from: 01-12-2026,LWF_EMPLOYER');
   });
 });
+
+describe('report times follow the 12 / 24-hour setting', () => {
+  const run = async (timeFormat: '12' | '24') => {
+    let body = '';
+    const res = { setHeader: () => undefined, send: (b: Buffer) => { body = b.toString('utf8'); } };
+    await sendReport(res as never, {
+      title: 'T', timeFormat, timeZone: 'Asia/Kolkata',
+      columns: [{ header: 'When', key: 'w' }, { header: 'Shift', key: 's' }],
+      rows: [{ w: '2026-11-27T13:00:00.000Z', s: '09:30 - 18:30' }],
+      filename: 'f', format: 'csv',
+    });
+    return body.replace(/^﻿/, '').split('\n')[1];
+  };
+  it('12-hour', async () => expect(await run('12')).toBe('27-11-2026 06:30 PM,09:30 AM - 06:30 PM'));
+  it('24-hour', async () => expect(await run('24')).toBe('27-11-2026 18:30,09:30 - 18:30'));
+});
