@@ -70,10 +70,32 @@ export const LEAVE_TYPE_DEFAULTS: LeaveTypeDefault[] = [
   {
     code: 'EL',
     name: 'Earned Leave',
-    description: 'Annual earned/privilege leave.',
+    description: 'Annual earned leave.',
     color: '#3b82f6',
     isPaid: true,
     displayOrder: 1,
+    allocationType: AllocationType.FIXED_ANNUAL,
+    annualQuota: 0,
+    accrualFrequency: AccrualFrequency.YEARLY,
+    prorateOnJoining: true,
+    rules: {
+      minDurationDays: 0.5,
+      allowHalfDay: true,
+      noticePeriodDays: 2,
+      allowFutureDated: true,
+    },
+    carryForward: { allowed: true, maxDays: 10, expiryMonths: 12 },
+    encashment: { allowed: true, maxDaysPerYear: 10, minBalanceToRetain: 5 },
+  },
+  // Built in alongside Earned Leave: many companies call their annual paid leave Privilege Leave, some keep both. The
+  // quota starts at 0 like Earned Leave's; each company sets its own rules, or switches off the one it does not use.
+  {
+    code: 'PL',
+    name: 'Privilege Leave',
+    description: 'Annual privilege leave.',
+    color: '#0ea5e9',
+    isPaid: true,
+    displayOrder: 2,
     allocationType: AllocationType.FIXED_ANNUAL,
     annualQuota: 0,
     accrualFrequency: AccrualFrequency.YEARLY,
