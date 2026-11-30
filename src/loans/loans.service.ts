@@ -5,6 +5,7 @@
 // but is also exposed for HR to record/adjust a repayment manually.
 // Important: getRepayments() re-applies the EMPLOYEE-can-only-see-own-loan and MANAGER-own-dept-only checks
 // independently of findAll's filter, since it's reached directly by loan id rather than through the pre-filtered list.
+import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
 import { isLoanEligible, LOAN_ELIGIBILITY_NOTE } from './loan-eligibility';
 import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
 import {
@@ -334,6 +335,8 @@ export class LoansService {
       description: `${cap(loanKind(loan.loanType))} of ${dto.principal} sanctioned.`,
     });
 
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId: loan.employeeId }, undefined).catch(() => 0);
     return loan;
   }
 
@@ -538,6 +541,8 @@ export class LoansService {
       description: `${cap(loanKind(loan.loanType))} of ${loan.principal} approved.`,
     });
 
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId: loan.employeeId }, undefined).catch(() => 0);
     return updated;
   }
 
@@ -907,6 +912,8 @@ export class LoansService {
       description: `Loan repayment of ${dto.amount} recorded.`,
     });
 
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId: loan.employeeId }, undefined).catch(() => 0);
     return result;
   }
 

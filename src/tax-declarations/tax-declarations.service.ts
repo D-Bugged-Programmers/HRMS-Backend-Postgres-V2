@@ -5,6 +5,7 @@
 // Important: upsert()'s isOwnDeclaration check is identity-based, not role-based — an HR/Admin caller
 // editing their OWN declaration can never set `status` themselves (closing a self-verification loophole),
 // even though they could set it freely when editing someone else's.
+import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
 import { markPayrollStaleForFinancialYear } from '../payroll/payroll-period-guard';
 import { isMetroCity } from '../common/hra-cities';
 import { ageOnFYEnd, taxYearLabel } from '../common/tax-year';
@@ -577,6 +578,8 @@ export class TaxDeclarationsService {
       }
     }
 
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId }, undefined).catch(() => 0);
     return withSignedProofs(declaration, organizationId);
   }
 
@@ -678,6 +681,8 @@ export class TaxDeclarationsService {
       });
       changed.push(known.get(employeeId)!);
     }
+    // A regime change alters TDS: their open payroll runs must be recalculated.
+    for (const id of dto.employeeIds) await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId: id }).catch(() => 0);
     return { changed, unchanged, notFound };
   }
 }

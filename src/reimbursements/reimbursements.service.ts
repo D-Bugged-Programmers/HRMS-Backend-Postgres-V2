@@ -2,6 +2,7 @@
 // Responsibilities: Owns receipt-URL signing (withSignedReceipt, same relativeKey pattern as
 // DocumentsService.withSignedUrl) on every read, and department-scoped review authorization via
 // assertManagerDeptScope.
+import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
 import * as path from 'path';
 import {
   findAutoApprover,
@@ -723,6 +724,8 @@ export class ReimbursementsService {
       });
     }
 
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId: claim.employeeId }, undefined).catch(() => 0);
     return this.withSignedReceipt(updated);
   }
 

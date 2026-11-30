@@ -93,6 +93,7 @@ import { extractDependencies } from '../employee-salary-components/component-val
 import {
   daysInMonth,
   daysInRange,
+  clampLeaveDaysToRange,
   isComponentPayableThisMonth,
   lastDayOfMonth,
   round,
@@ -486,6 +487,10 @@ export function revisionSnapshotOf(run: PayrollRun): Record<string, unknown> {
   return snapshot;
 }
 
+// Last day of a month and the day after a date (YYYY-MM-DD), for paying the rest of a month still running.
+const monthEndOf = (month: number, year: number) => `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth(month, year)).padStart(2, '0')}`;
+const nextDay = (date: string) => new Date(new Date(`${date}T00:00:00.000Z`).getTime() + 86400000).toISOString().slice(0, 10);
+
 @Injectable()
 export class PayrollService {
   constructor(
@@ -552,6 +557,61 @@ export class PayrollService {
   // Does NOT persist anything — callers (draft/calculate) decide when to
   // write a PayrollRun row. Ported verbatim from the original release's
   // payrollEngine.js calculatePayroll.
+  // Days of the previous month that its payroll paid as present because they had not happened yet (assumedPresentDates on
+  // that run), which the person then did not work. Counted from what is recorded now: an Absent or Incomplete day, a
+  // working day with no record, or unpaid leave (half a day for a half-day leave). Holidays and weekly offs never count.
+  private async priorMonthAssumedLop(
+    organizationId: string,
+    employee: { id: string; departmentId: string | null },
+    month: number,
+    year: number,
+    weeklyOffs: Parameters<typeof offDayCalendar>[2],
+  ): Promise<number> {
+    const prevMonth = month === 1 ? 12 : month - 1;
+    const prevYear = month === 1 ? year - 1 : year;
+    const prev = await this.scopedPrisma.payrollRun.findFirst({
+      where: { organizationId, employeeId: employee.id, month: prevMonth, year: prevYear, isFinalSettlement: false },
+      orderBy: { runSequence: 'desc' },
+      select: { attendanceSummary: true },
+    });
+    const dates = ((prev?.attendanceSummary as { assumedPresentDates?: unknown } | null)?.assumedPresentDates ?? []) as string[];
+    if (!Array.isArray(dates) || dates.length === 0) return 0;
+    const from = dates[0];
+    const to = dates[dates.length - 1];
+    const [rows, leaves, holidays] = await Promise.all([
+      this.scopedPrisma.attendance.findMany({
+        where: { organizationId, employeeId: employee.id, date: { in: dates } },
+        select: { date: true, status: true },
+      }),
+      this.scopedPrisma.leave.findMany({
+        where: { organizationId, employeeId: employee.id, status: LeaveStatus.APPROVED, startDate: { lte: to }, endDate: { gte: from } },
+        select: { startDate: true, endDate: true, isHalfDay: true, leaveType: { select: { isPaid: true } } },
+      }),
+      this.scopedPrisma.holiday.findMany({
+        where: {
+          organizationId,
+          AND: [holidayInEffect],
+          isOptional: false,
+          date: { in: dates },
+          OR: employee.departmentId ? [{ departmentId: null }, { departmentId: employee.departmentId }] : [{ departmentId: null }],
+        },
+        select: { date: true },
+      }),
+    ]);
+    const calendar = offDayCalendar(from, to, weeklyOffs, holidays.map((h) => h.date));
+    const statusOn = new Map(rows.map((r) => [r.date, r.status]));
+    let lop = 0;
+    for (const d of dates) {
+      const unpaidLeave = leaves.find((l) => !l.leaveType.isPaid && l.startDate <= d && l.endDate >= d);
+      if (unpaidLeave) { lop += unpaidLeave.isHalfDay ? 0.5 : 1; continue; }
+      if (leaves.some((l) => l.leaveType.isPaid && l.startDate <= d && l.endDate >= d)) continue;
+      const status = statusOn.get(d);
+      if (status === AttendanceStatus.ABSENT || status === AttendanceStatus.INCOMPLETE) { lop += 1; continue; }
+      if (!status && !calendar.weeklyOffDates.has(d) && !calendar.holidayDates.has(d)) lop += 1;
+    }
+    return lop;
+  }
+
   async calculatePayroll(
     employeeId: string,
     month: number,
@@ -787,7 +847,46 @@ export class PayrollService {
     );
     attendanceSummary.daysBeforeJoining = employed.daysBeforeJoining;
     attendanceSummary.absenceSandwichDays = absentThroughout ? 0 : sandwichedOffDays.size;
-    attendanceSummary.daysNotElapsed = employed.daysNotElapsed;
+    // Payroll run before the month is over (e.g. November run on the 28th): the days still to come, up to the month end or
+    // the person's last working day, are paid as present. Approved unpaid leave already on those dates is still unpaid. A
+    // final settlement and days after someone's exit stay unpaid. Nothing is taken back later if they turn out absent.
+    let notElapsed = employed.daysNotElapsed;
+    if (!options?.finalSettlement && runThrough < monthEndOf(month, year) && employed.to === runThrough && !absentThroughout) {
+      const lastPaid = employee.exitDate && employee.exitDate < monthEndOf(month, year) ? employee.exitDate : monthEndOf(month, year);
+      const firstFuture = nextDay(runThrough);
+      if (firstFuture <= lastPaid && employed.daysBeforeJoining < daysInMonth(month, year)) {
+        const start = firstFuture > employed.from ? firstFuture : employed.from;
+        const futureDays = start <= lastPaid ? daysInRange(start, lastPaid) : 0;
+        const futureUnpaid = leaveRows
+          .filter((l) => !l.leaveType.isPaid)
+          .reduce((n, l) => n + clampLeaveDaysToRange(l, start, lastPaid), 0);
+        const assumed = Math.max(0, futureDays - futureUnpaid);
+        // The exact dates paid as present, so next month's payroll can deduct any of them the person then missed.
+        const unpaidDates = new Set<string>();
+        for (const l of leaveRows.filter((x) => !x.leaveType.isPaid && !x.isHalfDay)) {
+          for (let d = l.startDate > start ? l.startDate : start; d <= l.endDate && d <= lastPaid; d = nextDay(d)) unpaidDates.add(d);
+        }
+        const assumedDates: string[] = [];
+        for (let d = start; d <= lastPaid; d = nextDay(d)) if (!unpaidDates.has(d)) assumedDates.push(d);
+        attendanceSummary.assumedPresentDates = assumedDates;
+        attendanceSummary.presentDays += assumed;
+        attendanceSummary.payableDays = Math.min(attendanceSummary.totalDaysInMonth, attendanceSummary.payableDays + assumed);
+        attendanceSummary.unpaidLeaveDays += futureUnpaid;
+        attendanceSummary.assumedPresentDays = assumed;
+        notElapsed = Math.max(0, notElapsed - futureDays);
+      }
+    }
+    attendanceSummary.daysNotElapsed = notElapsed;
+    // Last month was paid before it ended: any of those days paid as present that the person then did not work (absent,
+    // unmarked on a working day, incomplete, or unpaid leave approved later) is Loss of Pay in this month's run.
+    if (!options?.finalSettlement) {
+      const carried = await this.priorMonthAssumedLop(organizationId, employee, month, year, weeklyOffs);
+      if (carried > 0) {
+        attendanceSummary.priorMonthLopDays = carried;
+        attendanceSummary.lopDays = round(attendanceSummary.lopDays + carried, 'nearest', 2);
+        attendanceSummary.payableDays = Math.max(0, round(attendanceSummary.payableDays - carried, 'nearest', 2));
+      }
+    }
     // Payable days before a manual LOP correction replaces them (a month split by a mid-month revision is paid
     // segment by segment from raw attendance, so the correction has to be carried into the segments as well).
     const computedPayableDays = attendanceSummary.payableDays;
@@ -812,7 +911,7 @@ export class PayrollService {
             attendanceSummary.lopDays -
             attendanceSummary.unpaidLeaveDays -
             employed.daysBeforeJoining -
-            employed.daysNotElapsed,
+            notElapsed,
           'nearest',
           2,
         ),

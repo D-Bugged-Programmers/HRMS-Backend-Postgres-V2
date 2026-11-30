@@ -935,6 +935,8 @@ export class PayslipPdfService {
         ['Paid Leave', a.paidLeaveDays ?? '-'],
         ['Unpaid Leave', a.unpaidLeaveDays ?? '-'],
         ['LOP Days', lopFullDays ?? '-'],
+        // Last month's days paid in advance (payroll run before the month ended) and then not worked, deducted now.
+        ...(a.priorMonthLopDays ? [['LOP from last month', a.priorMonthLopDays] as [string, number]] : []),
         ['OT Hours', a.overtimeHours ?? '-'],
         [
           'Payable Days',

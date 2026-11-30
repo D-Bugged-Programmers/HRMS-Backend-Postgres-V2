@@ -1,4 +1,5 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
 import { PayrollSettings, Prisma, StatutoryModule } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
@@ -264,6 +265,8 @@ export class PayrollSettingsService {
       },
     });
 
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, {}, undefined).catch(() => 0);
     return this.getOrCreate(organizationId);
   }
 }

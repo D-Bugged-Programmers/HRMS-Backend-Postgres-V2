@@ -4,6 +4,7 @@
 // modules (e.g. Leave Encashment) to resolve one component's live monthly value without a full payroll run.
 // Important: getCurrentMonthlyValue() resolves formula/percentage dependencies recursively via
 // extractDependencies/resolveComponentValue, so component definitions can reference each other by code.
+import { markOpenPayrollStale, payrollMonthOf } from '../payroll/payroll-period-guard';
 import {
   BadRequestException,
   Inject,
@@ -371,6 +372,8 @@ export class EmployeeSalaryComponentsService {
       organizationId,
       dateOnly(row.effectiveFrom),
     );
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId }, payrollMonthOf(dto.effectiveFrom ?? new Date())).catch(() => 0);
     return row;
   }
 
@@ -488,6 +491,8 @@ export class EmployeeSalaryComponentsService {
       }
     }
 
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId }, undefined).catch(() => 0);
     return { count: created.length, rows: created, failed, warnings };
   }
 
@@ -731,6 +736,8 @@ export class EmployeeSalaryComponentsService {
         components: [...lines.keys()],
       },
     });
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId }, undefined).catch(() => 0);
     return { effectiveFrom: newFrom, updated: rows.length };
   }
 
@@ -800,6 +807,8 @@ export class EmployeeSalaryComponentsService {
         components: rows.map((r) => r.componentCode),
       },
     });
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId }, payrollMonthOf(effectiveFrom)).catch(() => 0);
     return { deleted: rows.length };
   }
 

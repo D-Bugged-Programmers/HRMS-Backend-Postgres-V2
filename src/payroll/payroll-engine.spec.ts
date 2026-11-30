@@ -172,8 +172,8 @@ describe('payroll engine: attendance, leave and proration', () => {
     expect(r.grossSalary).toBe(29400);
   });
 
-  it('a month still running pays only the days that have finished (up to yesterday)', async () => {
-    // 10 Oct 2026: days 1-9 are over. Today (10th) has no punch yet and must not be counted as unpaid.
+  it('a month still running pays the days still to come as present (payroll run before the month ends)', async () => {
+    // 10 Oct 2026: days 1-9 are over and present; the 10th to the 31st have not happened yet and are paid as present.
     const r = await run(
       {
         attendance: [
@@ -185,21 +185,50 @@ describe('payroll engine: attendance, leave and proration', () => {
       2026,
       '2026-10-10',
     );
-    expect(r.attendanceSummary.daysNotElapsed).toBe(22);
-    expect(r.attendanceSummary.payableDays).toBe(9);
+    expect(r.attendanceSummary.assumedPresentDays).toBe(22);
+    expect(r.attendanceSummary.daysNotElapsed).toBe(0);
+    expect(r.attendanceSummary.payableDays).toBe(31);
     expect(r.attendanceSummary.lopDays).toBe(0);
-    expect(r.grossSalary).toBeGreaterThanOrEqual(12193);
-    expect(r.grossSalary).toBeLessThanOrEqual(12195);
+    expect(r.grossSalary).toBe(42000);
   });
 
-  it('the 1st of a month does not leave the month with no days at all', async () => {
+  it('approved unpaid leave on the days still to come stays unpaid', async () => {
+    const r = await run(
+      {
+        attendance: monthRows(2026, 10, {}, 9),
+        leaves: [leave('2026-10-20', '2026-10-21', 2, { leaveType: { isPaid: false, salaryImpactPercent: 0, rules: {} } })],
+      },
+      10,
+      2026,
+      '2026-10-10',
+    );
+    expect(r.attendanceSummary.assumedPresentDays).toBe(20);
+    expect(r.attendanceSummary.payableDays).toBe(29);
+  });
+
+  it('a day paid in advance last month and then missed is Loss of Pay this month', async () => {
+    // November was run on the 28th: the 29th (Sunday) and 30th were paid as present. The 30th was then an Absent day.
+    const r = await run(
+      {
+        attendance: [...monthRows(2026, 12, {}), att('2026-11-30', S.ABSENT)],
+        runs: [{ employeeId: 'emp-1', month: 11, year: 2026, isFinalSettlement: false, runSequence: 1, attendanceSummary: { assumedPresentDates: ['2026-11-29', '2026-11-30'] } }],
+      } as never,
+      12,
+      2026,
+      '2027-01-05',
+    );
+    expect(r.attendanceSummary.priorMonthLopDays).toBe(1);
+    expect(r.attendanceSummary.payableDays).toBe(30);
+  });
+
+  it('the 1st of a month pays the whole month as present', async () => {
     const r = await run(
       { attendance: monthRows(2026, 10, {}, 1) },
       10,
       2026,
       '2026-10-01',
     );
-    expect(r.attendanceSummary.payableDays).toBe(1);
+    expect(r.attendanceSummary.payableDays).toBe(31);
   });
 
   it('a manual LOP correction replaces the computed days everywhere downstream', async () => {

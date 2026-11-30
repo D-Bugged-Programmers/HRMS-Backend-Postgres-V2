@@ -84,6 +84,12 @@ export interface AttendanceSummary {
   // days in the month. Absent on runs calculated before they were recorded.
   daysBeforeJoining?: number;
   daysNotElapsed?: number;
+  // Payroll run before the month ended: the days still to come that were paid as present (counted in presentDays).
+  assumedPresentDays?: number;
+  // Those dates, so next month's run can deduct any of them that was not worked (option B: charged next month).
+  assumedPresentDates?: string[];
+  // Last month's days paid as present in advance that were then not worked, deducted in this run as Loss of Pay.
+  priorMonthLopDays?: number;
   // How much of the month's earnings was taken out for each kind of day not paid, so a payslip can show it under Deductions
   // even though the earnings are already shown reduced. Absent on runs calculated before they were recorded.
   lwpPayCut?: number;

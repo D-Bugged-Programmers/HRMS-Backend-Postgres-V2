@@ -8,6 +8,7 @@
 // module per employee inside a full payroll batch — O(9xN) lookups of data that rarely changes. remove()
 // only allows deleting a future-dated version — past/current versions are permanent history — and refuses
 // to delete the last remaining version for a module.
+import { markOpenPayrollStale, payrollMonthOf } from '../payroll/payroll-period-guard';
 import { summariseModules } from './statutory-summary';
 import {
   BadRequestException,
@@ -277,6 +278,8 @@ export class StatutoryConfigService {
       details: { module: module, effectiveFrom: dto.effectiveFrom },
     });
 
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, {}, payrollMonthOf(dto.effectiveFrom)).catch(() => 0);
     return created;
   }
 
@@ -332,6 +335,8 @@ export class StatutoryConfigService {
     await this.cache.invalidatePrefix(
       this.effectiveCacheKeyPrefix(organizationId, module),
     );
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, {}, undefined).catch(() => 0);
     return { message: 'Statutory config version deleted' };
   }
 
@@ -470,6 +475,8 @@ export class StatutoryConfigService {
       }
       enabled.push(item.module);
     }
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, {}, undefined).catch(() => 0);
     return { enabled, alreadyOn, compulsorySkipped: compulsorySkipped(dto) };
   }
 

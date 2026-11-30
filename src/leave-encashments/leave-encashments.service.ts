@@ -7,6 +7,7 @@
 // balance. review() converts that hold into an actual `encashed` deduction on APPROVED; it guards against
 // being replayed (a compare-and-swap status check inside the transaction) so a double-click or retried
 // request can't double-deduct.
+import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
 import { getLeaveYearConfig } from '../leave-balances/leave-year-config';
 import {
   currentLeaveYear,
@@ -525,6 +526,8 @@ export class LeaveEncashmentsService {
       });
     }
 
+    // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId: row.employeeId }, undefined).catch(() => 0);
     return result;
   }
 }

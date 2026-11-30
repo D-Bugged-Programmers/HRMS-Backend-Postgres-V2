@@ -8,6 +8,7 @@
 // (history only — the new values still apply immediately, never on a future effectiveDate). update() writes via updateMany (not update) so the write itself is organizationId-scoped, not
 // just pre-checked by findByIdOrThrow — closing an actual tenant-isolation gap, not just a defensive
 // pre-check.
+import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
 import { placeholderEmailFor, readLoginPolicy } from '../common/no-email';
 import { codeFitsFormat } from './employee-code';
 import { startsOnProbation } from './probation-start';
@@ -1889,6 +1890,13 @@ export class EmployeesService {
         );
       }
       throw err;
+    }
+
+    // Fields payroll reads (joining / exit date, employee type, location for state PT / LWF, department, schedule,
+    // always-present, company brand, exclusion from payroll) changed: their open payroll runs must be recalculated.
+    const PAYROLL_FIELDS = ['joiningDate', 'exitDate', 'employeeType', 'workLocationId', 'departmentId', 'workScheduleId', 'alwaysPresent', 'alwaysPresentFrom', 'brandId', 'excludeFromPayroll', 'gender', 'weeklyOffsOverride'];
+    if (PAYROLL_FIELDS.some((k) => (clean as Record<string, unknown>)[k] !== undefined)) {
+      await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId: id }).catch(() => 0);
     }
 
     // Their own work schedule changed: this month's days are judged again under it.

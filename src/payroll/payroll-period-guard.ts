@@ -123,3 +123,34 @@ export async function markPayrollStaleForFinancialYear(
   });
   return count;
 }
+
+// Something that feeds pay changed outside attendance (salary structure, a loan, a reimbursement, an encashment, the
+// employee's statutory details, tax declaration, or the company's statutory / rounding settings): every regular run
+// already calculated but not locked is marked out of date (inputsChangedAt) and sent back to CALCULATED, so it has to be
+// recalculated before it can be verified, approved or locked. Locked / paid runs are never touched. Scope: one person,
+// or everyone; months from `from` on (default: every open month).
+export async function markOpenPayrollStale(
+  db: Db,
+  organizationId: string,
+  scope: { employeeId?: string } = {},
+  from?: PayrollMonth,
+): Promise<number> {
+  const { count } = await db.payrollRun.updateMany({
+    where: {
+      organizationId,
+      ...(scope.employeeId ? { employeeId: scope.employeeId } : {}),
+      isFinalSettlement: false,
+      runSequence: 0,
+      status: { in: [PayrollRunStatus.CALCULATED, PayrollRunStatus.VERIFIED, PayrollRunStatus.APPROVED] },
+      ...(from ? { OR: [{ year: { gt: from.year } }, { year: from.year, month: { gte: from.month } }] } : {}),
+    },
+    data: { status: PayrollRunStatus.CALCULATED, inputsChangedAt: new Date() },
+  });
+  return count;
+}
+
+// "YYYY-MM-DD" (or a Date) -> its payroll month.
+export const payrollMonthOf = (date: string | Date): PayrollMonth => {
+  const d = typeof date === 'string' ? date.slice(0, 10) : date.toISOString().slice(0, 10);
+  return { year: Number(d.slice(0, 4)), month: Number(d.slice(5, 7)) };
+};

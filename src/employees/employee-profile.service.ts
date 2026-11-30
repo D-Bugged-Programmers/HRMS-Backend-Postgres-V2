@@ -6,6 +6,7 @@
 // Important: assertSelfOrHr() gates personal-data/document/asset self-service so a non-HR actor can only
 // touch their own profile; getFullProfile() is the HR/Admin-only variant that returns everything, unlike
 // the password-stripped-only view elsewhere.
+import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
 import { profileScore, withAccountFields, withRootGender } from './profile-score';
 import { LettersService } from '../letters/letters.service';
 import { sendLetterQuietly } from '../letters/auto-letter';
@@ -248,6 +249,8 @@ export class EmployeeProfileService {
         missingCount: score.missing.length,
         // Just the first few, enough for a list; the profile shows them all.
         missingPreview: score.missing.slice(0, 3).map((m) => m.label),
+        // Which payroll fields (PAN, bank details) are empty, so the list can name them instead of a generic "Bank / PAN".
+        payrollMissing: score.missing.filter((m) => ['panNumber', 'bankAccountHolderName', 'bankName', 'bankAccountNo', 'bankIFSC'].includes(m.key)).map((m) => m.key),
       };
     });
     data.sort((a, b) => a.percent - b.percent || a.name.localeCompare(b.name));
@@ -647,6 +650,11 @@ export class EmployeeProfileService {
       });
     }
 
+    // Details payroll reads (disability for the ESI ceiling, NPS enrolment and rate, PAN for TDS) changed: their open
+    // payroll runs must be recalculated.
+    const payrollKeys = ['hasDisability', 'npsEnrolled', 'npsEmployeeRate', 'panNumber'];
+    const changedKeys = Object.keys(((dto as unknown as { personalData?: Record<string, unknown> }).personalData ?? dto) as Record<string, unknown>);
+    if (changedKeys.some((k) => payrollKeys.includes(k))) await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId: id }).catch(() => 0);
     return toSafe(await this.findEmployeeOrThrow(id, organizationId));
   }
 
