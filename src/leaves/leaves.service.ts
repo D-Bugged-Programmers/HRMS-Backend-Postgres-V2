@@ -2505,10 +2505,16 @@ export class LeavesService {
     const leaveTypes = await this.scopedPrisma.leaveType.findMany({
       where: { organizationId, isActive: true },
     });
+    // A leave type written any common way: its code or name in any case, with or without spaces, dots or the word
+    // "leave" ("CL", "C.L.", "Casual", "casual leave" all find Casual Leave).
+    const typeKey = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/leaves?$/, '') || v.toLowerCase();
     const typeByKey = new Map<string, LeaveType>();
     for (const t of leaveTypes) {
       typeByKey.set(t.code.toLowerCase(), t);
       typeByKey.set(t.name.toLowerCase(), t);
+    }
+    for (const t of leaveTypes) {
+      for (const k of [typeKey(t.code), typeKey(t.name)]) if (!typeByKey.has(k)) typeByKey.set(k, t);
     }
 
     const results: ImportLeaveRowResult[] = [];
@@ -2541,7 +2547,7 @@ export class LeavesService {
             'Only an Admin can record leave for an HR or Admin employee.',
           );
         }
-        const leaveType = typeByKey.get(str(row.leaveType).toLowerCase());
+        const leaveType = typeByKey.get(str(row.leaveType).toLowerCase()) ?? typeByKey.get(typeKey(str(row.leaveType)));
         if (!leaveType) {
           throw new BadRequestException(
             'Unknown leave type (use the leave type code or name).',
