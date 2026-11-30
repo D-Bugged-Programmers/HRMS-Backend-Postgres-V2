@@ -25,6 +25,7 @@ import {
   synthesizeMissingRows,
   type StructureBreakdown,
 } from './salary-structure-math';
+import { assessStructure } from './salary-structure-status';
 import { withCityHra } from './city-hra';
 import { PayrollSettingsService } from '../payroll-settings/payroll-settings.service';
 import { StatutoryConfigService } from '../statutory-config/statutory-config.service';
@@ -390,10 +391,16 @@ export class SalaryStructurePdfService {
       where: { organizationId, employeeId },
       include: { component: { select: STRUCTURE_COMPONENT_SELECT } },
     });
+    const { assessment } = this.resolveLines(employee, rows, asOf, shared);
     const figures = this.figuresFor(employee, rows, asOf, shared);
-    if (!figures) {
+    // The annexure is only made for a complete structure, whoever asks and however (download or the revision email): the
+    // same answer GET :id/structure gives the screen.
+    if (assessment.status === 'NOT_SET_UP') {
+      throw new BadRequestException('Salary structure not set up.');
+    }
+    if (assessment.status === 'INCOMPLETE' || !figures) {
       throw new BadRequestException(
-        'This employee has no salary structure on file yet.',
+        `The salary structure is incomplete, so the salary annexure is not available. ${assessment.issues.join(' ')}`.trim(),
       );
     }
     const { breakdown, employeeLines, employerLines } = figures;
@@ -441,6 +448,20 @@ export class SalaryStructurePdfService {
     return { components, settings: applyStatutoryOverrides(settingsRow, effectiveConfigs) };
   }
 
+  // The lines in force for one employee on a date (saved, and the filled-in defaults), and whether they make up a
+  // configured structure.
+  private resolveLines(employee: StructureEmployee, rows: StructureRow[], asOf: string, shared: SharedInputs) {
+    const { components } = shared;
+    const withRef = rows.map((r) => ({ ...r, componentRef: r.component }));
+    const nameByCode = Object.fromEntries(components.map((c) => [c.code, c.name]));
+    const current = resolveCurrentRows(withRef, asOf);
+    const location = effectiveWorkLocation(employee);
+    const structureComponents = withCityHra(components, (location?.cityClass as CityClassName | null | undefined) || 'NON_METRO');
+    const synthesized = synthesizeMissingRows(withRef, structureComponents, asOf);
+    const assessment = assessStructure(current, synthesized, nameByCode);
+    return { current, synthesized, nameByCode, location, structureComponents, assessment };
+  }
+
   // One employee's structure on a date (the same figures the Salary Details screen and the printed document show), or
   // null when they have none on file.
   private figuresFor(
@@ -450,13 +471,12 @@ export class SalaryStructurePdfService {
     shared: SharedInputs,
   ): StructureFigures | null {
     const { components, settings } = shared;
-    const withRef = rows.map((r) => ({ ...r, componentRef: r.component }));
-    const nameByCode = Object.fromEntries(components.map((c) => [c.code, c.name]));
-    const current = resolveCurrentRows(withRef, asOf);
-    const location = effectiveWorkLocation(employee);
-    const structureComponents = withCityHra(components, (location?.cityClass as CityClassName | null | undefined) || 'NON_METRO');
-    const synthesized = synthesizeMissingRows(withRef, structureComponents, asOf);
-    const breakdown = breakdownStructure([...current, ...synthesized], nameByCode);
+    const { current, synthesized, nameByCode, location, structureComponents, assessment } = this.resolveLines(employee, rows, asOf, shared);
+    // A percentage line with nothing to be a percentage of is left out rather than listed at zero.
+    const breakdown = breakdownStructure(
+      [...current, ...synthesized].filter((r) => !assessment.excludedComponentCodes.includes(r.componentCode)),
+      nameByCode,
+    );
     if (breakdown.annualCTC <= 0) return null;
     // Filled-in defaults are dated today, so the start date comes from the saved rows only.
     const savedFrom = current.reduce<string | null>((latest, r) => (!latest || r.effectiveFrom > latest ? r.effectiveFrom : latest), null);

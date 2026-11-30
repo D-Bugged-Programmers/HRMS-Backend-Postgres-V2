@@ -1,4 +1,4 @@
-import { toTsQuery, detectIntents, expandQuestion, periodLabel, suggestionsFor, searchPolicies, splitIntoSections, tokenize } from './ask-hr-logic';
+import { toTsQuery, detectIntents, expandQuestion, periodLabel, suggestionsFor, searchPolicies, splitIntoSections, tokenize, describeHolidayDates, groupHolidays, stripTableHeaders, usefulPolicyHits } from './ask-hr-logic';
 
 describe('ask-hr-logic', () => {
   it('drops filler words and trims plurals', () => {
@@ -53,5 +53,48 @@ describe('ask-hr-logic', () => {
     expect(q).toContain('(work:* & from:* & home:*)');
     expect(q).toContain('(policy:*)');
     expect(toTsQuery('a ?')).toBeNull();
+  });
+});
+
+
+describe('holiday answers', () => {
+  const fmt = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
+  it('one entry per holiday name; a date listed twice is one date; two different days keep both', () => {
+    const g = groupHolidays([
+      { name: 'Diwali', date: '2026-11-10' },
+      { name: 'Diwali ', date: '2026-11-11' },
+      { name: 'diwali', date: '2026-11-10' }, // the same day again (company-wide and for a department)
+      { name: 'Christmas', date: '2026-12-25' },
+    ]);
+    expect(g).toEqual([
+      { name: 'Diwali', date: '2026-11-10', dates: ['2026-11-10', '2026-11-11'] },
+      { name: 'Christmas', date: '2026-12-25', dates: ['2026-12-25'] },
+    ]);
+  });
+  it('describes one day, days in a row, and separate days, in DD-MM-YYYY', () => {
+    expect(describeHolidayDates(['2026-11-10'], fmt)).toBe('10-11-2026');
+    expect(describeHolidayDates(['2026-11-10', '2026-11-11'], fmt)).toBe('10-11-2026 to 11-11-2026, 2 days');
+    expect(describeHolidayDates(['2026-12-30', '2026-12-31', '2027-01-01'], fmt)).toBe('30-12-2026 to 01-01-2027, 3 days');
+    expect(describeHolidayDates(['2026-11-10', '2026-11-15'], fmt)).toBe('10-11-2026 and 15-11-2026');
+    expect(describeHolidayDates([], fmt)).toBe('');
+  });
+});
+
+describe('policy excerpts', () => {
+  const hit = (snippet: string) => ({ policyId: 'p', title: 'Holiday List 2027', heading: '', snippet, score: 3 });
+  it('removes a raw table header', () => {
+    expect(stripTableHeaders('Holiday List 2027 Sr.No. Date Day Description 1 01-01-2027 Friday New Year')).toBe('1 01-01-2027 Friday New Year');
+  });
+  it('drops an excerpt that is only a header, keeps one that still mentions the question', () => {
+    const only = hit('Holiday List 2027 Sr.No. Date Day Description');
+    const real = hit('Holiday List 2027 Sr.No. Date Day Description 9 10-11-2027 Wednesday Diwali');
+    expect(usefulPolicyHits('Is Diwali a holiday?', [only])).toEqual([]);
+    const kept = usefulPolicyHits('Is Diwali a holiday?', [only, real]);
+    expect(kept).toHaveLength(1);
+    expect(kept[0].snippet).toBe('9 10-11-2027 Wednesday Diwali');
+  });
+  it('leaves an ordinary policy excerpt exactly as it was', () => {
+    const p = hit('Employees must serve 60 days notice before leaving the company.');
+    expect(usefulPolicyHits('what is the notice period', [p])).toEqual([p]);
   });
 });

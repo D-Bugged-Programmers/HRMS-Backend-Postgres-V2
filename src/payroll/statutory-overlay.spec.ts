@@ -35,6 +35,7 @@ function baseSettings(
     npsEmployerRate: 10,
     gratuityRate: 4.81,
     compOffExpiryDays: 90,
+    compOffClaimWithinDays: null,
     otRegularRate: 1.5,
     otHolidayRate: 2,
     otWeekendRate: 2,

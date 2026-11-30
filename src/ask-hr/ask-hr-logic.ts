@@ -210,3 +210,75 @@ export function suggestionsFor(on: { leave: boolean; payroll: boolean; letters: 
     ...(on.payroll ? ['What is my salary?'] : []),
   ];
 }
+
+
+// --- Holiday answers ---------------------------------------------------------------------------------------------------------
+
+export interface HolidayRow { name: string; date: string }
+export interface HolidayGroup { name: string; date: string; dates: string[] }
+
+/**
+ * One entry per holiday NAME, with every date it is listed on (sorted, each date once). A holiday that appears for the whole company and
+ * again for a department on the same day is one date, not two; a holiday listed on two different days keeps both. Names are compared
+ * ignoring case and extra spaces.
+ */
+export function groupHolidays(rows: HolidayRow[]): HolidayGroup[] {
+  const byName = new Map<string, { name: string; dates: Set<string> }>();
+  for (const r of rows) {
+    const key = r.name.trim().replace(/\s+/g, ' ').toLowerCase();
+    const g = byName.get(key) ?? { name: r.name.trim().replace(/\s+/g, ' '), dates: new Set<string>() };
+    g.dates.add(r.date);
+    byName.set(key, g);
+  }
+  return [...byName.values()]
+    .map((g) => ({ name: g.name, dates: [...g.dates].sort() }))
+    .map((g) => ({ ...g, date: g.dates[0] }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+}
+
+const nextDay = (ymd: string) => {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * The dates of one holiday as a sentence fragment, already formatted by `fmt`: one day -> "10-11-2026"; days in a row -> a range with
+ * its length ("10-11-2026 to 11-11-2026, 2 days"); days that are not in a row -> "10-11-2026 and 15-11-2026".
+ */
+export function describeHolidayDates(dates: string[], fmt: (ymd: string) => string): string {
+  if (dates.length === 0) return '';
+  if (dates.length === 1) return fmt(dates[0]);
+  const consecutive = dates.every((d, i) => i === 0 || d === nextDay(dates[i - 1]));
+  if (consecutive) return `${fmt(dates[0])} to ${fmt(dates[dates.length - 1])}, ${dates.length} days`;
+  const f = dates.map(fmt);
+  return `${f.slice(0, -1).join(', ')} and ${f[f.length - 1]}`;
+}
+
+// --- Policy excerpts ---------------------------------------------------------------------------------------------------------
+
+// The column titles of a pasted table ("Sr.No. Date Day Description"): structure, not an explanation.
+const TABLE_HEADER_RE = /(?:\b(?:holiday list|list of holidays)\b[^|\n]{0,12}?)?\b(?:sr\.?|sl\.?|s\.?)\s*no\.?\s+(?:date\s+)?(?:day\s+)?(?:holiday\s+)?(?:name\s+)?(?:description|remarks|holiday)\b/gi;
+
+/** The excerpt without any raw table header row. */
+export function stripTableHeaders(snippet: string): string {
+  return snippet.replace(TABLE_HEADER_RE, ' ').replace(/\bholiday list\s+\d{4}(?:-\d{2,4})?\b/gi, ' ').replace(/\s{2,}/g, ' ').trim();
+}
+
+/**
+ * Keeps only excerpts that still say something about the question once raw table headers are removed: the question's own words
+ * (leaving out the ones that fit every holiday question) must appear in what is left. Nothing is added or reworded.
+ */
+export function usefulPolicyHits(question: string, hits: PolicyHit[]): PolicyHit[] {
+  const generic = new Set(['holiday', 'list', 'policy', 'day', 'date']);
+  const terms = tokenize(question).filter((t) => !generic.has(t));
+  const out: PolicyHit[] = [];
+  for (const h of hits) {
+    const cleaned = stripTableHeaders(h.snippet).replace(/^…\s*/, '').trim();
+    if (cleaned.length < 12) continue;
+    // A question with specific words needs one of them in what is left; one without any (just "holidays") keeps whatever remains.
+    if (terms.length > 0 && !terms.some((t) => cleaned.toLowerCase().includes(t))) continue;
+    out.push({ ...h, snippet: cleaned === h.snippet ? h.snippet : cleaned });
+  }
+  return out;
+}

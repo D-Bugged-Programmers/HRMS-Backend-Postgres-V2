@@ -119,6 +119,7 @@ import {
   monthsBetween,
   markPayrollInputsChanged,
 } from '../payroll/payroll-period-guard';
+import { orgToday } from '../common/org-today';
 
 type Actor = Omit<User, 'password'>;
 
@@ -309,7 +310,7 @@ export class LeavesService {
     await this.assertLeaveNotFrozen(actor, organizationId, dto.startDate);
     // A leave cannot be dated more than a year ahead (a typo such as 2035 would otherwise become a pending request).
     if (dto.startDate && dto.endDate) {
-      const limit = new Date();
+      const limit = new Date(`${await orgToday(this.scopedPrisma, organizationId)}T00:00:00Z`);
       limit.setUTCFullYear(limit.getUTCFullYear() + 1);
       const limitYmd = limit.toISOString().slice(0, 10);
       if (dto.startDate > limitYmd || dto.endDate > limitYmd) {

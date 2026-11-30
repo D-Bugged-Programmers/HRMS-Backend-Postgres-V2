@@ -2,6 +2,8 @@
 // rules are testable without a settlement fixture.
 
 // s.2A: five years of continuous service before gratuity is payable at all.
+import { dateStrInOrgTz } from '../common/org-date';
+
 export const YEARS_FOR_GRATUITY_ELIGIBILITY = 5;
 
 // Code on Social Security, 2020 (in force 21-Nov-2025): a fixed-term employee is gratuity-eligible after ONE year of
@@ -27,11 +29,13 @@ export function gratuityPayoutStatus(
   lastWorkingDay: string,
   paidOn: Date | null,
   today: Date = new Date(),
+  // The company's time zone: the day it was paid (or today) is the company's calendar day, not the UTC one. UTC when not given.
+  timeZone = 'UTC',
 ): { dueBy: string; overdue: boolean } {
   const due = new Date(`${lastWorkingDay}T00:00:00.000Z`);
   due.setUTCDate(due.getUTCDate() + GRATUITY_PAYOUT_DAYS);
   const dueBy = due.toISOString().slice(0, 10);
-  const compare = (paidOn ?? today).toISOString().slice(0, 10);
+  const compare = dateStrInOrgTz(timeZone, paidOn ?? today);
   return { dueBy, overdue: compare > dueBy };
 }
 
@@ -115,9 +119,10 @@ export function finalWagesStatus(
   lastWorkingDay: string,
   paidOn: Date | null,
   today: Date = new Date(),
+  timeZone = 'UTC',
 ): { dueBy: string; overdue: boolean } {
   const dueBy = finalWagesDueBy(lastWorkingDay);
-  const compare = (paidOn ?? today).toISOString().slice(0, 10);
+  const compare = dateStrInOrgTz(timeZone, paidOn ?? today);
   return { dueBy, overdue: compare > dueBy };
 }
 

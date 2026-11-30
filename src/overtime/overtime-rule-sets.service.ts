@@ -23,9 +23,9 @@ import {
   sanitizeRuleSetRates,
 } from './overtime-rule-sets';
 import { SaveOvertimeRuleSetDto } from './dto/overtime-rule-set.dto';
+import { orgToday } from '../common/org-today';
 
 type Actor = { id: string };
-const todayUtc = () => new Date().toISOString().slice(0, 10);
 const uniq = (a?: string[]) => [...new Set((a ?? []).filter(Boolean))];
 
 @Injectable()
@@ -53,7 +53,7 @@ export class OvertimeRuleSetsService {
     ]);
     // How many people each set reaches today (by the same precedence the engine uses).
     const reach = new Map<string, number>();
-    const today = todayUtc();
+    const today = await orgToday(this.db, organizationId);
     for (const p of people) {
       const hit = pickRuleSet(sets, p, today);
       if (hit) reach.set(hit.id, (reach.get(hit.id) ?? 0) + 1);
@@ -124,7 +124,7 @@ export class OvertimeRuleSetsService {
         rates: (sanitizeRuleSetRates(dto.rates, MIN_OVERTIME_MULTIPLIER) ??
           undefined) as object | undefined,
         ...targets,
-        effectiveFrom: dto.effectiveFrom ?? todayUtc(),
+        effectiveFrom: dto.effectiveFrom ?? (await orgToday(this.db, organizationId)),
         isActive: dto.isActive ?? true,
         createdById: actor.id,
       },
@@ -255,7 +255,7 @@ export class OvertimeRuleSetsService {
       },
     });
     if (!person) throw new NotFoundException('Employee not found.');
-    const on = date ?? todayUtc();
+    const on = date ?? (await orgToday(this.db, organizationId));
     const eff = await getEffectiveOvertime(this.db, organizationId, person, on);
     return { employee: { id: person.id, name: person.name }, date: on, ...eff };
   }

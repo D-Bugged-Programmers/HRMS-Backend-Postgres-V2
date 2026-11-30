@@ -51,6 +51,7 @@ import {
 } from './tds-math';
 import { formatDateDisplay } from '../payroll/format-date';
 import { todayInOrgTz } from '../common/org-date';
+import { orgToday } from '../common/org-today';
 
 interface Actor {
   id: string;
@@ -115,7 +116,6 @@ const brandWhere = (scope: CompanyScope) =>
   scope.brandId === undefined ? {} : { brandId: scope.brandId };
 const companySuffix = (company: string | null) =>
   company ? `_${company.replace(/[^A-Za-z0-9]+/g, '_')}` : '';
-const todayStr = () => new Date().toISOString().slice(0, 10);
 
 export interface DeducteeRow {
   employeeId: string;
@@ -323,7 +323,7 @@ export class TdsComplianceService {
       status = totalTds < 0 ? 'REFUND' : 'NO_TDS';
     } else if (deposited > totalTds) status = 'EXCESS';
     else if (deposited >= totalTds) status = 'DEPOSITED';
-    else if (todayStr() > dueDate) status = 'OVERDUE';
+    else if ((await orgToday(this.scopedPrisma, organizationId)) > dueDate) status = 'OVERDUE';
     else status = deposited > 0 ? 'PARTIAL' : 'PENDING';
     return {
       company: scope.company,
@@ -1282,7 +1282,7 @@ export class TdsComplianceService {
         balance:
           (d?.totalAnnualTax ?? 0) - (d?.previousEmployerTDS ?? 0) - person.tds,
       },
-      issuedAt: new Date().toISOString().slice(0, 10),
+      issuedAt: await orgToday(this.scopedPrisma, organizationId),
       traces: statements.some((s) => s.quarter === 4),
     };
   }

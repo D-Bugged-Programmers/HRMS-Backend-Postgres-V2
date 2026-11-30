@@ -14,6 +14,8 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { LeavesService } from '../leaves/leaves.service';
 import { AttendanceService } from '../attendance/attendance.service';
 import { KIND_LABELS, KIND_MODULE, buildTimeline, namesLine, statusGroup, waitingDays, type RequestKind, type TimelineEvent } from './my-requests-logic';
+import { orgToday } from '../common/org-today';
+import { dateStrInOrgTz } from '../common/org-date';
 
 type Caller = Omit<User, 'password'>;
 const DAY = 86_400_000;
@@ -63,8 +65,9 @@ export class MyRequestsService {
     const overtimeOn = await isOvertimePayEnabled(this.prisma, org);
     const on = (k: RequestKind) => !off.has(KIND_MODULE[k]) && (overtimeOn || k !== 'overtime');
     const now = new Date();
-    const from = new Date(now.getTime() - 90 * DAY).toISOString().slice(0, 10);
-    const to = new Date(now.getTime() + 90 * DAY).toISOString().slice(0, 10);
+    const orgDay = await orgToday(this.prisma, org);
+    const from = dateStrInOrgTz('UTC', new Date(Date.parse(`${orgDay}T00:00:00Z`) - 90 * DAY));
+    const to = dateStrInOrgTz('UTC', new Date(Date.parse(`${orgDay}T00:00:00Z`) + 90 * DAY));
     const take = 200;
     const [leaves, compOffs, claims, overtime, loans, regsRaw, wfhRaw] = await Promise.all([
       on('leave') ? this.prisma.leave.findMany({ where: { organizationId: org, employeeId: me }, include: { leaveType: { select: { name: true } }, reviewedBy: { select: { name: true } }, level1ApprovedBy: { select: { name: true } } }, orderBy: { createdAt: 'desc' }, take }) : [],
@@ -118,7 +121,7 @@ export class MyRequestsService {
       await add({
         id: `leave-${l.id}`, kind: 'leave', sourceId: l.id, title: `${l.leaveType?.name ?? 'Leave'}${l.isHalfDay ? ' (Half day)' : ''}`,
         detail: range(l.startDate, l.endDate), amount: days(Number(l.totalDays)), note: [l.remarks, l.reviewComments].filter(Boolean).join(' · '),
-        status: l.status, decidedBy: l.reviewedBy?.name ?? null, canCancel: l.status === 'PENDING' || l.status === 'RETURNED', canRequestCancel: l.status === 'APPROVED' && !l.cancelRequestedAt && l.endDate >= now.toISOString().slice(0, 10), link: '/my/leaves',
+        status: l.status, decidedBy: l.reviewedBy?.name ?? null, canCancel: l.status === 'PENDING' || l.status === 'RETURNED', canRequestCancel: l.status === 'APPROVED' && !l.cancelRequestedAt && l.endDate >= orgDay, link: '/my/leaves',
         managerFirst: true, submitted: l.createdAt, decided: l.reviewedAt, firstApproval: l.level1ApprovedBy ? { by: l.level1ApprovedBy.name, at: l.level1ApprovedAt } : null,
       });
     }

@@ -53,6 +53,7 @@ import { EmployeeTimelineService } from '../employee-timeline/employee-timeline.
 import { dmyText } from '../payroll/format-date';
 import { sendOccasionEmail } from '../email-templates/send-occasion-email';
 import { EmailTemplatesService } from '../email-templates/email-templates.service';
+import { orgToday } from '../common/org-today';
 
 type Actor = Omit<User, 'password'>;
 
@@ -117,7 +118,7 @@ export class LoansService {
       where: { organizationId, employeeId, isEnabled: true },
       include: { component: { select: { type: true } } },
     });
-    const today = new Date().toISOString().slice(0, 10);
+    const today = await orgToday(this.scopedPrisma, organizationId);
     const total = resolveCurrentRows(rows, today)
       .filter(
         (r) =>
@@ -937,7 +938,7 @@ export class LoansService {
           employeeName: employee.name,
           loanType: loanKind(loan.loanType as never),
           amount: `₹${loan.principal}`,
-          closedOn: dmyText(new Date().toISOString().slice(0, 10)),
+          closedOn: dmyText(await orgToday(this.scopedPrisma, organizationId)),
         },
       });
     } catch {

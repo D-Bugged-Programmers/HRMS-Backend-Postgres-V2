@@ -40,6 +40,7 @@ import {
   User,
 } from '@prisma/client';
 import { LEAVE_TYPE_CODES } from '../common/reserved-codes';
+import { isEligible } from '../leave-balances/leave-eligibility';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { CreateCompOffDto } from './dto/create-comp-off.dto';
@@ -75,6 +76,7 @@ import {
 } from '../payroll/format-date';
 
 import { requireReason } from '../common/require-reason';
+import { orgToday } from '../common/org-today';
 type Actor = Omit<User, 'password'>;
 
 // The original release's LEAVE_APPROVE_ROLES — may raise/view comp-off on someone
@@ -85,6 +87,9 @@ const CONSUMABLE_STATUSES: CompOffStatus[] = [
   CompOffStatus.APPROVED,
   CompOffStatus.PARTIALLY_AVAILED,
 ];
+
+const DUPLICATE_CLAIM_MESSAGE =
+  'A comp-off request for this date already exists. If your previous request for this date was rejected, you may resubmit it.';
 
 @Injectable()
 export class CompOffService {
@@ -98,6 +103,55 @@ export class CompOffService {
     private readonly timelineService: EmployeeTimelineService,
     private readonly emailTemplatesService: EmailTemplatesService,
   ) {}
+
+  // Who may claim at all: the company's Comp-Off leave type has to be on, and this person has to be eligible for it (the same eligibility the
+  // type applies to leave: employee type, gender and so on). Earned credits and past claims are never touched by a later change here; only
+  // new claims are refused.
+  private async assertEligibleToClaim(
+    employee: NonNullable<Awaited<ReturnType<CompOffService['loadEarner']>>>,
+    organizationId: string,
+  ) {
+    const type = await this.scopedPrisma.leaveType.findFirst({
+      where: { organizationId, code: LEAVE_TYPE_CODES.COMPOFF, isActive: true },
+    });
+    if (!type) throw new BadRequestException('Comp-off is not switched on for your company.');
+    if (!isEligible(type, employee)) throw new BadRequestException('You are not eligible for comp-off. Please speak to HR.');
+  }
+
+  /** canClaim: may start a new claim now; claimBlockedReason: why not (null when they can). Read-only. */
+  private async claimEligibility(
+    employeeId: string,
+    organizationId: string,
+  ): Promise<{ canClaim: boolean; claimBlockedReason: string | null }> {
+    const employee = await this.loadEarner(employeeId, organizationId);
+    if (!employee) return { canClaim: false, claimBlockedReason: 'Employee not found.' };
+    try {
+      await this.assertEligibleToClaim(employee, organizationId);
+      return { canClaim: true, claimBlockedReason: null };
+    } catch (err) {
+      if (err instanceof BadRequestException) return { canClaim: false, claimBlockedReason: err.message };
+      throw err;
+    }
+  }
+
+  // When may a worked day still be claimed? Two rules, both judged on the company's own calendar day: the company's claim window
+  // (compOffClaimWithinDays: the worked day is at most that many days back, the boundary day included), and, always, that the credit
+  // would not already be expired (a claim older than compOffExpiryDays would be created expired). Returns the reason, or null.
+  private claimWindowProblem(
+    date: string,
+    today: string,
+    settings: { compOffClaimWithinDays: number | null; compOffExpiryDays: number },
+  ): string | null {
+    const daysBack = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000);
+    const within = settings.compOffClaimWithinDays;
+    if (within !== null && daysBack > within) {
+      return `Comp-off can be claimed within ${within} day${within === 1 ? '' : 's'} of the day worked. This date is outside that period; please speak to HR.`;
+    }
+    if (settings.compOffExpiryDays > 0 && daysBack > settings.compOffExpiryDays) {
+      return `Comp-off expires ${settings.compOffExpiryDays} days after the day worked, so this date is too old to claim.`;
+    }
+    return null;
+  }
 
   async earn(dto: CreateCompOffDto, actor: Actor, organizationId: string) {
     const targetEmployeeId =
@@ -137,15 +191,18 @@ export class CompOffService {
         'Comp-off cannot be earned for a deactivated employee.',
       );
     }
+    const settings =
+      await this.payrollSettingsService.getOrCreate(organizationId);
+    // Checked on the server whatever the app sent, before anything is created.
+    const tooOld = this.claimWindowProblem(dto.earnedForDate, today, settings);
+    if (tooOld) throw new BadRequestException(tooOld);
+    await this.assertEligibleToClaim(targetEmployee, organizationId);
     await this.assertCanEarnOn(
       targetEmployee,
       targetEmployeeId,
       dto.earnedForDate,
       organizationId,
     );
-
-    const settings =
-      await this.payrollSettingsService.getOrCreate(organizationId);
     // Valid for the org's compOffExpiryDays after the date it was earned for; 0 means it never expires.
     let expiryDate: string | null = null;
     if (settings.compOffExpiryDays > 0) {
@@ -154,16 +211,26 @@ export class CompOffService {
       expiryDate = expiry.toISOString().slice(0, 10);
     }
 
-    const compOff = await this.scopedPrisma.compOff.create({
-      data: {
-        organizationId,
-        employeeId: targetEmployeeId,
-        earnedForDate: dto.earnedForDate,
-        reason: dto.reason ?? '',
-        daysEarned: dto.daysEarned ?? 1,
-        expiryDate,
-      },
-    });
+    // The check above is only for a quick, clear answer: the database's own unique index (one non-rejected claim per person and day)
+    // is what stops two requests sent together from both being created, and that refusal gets the same answer.
+    let compOff: Awaited<ReturnType<typeof this.scopedPrisma.compOff.create>>;
+    try {
+      compOff = await this.scopedPrisma.compOff.create({
+        data: {
+          organizationId,
+          employeeId: targetEmployeeId,
+          earnedForDate: dto.earnedForDate,
+          reason: dto.reason ?? '',
+          daysEarned: dto.daysEarned ?? 1,
+          expiryDate,
+        },
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException(DUPLICATE_CLAIM_MESSAGE);
+      }
+      throw err;
+    }
 
     await this.auditLogService.log({
       actorId: actor.id,
@@ -184,9 +251,9 @@ export class CompOffService {
     await this.timelineService.logEvent({
       organizationId,
       employeeId: targetEmployeeId,
-      eventKey: 'COMP_OFF_GRANTED',
+      eventKey: 'COMP_OFF_REQUESTED',
       performedById: actor.id,
-      description: `Comp-off earned for ${formatDateDisplay(dto.earnedForDate, '', dateFormat, timeZone)}.`,
+      description: `Comp-off requested for ${formatDateDisplay(dto.earnedForDate, '', dateFormat, timeZone)}.`,
     });
     // Companies that turned on automatic approval: a self-raised request for a day off that the punches confirm was worked
     // (checked above), within the allowed days, is approved right away through the normal review path.
@@ -298,13 +365,31 @@ export class CompOffService {
       [targetEmployeeId],
       organizationId,
     );
+    const claimWindow = await this.claimWindow(organizationId);
     return {
+      claimWindow,
+      // Whether this person may start a NEW claim now (the same check a claim goes through), so the app can say so instead
+      // of offering a form that would be refused. Their earlier claims and balance are listed whatever this says.
+      ...(await this.claimEligibility(targetEmployeeId, organizationId)),
       available: await this.available(targetEmployeeId, organizationId),
       // Waiting for a decision: comp-off earned but not yet approved, and comp-off leave applied for but not yet
       // approved (it is only taken off `available` once approved).
       pendingRequests: pending.get(targetEmployeeId)?.requests ?? 0,
       pendingLeave: pending.get(targetEmployeeId)?.leaveDays ?? 0,
     };
+  }
+
+  /** For the claim form: how far back a day worked can still be claimed (the earliest date; null = no limit) and why. */
+  async claimWindow(organizationId: string) {
+    const [org, settings] = await Promise.all([
+      this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } }),
+      this.payrollSettingsService.getOrCreate(organizationId),
+    ]);
+    const today = todayInOrgTz(org?.timezone ?? 'Asia/Kolkata');
+    const limits = [settings.compOffClaimWithinDays, settings.compOffExpiryDays > 0 ? settings.compOffExpiryDays : null].filter((n): n is number => n !== null);
+    const days = limits.length ? Math.min(...limits) : null;
+    const earliest = days === null ? null : new Date(Date.parse(`${today}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+    return { today, withinDays: settings.compOffClaimWithinDays, expiryDays: settings.compOffExpiryDays, earliestDate: earliest };
   }
 
   // Per employee: comp-off earned (approved, whether or not it has been used since) and days of it used, so a balance
@@ -567,9 +652,13 @@ export class CompOffService {
       note: string | null;
       error: string | null;
     }[] = [];
+    const settings = await this.payrollSettingsService.getOrCreate(organizationId);
     for (const date of [...new Set(dto.dates)].sort()) {
       try {
         if (date > today) throw new BadRequestException('This date is in the future.');
+        await this.assertEligibleToClaim(employee, organizationId);
+        const tooOld = this.claimWindowProblem(date, today, settings);
+        if (tooOld) throw new BadRequestException(tooOld);
         if (!employee.isActive) throw new BadRequestException('Comp-off cannot be earned for a deactivated employee.');
         await this.assertCanEarnOn(employee, employee.id, date, organizationId);
         const { days, hoursWorked, note } = await this.daysEarnedFor(employee, date, organizationId);
@@ -666,9 +755,7 @@ export class CompOffService {
       },
     });
     if (duplicate) {
-      throw new ConflictException(
-        'A comp-off request for this date already exists. If your previous request for this date was rejected, you may resubmit it.',
-      );
+      throw new ConflictException(DUPLICATE_CLAIM_MESSAGE);
     }
 
     // One day, one benefit: work already logged as overtime (waiting, or approved - possibly compensated with its own
@@ -844,12 +931,14 @@ export class CompOffService {
         ...(dto.comments?.trim() && { comments: dto.comments.trim() }),
       },
     });
+    const display = await resolveOrgDateTimeFormat(this.scopedPrisma, organizationId);
+    const note = dto.comments?.trim();
     await this.timelineService.logEvent({
       organizationId,
       employeeId: compOff.employeeId,
-      eventKey: 'COMP_OFF_GRANTED',
+      eventKey: dto.decision === 'APPROVED' ? 'COMP_OFF_GRANTED' : 'COMP_OFF_REJECTED',
       performedById: actor.id,
-      description: `Comp-off request ${dto.decision.toLowerCase()}.`,
+      description: `Comp-off for ${formatDateDisplay(compOff.earnedForDate, '', display.dateFormat, display.timeZone)} ${dto.decision.toLowerCase()}.${note ? ` ${note}` : ''}`,
     });
 
     return this.findByIdOrThrow(id, organizationId);
@@ -997,7 +1086,7 @@ export class CompOffService {
         // the expired credit. Null expiryDate means "never expires".
         OR: [
           { expiryDate: null },
-          { expiryDate: { gte: new Date().toISOString().slice(0, 10) } },
+          { expiryDate: { gte: await orgToday(this.scopedPrisma, organizationId) } },
         ],
       },
     });
@@ -1071,7 +1160,7 @@ export class CompOffService {
   }
 
   private async sweepExpired(organizationId: string) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = await orgToday(this.scopedPrisma, organizationId);
     await this.scopedPrisma.compOff.updateMany({
       where: {
         organizationId,

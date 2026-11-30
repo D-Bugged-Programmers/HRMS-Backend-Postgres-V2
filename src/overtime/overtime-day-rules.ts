@@ -23,11 +23,20 @@ export interface OvertimeDayFacts {
   minutesPastShiftEnd?: number | null;
 }
 
-const EXPECTED_TYPE: Record<DayKind, OvertimeType> = {
-  WORKING: OvertimeType.REGULAR,
-  WEEKLY_OFF: OvertimeType.WEEKEND,
-  HOLIDAY: OvertimeType.HOLIDAY,
+// The types the calendar allows on each kind of day, the usual one first. Night overtime is an ordinary working day's
+// extra hours at a different rate, so it is only valid on one.
+const TYPES_BY_DAY: Record<DayKind, OvertimeType[]> = {
+  WORKING: [OvertimeType.REGULAR, OvertimeType.NIGHT],
+  WEEKLY_OFF: [OvertimeType.WEEKEND],
+  HOLIDAY: [OvertimeType.HOLIDAY],
 };
+
+/** The overtime types the calendar allows on this kind of day: what the claim form offers and what saving enforces. */
+export const overtimeTypesFor = (dayKind: DayKind): OvertimeType[] => [...TYPES_BY_DAY[dayKind]];
+
+export const NO_PUNCH_MESSAGE =
+  'There is no attendance (punch) for that day. Get the day regularized first, then log the overtime.';
+export const FUTURE_DATE_MESSAGE = 'Overtime cannot be logged for a date that has not happened yet.';
 
 const DAY_LABEL: Record<DayKind, string> = {
   WORKING: 'a working day',
@@ -38,19 +47,14 @@ const DAY_LABEL: Record<DayKind, string> = {
 /** A message saying why this overtime cannot be logged, or null when it is fine. */
 export function overtimeDayProblem(f: OvertimeDayFacts): string | null {
   if (f.date > f.today) {
-    return 'Overtime cannot be logged for a date that has not happened yet.';
+    return FUTURE_DATE_MESSAGE;
   }
-  const expected = EXPECTED_TYPE[f.dayKind];
-  // Night overtime is an ordinary working day's extra hours at a different rate, so it is only valid on one.
-  const typeOk =
-    f.dayKind === 'WORKING'
-      ? f.type === OvertimeType.REGULAR || f.type === OvertimeType.NIGHT
-      : f.type === expected;
-  if (!typeOk) {
+  const [expected] = TYPES_BY_DAY[f.dayKind];
+  if (!TYPES_BY_DAY[f.dayKind].includes(f.type)) {
     return `${f.date} is ${DAY_LABEL[f.dayKind]}, so overtime for it must be logged as ${expected.toLowerCase()} overtime, not ${f.type.toLowerCase()}.`;
   }
   if (f.workedMinutes <= 0) {
-    return 'There is no attendance (punch) for that day. Get the day regularized first, then log the overtime.';
+    return NO_PUNCH_MESSAGE;
   }
   const claimable =
     f.dayKind === 'WORKING'

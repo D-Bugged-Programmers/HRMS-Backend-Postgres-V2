@@ -49,7 +49,7 @@ const base: LetterPdfInput = {
     paragraphs: ['Dear Asha,', 'We are pleased to offer you the role.'],
   },
   documentNumber: 'APP-0001',
-  issueDate: new Date('2026-10-16'),
+  issueDate: '2026-10-16',
   companyName: 'Demo Company',
   companyAddress: 'Pune',
   companyLogoBuffer: null,

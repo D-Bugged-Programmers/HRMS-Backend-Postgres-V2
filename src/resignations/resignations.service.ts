@@ -15,7 +15,7 @@ import { findResignationApprovers } from './resignation-approvers';
 import { channelAllowed } from '../notifications/notification-preferences';
 import { frontendUrl } from '../common/frontend-url';
 import { sendOccasionEmail } from '../email-templates/send-occasion-email';
-import { managerIdsOf, reportsToWhere } from '../common/managers';
+import { managerIdsOf, currentReportsWhere } from '../common/managers';
 import {
   BadRequestException,
   ConflictException,
@@ -293,13 +293,15 @@ export class ResignationsService {
     return this.withRecordedBy(rows, actor.organizationId);
   }
 
-  // Resignations of the people who report to the caller (read-only): the manager is told when one is submitted,
-  // and this is where they can see it and what became of it.
+  // Resignations of the people who report to the caller now (read-only): the manager is told when one is submitted,
+  // and this is where they can see it and what became of it while the person is on their team (someone serving notice
+  // still is). Once someone has left (deactivated) they are no longer shown, as in My Team and the Org Chart, even though
+  // their record still names the manager; HR and Admin keep the full list.
   async findTeam(actor: Actor) {
     const rows = await this.scopedPrisma.resignation.findMany({
       where: {
         organizationId: actor.organizationId,
-        employee: reportsToWhere(actor.id),
+        employee: currentReportsWhere(actor.id),
       },
       include: {
         employee: { select: { id: true, name: true, employeeId: true, profileImage: true } },
@@ -357,12 +359,12 @@ export class ResignationsService {
       throw new NotFoundException('Resignation not found.');
     }
     if (record.employeeId !== actor.id && !HR_ROLES.includes(actor.role)) {
-      // A reporting manager may read (not decide) their direct report's resignation.
+      // A reporting manager may read (not decide) their direct report's resignation, by the same rule as the team list.
       const reportsToActor = await this.scopedPrisma.user.findFirst({
         where: {
           id: record.employeeId,
           organizationId: actor.organizationId,
-          ...reportsToWhere(actor.id),
+          ...currentReportsWhere(actor.id),
         },
         select: { id: true },
       });

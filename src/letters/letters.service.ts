@@ -7,7 +7,8 @@
 //   Content is fully admin-authored via LetterTemplatesService — nothing here hardcodes letter wording;
 //   only the *shape* of the 4 dataProfiles (BASIC/EXIT/PAYROLL/SETTLEMENT) is fixed, since each names a
 //   real prerequisite record (OffboardingCase/PayrollRun/Settlement) that can't be invented from nothing.
-import { dateStrInOrgTz } from '../common/org-date';
+import { orgTimezoneOf } from '../common/org-today';
+import { chosenIssueDayInstant, letterIssueDay, letterNumberDate } from './letter-date';
 import { personalEmailOf } from '../common/personal-email';
 import { letterRecipientOf } from './letter-recipient';
 import {
@@ -95,6 +96,7 @@ import {
   type IssuedLetter,
   type LetterFlowStatus,
   type LetterStage,
+  type KnownLetterStage,
 } from './letter-stages';
 
 type Actor = Omit<User, 'password'>;
@@ -347,6 +349,16 @@ export class LettersService {
     );
   }
 
+  // The journey stage one person is in now (letter-stages.ts), the same rule that marks each letter's inCurrentStage.
+  async currentStageOf(employeeId: string, organizationId: string): Promise<KnownLetterStage> {
+    const employee = await this.scopedPrisma.user.findFirst({
+      where: { id: employeeId, organizationId },
+      select: { employmentStatus: true, isActive: true },
+    });
+    if (!employee) throw new NotFoundException('Employee not found.');
+    return currentLetterStage(employee);
+  }
+
   async listForEmployee(
     employeeId: string,
     actor: Actor,
@@ -476,7 +488,8 @@ export class LettersService {
     );
     // When each letter was issued: the saved date, else the oldest "letter issued" entry (letters from before dates were saved).
     const issuedOnByKey = new Map<string, string>();
-    const [savedIssues, issuedAudit] = await Promise.all([
+    const [orgTimeZone, savedIssues, issuedAudit] = await Promise.all([
+      orgTimezoneOf(this.scopedPrisma, organizationId),
       this.scopedPrisma.issuedLetter.findMany({ where: { organizationId, employeeId }, select: { key: true, issuedAt: true, acknowledgedAt: true, approvedAt: true, declinedAt: true, declineReason: true, supersededAt: true, signatureName: true } }),
       this.scopedPrisma.auditLog.findMany({
         where: { organizationId, module: AuditModule.DOCUMENT, action: 'LETTER_ISSUED', targetId: employeeId },
@@ -486,11 +499,11 @@ export class LettersService {
     ]);
     for (const r of issuedAudit) {
       const k = (r.details as { key?: string } | null)?.key;
-      if (k && !issuedOnByKey.has(k)) issuedOnByKey.set(k, dateStrInOrgTz('Asia/Kolkata', r.createdAt));
+      if (k && !issuedOnByKey.has(k)) issuedOnByKey.set(k, letterIssueDay(r.createdAt, orgTimeZone));
     }
     const ackByKey = new Map<string, string>();
     for (const r of savedIssues) {
-      issuedOnByKey.set(r.key, dateStrInOrgTz('Asia/Kolkata', r.issuedAt));
+      issuedOnByKey.set(r.key, letterIssueDay(r.issuedAt, orgTimeZone));
       if (r.acknowledgedAt) ackByKey.set(r.key, r.acknowledgedAt.toISOString());
     }
     const all = inFlowOrder.flatMap((t) => {
@@ -598,6 +611,9 @@ export class LettersService {
     // HR/Admin writing or editing the letter before the record it is about exists (no offboarding case, payroll run or
     // settlement yet): the missing figures show as "—" in the draft instead of refusing. Never used for a plain download.
     lenient = false,
+    // The moment a letter not yet issued is dated. generate() passes the one it will save, so that the wording and the
+    // PDF header cannot fall on two different days when it is midnight.
+    now: Date = new Date(),
   ) {
     // `slot` names one issue of the letter; every rule about the letter itself goes by the template key.
     const key = baseKeyOf(slot);
@@ -765,7 +781,7 @@ export class LettersService {
       companyLin: registration.lin?.trim() || '—',
       companyMsmeNumber: registration.msmeRegistrationNumber?.trim() || '—',
       companyLabourLicense: registration.labourLicenseNumber?.trim() || '—',
-      issueDate: formatDateDisplay(issuedAt ?? new Date()),
+      issueDate: formatDateDisplay(letterIssueDay(issuedAt ?? now, organization.timezone)),
       // Available on every dataProfile (not just BASIC) since it's a
       // plain employee-record field, same as designation/department above
       // — backs Confirmation/Probation Extension Letter.
@@ -804,7 +820,8 @@ export class LettersService {
         // optional on OffboardingCase (HR isn't required to fill it in),
         // so this needs a fallback rather than rendering "undefined".
         variables.reason = offboardingCase.reason || 'personal reasons';
-        variables.noticeDate = formatDateDisplay(offboardingCase.createdAt);
+        // createdAt is a real moment, so it is read as the day it was in the organisation's time zone.
+        variables.noticeDate = formatDateDisplay(offboardingCase.createdAt, '', undefined, organization.timezone || undefined);
         break;
       }
       case LetterDataProfile.PAYROLL: {
@@ -1229,7 +1246,7 @@ export class LettersService {
 
   // HR/Admin correct the date a letter was issued on. It is saved, and every later download, preview and email shows it.
   async setIssueDate(employeeId: string, key: string, date: string, actor: Actor, organizationId: string) {
-    const when = new Date(`${date}T12:00:00Z`);
+    const when = chosenIssueDayInstant(date);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(when.getTime()) || when.toISOString().slice(0, 10) !== date) {
       throw new BadRequestException('Enter the issue date as YYYY-MM-DD.');
     }
@@ -1305,7 +1322,7 @@ export class LettersService {
     }
     const slot = await this.slotForNewIssue(employeeId, base, organizationId);
     await this.scopedPrisma.issuedLetter.createMany({
-      data: [{ organizationId, employeeId, key: slot, issuedAt: date ? new Date(`${date}T12:00:00Z`) : new Date() }],
+      data: [{ organizationId, employeeId, key: slot, issuedAt: date ? chosenIssueDayInstant(date) : new Date() }],
       skipDuplicates: true,
     });
     await this.auditLogService.log({
@@ -1561,6 +1578,7 @@ export class LettersService {
       await this.scopedPrisma.issuedLetter.deleteMany({ where: { organizationId, employeeId, key } });
     }
     const issued = await this.findIssuedLetter(employeeId, key, organizationId);
+    const now = new Date();
     // A letter HR/Admin has written or edited (a saved version, or this send's own wording) can go out even when the record a
     // template would draw its figures from does not exist yet.
     const customized =
@@ -1584,6 +1602,7 @@ export class LettersService {
       structureAsOf,
       issued?.issuedAt,
       customized,
+      now,
     );
 
     // The one-off edit made in the Send box: placeholders HR typed are filled in and stray HTML never reaches the PDF.
@@ -1600,17 +1619,18 @@ export class LettersService {
     // The PDF that was issued is kept as it was: a later download returns it, not a rebuild from today's data. Editing the
     // wording or the date, or re-issuing, clears it (see saveOverride / setIssueDate), and a send with its own wording replaces it.
     const sendEdited = !!(overrides?.title?.trim() || overrides?.body?.trim());
-    const filename = letterFilename(employee.employeeId, key.includes('#') ? `${template.name} ${(issued?.issuedAt ?? new Date()).toISOString().slice(0, 10)}` : template.name);
+    // A letter already issued keeps its date and number; only a first issue (or a re-issue) takes a new number.
+    const issuedAt = issued?.issuedAt ?? now;
+    const issueDay = letterIssueDay(issuedAt, organization.timezone);
+    const filename = letterFilename(employee.employeeId, key.includes('#') ? `${template.name} ${issueDay}` : template.name);
     if (issued?.pdfKey && !sendEdited && !signature) {
       const stored = await readStoredFile(issued.pdfKey);
       if (stored) return { buffer: stored, filename };
     }
-    // A letter already issued keeps its date and number; only a first issue (or a re-issue) takes a new number.
-    const issuedAt = issued?.issuedAt ?? new Date();
     const documentNumber =
       issued?.documentNumber ??
       (await this.scopedPrisma.$transaction((tx) =>
-        issueDocumentNumber(tx, organizationId, LETTER_DOC_TYPE, issuedAt, employee.employeeId, employee.name),
+        issueDocumentNumber(tx, organizationId, LETTER_DOC_TYPE, letterNumberDate(issueDay), employee.employeeId, employee.name),
       ));
     if (!issued) {
       await this.scopedPrisma.issuedLetter.createMany({
@@ -1659,7 +1679,7 @@ export class LettersService {
     const buffer = await this.pdfService.render({
       content: { title, paragraphs },
       documentNumber,
-      issueDate: issuedAt,
+      issueDate: issueDay,
       companyName,
       companyAddress:
         (branding?.brandId

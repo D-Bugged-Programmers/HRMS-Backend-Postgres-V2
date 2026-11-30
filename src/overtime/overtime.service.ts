@@ -62,7 +62,7 @@ import {
   type OvertimeCompensationMode,
   type OvertimePolicy,
 } from './overtime-policy';
-import { overtimeDayProblem, type DayKind } from './overtime-day-rules';
+import { overtimeDayProblem, overtimeTypesFor, FUTURE_DATE_MESSAGE, NO_PUNCH_MESSAGE, type DayKind } from './overtime-day-rules';
 import { shiftDepartmentFor } from '../attendance/shift-rules';
 import { startOfDayInOrgTzUtc } from '../common/org-date';
 import { addDaysStr } from '../leaves/leave-rules';
@@ -98,6 +98,7 @@ import {
 
 import { requireReason } from '../common/require-reason';
 import { signProfilePhotoLink } from '../files/file-token';
+import { orgToday } from '../common/org-today';
 type Actor = Omit<User, 'password'>;
 
 // Fallback multipliers, used only when the org has no PayrollSettings row yet
@@ -184,6 +185,19 @@ function monthRange(month: number, year: number): { from: string; to: string } {
   };
 }
 
+const NOT_ELIGIBLE_MESSAGE = 'Overtime does not apply to your role. Please speak to HR if you think this is wrong.';
+const AUTO_ONLY_MESSAGE = 'Overtime is recorded automatically from your punches, so it cannot be logged by hand.';
+const claimWindowMessage = (days: number) => `Overtime can be requested within ${days} day(s) of the date. Please speak to HR.`;
+const existingRecordMessage = (date: string, status: string) =>
+  `An overtime record already exists for ${formatDateDisplay(date)} (status: ${status.toLowerCase()}). Edit or cancel it instead of logging a new one.`;
+const compOffClaimedMessage = (date: string) =>
+  `A comp-off was already claimed for ${formatDateDisplay(date)}. The same work cannot also be logged as overtime.`;
+// Extra hours on a working day need that day to have been worked: not absent, on leave, or missing a punch-out.
+const attendanceStatusProblem = (type: OvertimeType, date: string, status: AttendanceStatus | undefined) =>
+  status === AttendanceStatus.ABSENT || status === AttendanceStatus.ON_LEAVE || status === AttendanceStatus.INCOMPLETE
+    ? `Cannot log ${type.toLowerCase()} overtime for ${formatDateDisplay(date)} — attendance for that day is marked ${status.toLowerCase().replace('_', ' ')}.`
+    : null;
+
 @Injectable()
 export class OvertimeService {
   constructor(
@@ -231,14 +245,10 @@ export class OvertimeService {
       }
     }
     if (!policy.eligible) {
-      throw new BadRequestException(
-        'Overtime does not apply to your role. Please speak to HR if you think this is wrong.',
-      );
+      throw new BadRequestException(NOT_ELIGIBLE_MESSAGE);
     }
     if (policy.creationMode === 'AUTO') {
-      throw new BadRequestException(
-        'Overtime is recorded automatically from your punches, so it cannot be logged by hand.',
-      );
+      throw new BadRequestException(AUTO_ONLY_MESSAGE);
     }
     if (policy.claimWithinDays !== null) {
       const { timeZone } = await resolveOrgDateTimeFormat(
@@ -249,9 +259,7 @@ export class OvertimeService {
         new Date(),
       );
       if (daysSince(dto.date, today) > policy.claimWithinDays) {
-        throw new BadRequestException(
-          `Overtime can be requested within ${policy.claimWithinDays} day(s) of the date. Please speak to HR.`,
-        );
+        throw new BadRequestException(claimWindowMessage(policy.claimWithinDays));
       }
     }
     const hours = roundOvertimeHours(dto.hours, policy);
@@ -302,16 +310,8 @@ export class OvertimeService {
       const attendance = await this.scopedPrisma.attendance.findFirst({
         where: { organizationId, employeeId: actor.id, date: dto.date },
       });
-      if (
-        attendance &&
-        (attendance.status === AttendanceStatus.ABSENT ||
-          attendance.status === AttendanceStatus.ON_LEAVE ||
-          attendance.status === AttendanceStatus.INCOMPLETE)
-      ) {
-        throw new BadRequestException(
-          `Cannot log ${type.toLowerCase()} overtime for ${formatDateDisplay(dto.date)} — attendance for that day is marked ${attendance.status.toLowerCase().replace('_', ' ')}.`,
-        );
-      }
+      const statusProblem = attendanceStatusProblem(type, dto.date, attendance?.status);
+      if (statusProblem) throw new BadRequestException(statusProblem);
     }
 
     await this.assertDayAllowsOvertime(
@@ -333,9 +333,7 @@ export class OvertimeService {
         },
       });
       if (claimedCompOff) {
-        throw new ConflictException(
-          `A comp-off was already claimed for ${formatDateDisplay(dto.date)}. The same work cannot also be logged as overtime.`,
-        );
+        throw new ConflictException(compOffClaimedMessage(dto.date));
       }
     }
 
@@ -348,9 +346,7 @@ export class OvertimeService {
       where: { organizationId, employeeId: actor.id, date: dto.date },
     });
     if (existing) {
-      throw new ConflictException(
-        `An overtime record already exists for ${formatDateDisplay(dto.date)} (status: ${existing.status.toLowerCase()}). Edit or cancel it instead of logging a new one.`,
-      );
+      throw new ConflictException(existingRecordMessage(dto.date, existing.status));
     }
 
     const record = await this.scopedPrisma.overtimeRecord.create({
@@ -414,6 +410,52 @@ export class OvertimeService {
 
     // WARN mode: saved, but the person is told the cap was passed.
     return capProblem.warn ? { ...record, warning: capProblem.warn } : record;
+  }
+
+  // Which overtime types the caller can claim for one date, and if none, why: the claim form offers only these. It applies
+  // the same checks as log() that do not depend on the number of hours; log() still checks everything again when saving
+  // (hours against the time worked, minimums and caps included).
+  async eligibility(date: string, actor: Actor, organizationId: string) {
+    const none = (blocker: string, dayKind: DayKind | null = null) => ({ date, dayKind, types: [] as { type: OvertimeType; rate: number }[], blocker, nightFromPunch: false });
+    if (!(await isOvertimePayEnabled(this.scopedPrisma, organizationId))) return none(OVERTIME_PAY_OFF_MESSAGE);
+    const { policy, rates } = await getEffectiveOvertime(this.scopedPrisma, organizationId, actor, date);
+    if (!policy.eligible) return none(NOT_ELIGIBLE_MESSAGE);
+    if (policy.creationMode === 'AUTO') return none(AUTO_ONLY_MESSAGE);
+
+    const { timeZone, attendance, dayKind, today } = await this.dayFacts(date, actor.id, organizationId);
+    if (date > today) return none(FUTURE_DATE_MESSAGE, dayKind);
+    if (policy.claimWithinDays !== null && daysSince(date, today) > policy.claimWithinDays) {
+      return none(claimWindowMessage(policy.claimWithinDays), dayKind);
+    }
+    const existing = await this.scopedPrisma.overtimeRecord.findFirst({
+      where: { organizationId, employeeId: actor.id, date },
+      select: { status: true },
+    });
+    if (existing) return none(existingRecordMessage(date, existing.status), dayKind);
+    if ((attendance?.workDurationMinutes ?? 0) <= 0) return none(NO_PUNCH_MESSAGE, dayKind);
+
+    const compOff = await this.scopedPrisma.compOff.findFirst({
+      where: { organizationId, employeeId: actor.id, earnedForDate: date, status: { not: CompOffStatus.REJECTED } },
+      select: { id: true },
+    });
+    const refusals: string[] = [];
+    const types = overtimeTypesFor(dayKind).filter((type) => {
+      const refusal =
+        type === OvertimeType.REGULAR || type === OvertimeType.NIGHT
+          ? attendanceStatusProblem(type, date, attendance?.status)
+          : compOff ? compOffClaimedMessage(date) : null;
+      if (refusal) refusals.push(refusal);
+      return !refusal;
+    });
+    if (types.length === 0) return none(refusals[0] ?? 'No overtime type applies to that date.', dayKind);
+
+    // log() records "Regular" as night overtime when the punch-out falls in the company's night window: say so up front.
+    let nightFromPunch = false;
+    if (types.includes(OvertimeType.REGULAR) && policy.nightStart && policy.nightEnd && attendance?.outTime) {
+      const leftAt = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false }).format(attendance.outTime);
+      nightFromPunch = inNightWindow(policy, leftAt);
+    }
+    return { date, dayKind, types: types.map((type) => ({ type, rate: rates[type] })), blocker: null as string | null, nightFromPunch };
   }
 
   // Returns the approved record, or null when the request does not qualify (or anything goes wrong: it then stays pending).
@@ -538,26 +580,20 @@ export class OvertimeService {
     };
   }
 
-  // The type picks the pay rate, so it has to match the calendar (weekly off -> weekend, holiday -> holiday, else
-  // regular/night), the date cannot be in the future, and the hours have to fit inside the time actually punched.
-  private async assertDayAllowsOvertime(
-    dto: LogOvertimeDto,
-    type: OvertimeType,
-    actor: Actor,
-    organizationId: string,
-    startAfterMinutes = 0,
-  ) {
+  // What the server knows about one person's day: their shift and weekly offs, the holiday calendar that applies to them,
+  // the attendance, and today's date in the company's time zone. Saving and the eligibility answer both go by this.
+  private async dayFacts(date: string, actorId: string, organizationId: string) {
     const [org, employee, attendance] = await Promise.all([
       this.scopedPrisma.organization.findFirst({
         where: { id: organizationId },
         select: { attendancePayrollPrefs: true, timezone: true },
       }),
       this.scopedPrisma.user.findFirst({
-        where: { id: actor.id, organizationId },
+        where: { id: actorId, organizationId },
         include: { department: true, workSchedule: true },
       }),
       this.scopedPrisma.attendance.findFirst({
-        where: { organizationId, employeeId: actor.id, date: dto.date },
+        where: { organizationId, employeeId: actorId, date: date },
       }),
     ]);
     const timeZone = org?.timezone || 'Asia/Kolkata';
@@ -579,7 +615,7 @@ export class OvertimeService {
       where: {
         organizationId,
         AND: [holidayInEffect],
-        date: dto.date,
+        date: date,
         OR: employee?.departmentId
           ? [{ departmentId: null }, { departmentId: employee.departmentId }]
           : [{ departmentId: null }],
@@ -588,7 +624,7 @@ export class OvertimeService {
     // A holiday wins over a weekly off, same as the attendance engine.
     const dayKind: DayKind = holiday
       ? 'HOLIDAY'
-      : isWeeklyOff(dto.date, shiftConfig.weeklyOffs)
+      : isWeeklyOff(date, shiftConfig.weeklyOffs)
         ? 'WEEKLY_OFF'
         : 'WORKING';
     const today = new Intl.DateTimeFormat('en-CA', {
@@ -597,6 +633,19 @@ export class OvertimeService {
       month: '2-digit',
       day: '2-digit',
     }).format(new Date());
+    return { timeZone, shiftConfig, attendance, dayKind, today };
+  }
+
+  // The type picks the pay rate, so it has to match the calendar (weekly off -> weekend, holiday -> holiday, else
+  // regular/night), the date cannot be in the future, and the hours have to fit inside the time actually punched.
+  private async assertDayAllowsOvertime(
+    dto: LogOvertimeDto,
+    type: OvertimeType,
+    actor: Actor,
+    organizationId: string,
+    startAfterMinutes = 0,
+  ) {
+    const { timeZone, shiftConfig, attendance, dayKind, today } = await this.dayFacts(dto.date, actor.id, organizationId);
     // For a delayed start: how long after the shift end the last punch-out was.
     let minutesPastShiftEnd: number | null = null;
     if (startAfterMinutes > 0 && attendance?.outTime) {
@@ -672,7 +721,7 @@ export class OvertimeService {
       this.scopedPrisma,
       organizationId,
       person ?? { id: employeeId },
-      date ?? new Date().toISOString().slice(0, 10),
+      date ?? (await orgToday(this.scopedPrisma, organizationId)),
     );
     return {
       ...(await this.compensationOptions(
@@ -729,7 +778,7 @@ export class OvertimeService {
   // them (e.g. "Holiday (2x)") instead of hardcoding them client-side.
   async getRates(organizationId: string, person?: Actor) {
     if (!person) return getOvertimeRates(this.scopedPrisma, organizationId);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = await orgToday(this.scopedPrisma, organizationId);
     return (
       await getEffectiveOvertime(
         this.scopedPrisma,
@@ -821,7 +870,7 @@ export class OvertimeService {
           .map((r) => r.employeeId),
       ),
     ];
-    const asOf = page.data[0]?.date ?? new Date().toISOString().slice(0, 10);
+    const asOf = page.data[0]?.date ?? (await orgToday(this.scopedPrisma, organizationId));
     const basics = await loadMonthlyBasics(
       this.scopedPrisma,
       payIds,
@@ -1042,6 +1091,8 @@ export class OvertimeService {
             select: { compOffExpiryDays: true },
           })
         : null;
+    // A comp-off for this day may have been claimed at the same moment: the database's one-active-claim-per-day rule then refuses the
+    // second one, and the whole review is rolled back with the same answer as the check above.
     const reviewed = await this.scopedPrisma.$transaction(async (tx) => {
       const { count } = await tx.overtimeRecord.updateMany({
         where: { id, organizationId, status: OvertimeStatus.PENDING },
@@ -1084,6 +1135,11 @@ export class OvertimeService {
         });
       }
       return true;
+    }).catch((err: unknown) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException('A comp-off was already claimed for this day. Reject one of the two, so the same work is not rewarded twice.');
+      }
+      throw err;
     });
     if (!reviewed) {
       throw new ConflictException('This overtime record was already reviewed.');

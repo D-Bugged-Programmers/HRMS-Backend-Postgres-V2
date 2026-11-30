@@ -26,8 +26,8 @@ import {
   RecalculateShiftRulesDto,
 } from './dto/shift-rule.dto';
 import { AttendanceService } from '../attendance/attendance.service';
+import { orgToday } from '../common/org-today';
 
-const todayUtcStr = () => new Date().toISOString().slice(0, 10);
 
 type Actor = { id: string };
 
@@ -375,7 +375,7 @@ export class ShiftRulesService {
     actor: Actor,
   ) {
     const days =
-      (Date.parse(`${todayUtcStr()}T00:00:00Z`) -
+      (Date.parse(`${await orgToday(this.db, organizationId)}T00:00:00Z`) -
         Date.parse(`${dto.from}T00:00:00Z`)) /
       86400000;
     if (days > 93) {

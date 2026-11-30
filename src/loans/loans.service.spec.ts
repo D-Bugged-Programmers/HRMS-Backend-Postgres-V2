@@ -86,6 +86,7 @@ function build(
     loanRepayment: repaymentModel,
     payrollRun: { findMany: async () => opts.runs ?? [] },
     employeeSalaryComponent: { findMany: async () => opts.components ?? [] },
+    organization: { findFirst: async () => ({ timezone: 'Asia/Kolkata' }) },
     $transaction: async (cb: (tx: Row) => unknown) =>
       cb({ loan: loanModel, loanRepayment: repaymentModel }),
   };

@@ -98,6 +98,7 @@ import { LeaveBalanceService } from '../leave-balances/leave-balance.service';
 import { dmyText } from '../payroll/format-date';
 import { signFileToken, SESSION_ASSET_TTL_SECONDS, signProfilePhotoLink } from '../files/file-token';
 import { formatIndianMobile } from '../common/indian-mobile';
+import { orgToday } from '../common/org-today';
 
 const SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS ?? 10);
 // The original release's ROLES_HR_CAN_ASSIGN — hr_admin may create employee/
@@ -696,6 +697,8 @@ export class EmployeesService {
     // true: rows missing required details are imported with them blank; each row reports what is missing.
     allowIncomplete: boolean = false,
   ) {
+    // The company's own calendar day, for the date-of-birth checks below.
+    const todayForRows = await orgToday(this.scopedPrisma, organizationId);
     const ready: { name: string; email: string; missing: string[]; row: unknown }[] = [];
     // In a check-only run, the same email / phone / code twice in the file is caught here.
     const seenEmails = new Set<string>();
@@ -1032,7 +1035,7 @@ export class EmployeesService {
       const dateOfBirth = asString(row.dateOfBirth).trim();
       if (dateOfBirth) {
         try {
-          assertValidDates({ dateOfBirth });
+          assertValidDates({ dateOfBirth }, todayForRows);
         } catch (err) {
           failed.push({ row, error: err instanceof Error ? err.message.replace(/ \(DD-MM-YYYY\)\.?$/, '.') : 'Date of birth is not valid.' });
           return;
@@ -2138,7 +2141,7 @@ export class EmployeesService {
       organizationId,
       employeeId: before.id,
       effectiveDate:
-        meta.effectiveDate ?? new Date().toISOString().slice(0, 10),
+        meta.effectiveDate ?? (await orgToday(this.scopedPrisma, organizationId)),
       reason: meta.changeReason,
       changedById,
     };

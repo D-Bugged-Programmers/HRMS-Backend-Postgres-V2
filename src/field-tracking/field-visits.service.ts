@@ -743,19 +743,26 @@ export class FieldVisitsService {
   @Cron('45 2 * * *')
   async closeStale() {
     try {
-      const cutoffDay = addDays(new Date().toISOString().slice(0, 10), -2);
-      const missed = await this.prisma.fieldVisit.updateMany({
-        where: {
-          status: FieldVisitStatus.PLANNED,
-          scheduledFor: { lte: cutoffDay },
-        },
-        data: { status: FieldVisitStatus.MISSED },
-      });
-      // A self-planned visit nobody approved before its day is over cannot happen any more.
-      const lapsed = await this.prisma.fieldVisit.updateMany({
-        where: { status: FieldVisitStatus.PENDING_APPROVAL, scheduledFor: { lt: new Date().toISOString().slice(0, 10) } },
-        data: { status: FieldVisitStatus.REJECTED, reviewNote: 'Not approved before the visit day.' },
-      });
+      // "Past" is each company's own calendar day, so the day that has just ended in its time zone is the one judged.
+      const orgs = await this.prisma.organization.findMany({ where: { isActive: true }, select: { id: true, timezone: true } });
+      let missedCount = 0;
+      let lapsedCount = 0;
+      for (const org of orgs) {
+        const today = dateStrInOrgTz(org.timezone || 'Asia/Kolkata');
+        const missedNow = await this.prisma.fieldVisit.updateMany({
+          where: { organizationId: org.id, status: FieldVisitStatus.PLANNED, scheduledFor: { lte: addDays(today, -2) } },
+          data: { status: FieldVisitStatus.MISSED },
+        });
+        // A self-planned visit nobody approved before its day is over cannot happen any more.
+        const lapsedNow = await this.prisma.fieldVisit.updateMany({
+          where: { organizationId: org.id, status: FieldVisitStatus.PENDING_APPROVAL, scheduledFor: { lt: today } },
+          data: { status: FieldVisitStatus.REJECTED, reviewNote: 'Not approved before the visit day.' },
+        });
+        missedCount += missedNow.count;
+        lapsedCount += lapsedNow.count;
+      }
+      const missed = { count: missedCount };
+      const lapsed = { count: lapsedCount };
       const stale = await this.prisma.fieldVisit.updateMany({
         where: {
           status: FieldVisitStatus.CHECKED_IN,

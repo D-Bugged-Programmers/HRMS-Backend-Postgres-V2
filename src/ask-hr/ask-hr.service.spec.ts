@@ -123,4 +123,33 @@ describe('AskHrService', () => {
     expect(db.leaveBalance.findMany).not.toHaveBeenCalled();
     expect(r.cards.find((c) => c.kind === 'balance')).toEqual({ kind: 'balance', year: 2026, items: [{ leaveType: 'Earned Leave', available: 14.5, used: 2.5, pending: 1 }] });
   });
+
+  it("holidays follow the company's holiday year, not the calendar year (April-March, asked in February)", async () => {
+    const { svc, db } = build();
+    db.organization.findFirst.mockResolvedValue({ timezone: 'Asia/Kolkata', policies: { holidayYearStartMonth: 4 } });
+    jest.useFakeTimers({ now: new Date('2027-02-10T06:00:00Z'), doNotFake: ['setTimeout', 'setInterval', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    try {
+      await svc.ask('is diwali a holiday', actor('EMPLOYEE'), 'o1');
+    } finally {
+      jest.useRealTimers();
+    }
+    const where = db.holiday.findMany.mock.calls.map((c: any[]) => c[0].where).find((w: any) => w.date && w.organizationId === 'o1' && w.OR);
+    // This holiday year is April 2026 - March 2027 and the next one ends March 2028; never a plain calendar-year filter.
+    expect(where.date).toEqual({ gte: '2026-04-01', lte: '2028-03-31' });
+    expect(where.year).toBeUndefined();
+  });
+  it('a January-December company keeps the calendar year', async () => {
+    const { svc, db } = build();
+    db.organization.findFirst.mockResolvedValue({ timezone: 'Asia/Kolkata', policies: {} });
+    jest.useFakeTimers({ now: new Date('2027-02-10T06:00:00Z'), doNotFake: ['setTimeout', 'setInterval', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    try { await svc.ask('is diwali a holiday', actor('EMPLOYEE'), 'o1'); } finally { jest.useRealTimers(); }
+    const where = db.holiday.findMany.mock.calls.map((c: any[]) => c[0].where).find((w: any) => w.date && w.OR);
+    expect(where.date).toEqual({ gte: '2027-01-01', lte: '2028-12-31' });
+  });
+  it("the balance card carries the company's leave year label and range from the official calculation", async () => {
+    const { svc, leaves } = build();
+    leaves.getBalance.mockResolvedValue({ leaveYear: { year: 2026, label: '2026-27', start: '2026-04-01', end: '2027-03-31' }, balances: [] });
+    const r = await svc.ask('how many leaves do I have left', actor('EMPLOYEE'), 'o1');
+    expect(r.cards.find((c) => c.kind === 'balance')).toMatchObject({ year: 2026, label: '2026-27', start: '2026-04-01', end: '2027-03-31' });
+  });
 });

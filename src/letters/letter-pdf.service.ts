@@ -101,7 +101,8 @@ const BORDER = '#dfe2e8';
 export interface LetterPdfInput {
   content: LetterContent;
   documentNumber: string;
-  issueDate: Date;
+  // YYYY-MM-DD, already the day in the organisation's time zone (see letter-date.ts): printed as it is, never converted.
+  issueDate: string;
   companyName: string;
   companyAddress: string;
   companyLogoBuffer: Buffer | null;

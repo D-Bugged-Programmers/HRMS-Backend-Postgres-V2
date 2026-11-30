@@ -68,12 +68,20 @@ export class LettersController {
   @Get()
   @SelfOrRoles('id', Role.ADMIN, Role.HR, Role.MANAGER)
   @UseGuards(RolesGuard)
-  async list(@Param('id') id: string, @CurrentUser() caller: Caller) {
-    return this.lettersService.listForEmployee(
+  async list(
+    @Param('id') id: string,
+    @CurrentUser() caller: Caller,
+    @Query('withStage') withStage?: string,
+  ) {
+    // The list also says who may see this person's letters, so it comes first: the stage is only read once it has.
+    const letters = await this.lettersService.listForEmployee(
       id,
       caller,
       caller.organizationId,
     );
+    if (withStage !== 'true') return letters;
+    // The stage is the person's, not any letter's: someone may be in a stage they have no letter from yet.
+    return { currentStage: await this.lettersService.currentStageOf(id, caller.organizationId), letters };
   }
 
   @Get(':key')

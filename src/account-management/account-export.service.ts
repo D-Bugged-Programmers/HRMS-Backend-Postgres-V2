@@ -13,6 +13,7 @@ import { buildWorkbook, sanitizeSpreadsheetValue } from '../reports/report-expor
 import type { ReportColumn } from '../reports/report-export';
 import { readStoredFile, writeStoredFile } from '../files/file-storage.config';
 import { EXPORT_ALL, EXPORT_CATEGORIES, EXPORT_CATEGORIES_WITH_ALL, EXPORT_LINK_HOURS, EXPORT_ROW_CAP } from './account-logic';
+import { orgToday } from '../common/org-today';
 
 type Caller = Omit<User, 'password'>;
 type Table = { columns: ReportColumn[]; rows: Record<string, unknown>[] };
@@ -99,7 +100,7 @@ export class AccountExportService {
         rowCount = table.rows.length;
       }
       const buffer = Buffer.from(format === 'CSV' ? await wb.csv.writeBuffer() : await wb.xlsx.writeBuffer());
-      const fileName = `${isAll ? 'all-data' : cat.key.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.${format === 'CSV' ? 'csv' : 'xlsx'}`;
+      const fileName = `${isAll ? 'all-data' : cat.key.toLowerCase()}-${await orgToday(this.prisma, organizationId)}.${format === 'CSV' ? 'csv' : 'xlsx'}`;
       const fileKey = `${organizationId}/account-exports/${id}-${fileName}`;
       await writeStoredFile(fileKey, buffer, format === 'CSV' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       await this.prisma.ccExport.update({

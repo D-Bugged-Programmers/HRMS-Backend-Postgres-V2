@@ -96,6 +96,7 @@ import {
 } from './gratuity-math';
 
 import { dmyText } from '../payroll/format-date';
+import { orgToday, orgTimezoneOf } from '../common/org-today';
 type Actor = Omit<User, 'password'>;
 
 interface EncashmentRule {
@@ -164,7 +165,7 @@ export class SettlementsService {
       updatedAt: Date;
       paidAt?: Date | null;
     },
-  >(settlement: T) {
+  >(settlement: T, timeZone = 'UTC') {
     const paidOn =
       settlement.status === SettlementStatus.PAID
         ? (settlement.paidAt ?? settlement.updatedAt)
@@ -173,10 +174,10 @@ export class SettlementsService {
       ...settlement,
       gratuityPayout:
         settlement.gratuityAmount > 0
-          ? gratuityPayoutStatus(settlement.lastWorkingDay, paidOn)
+          ? gratuityPayoutStatus(settlement.lastWorkingDay, paidOn, new Date(), timeZone)
           : null,
       // Final wages are due two working days after the last working day (Code on Wages s.17(2)).
-      wagesPayout: finalWagesStatus(settlement.lastWorkingDay, paidOn),
+      wagesPayout: finalWagesStatus(settlement.lastWorkingDay, paidOn, new Date(), timeZone),
     };
   }
 
@@ -198,6 +199,7 @@ export class SettlementsService {
       };
     }
 
+    const orgTz = await orgTimezoneOf(this.scopedPrisma, organizationId);
     return paginate(
       async () =>
         (
@@ -216,7 +218,7 @@ export class SettlementsService {
           const orphaned =
             row.status === SettlementStatus.DRAFT &&
             !offboardingCases.some((c) => c.status === 'INITIATED' || c.status === 'IN_PROGRESS');
-          const withPayout = this.withGratuityPayout(row);
+          const withPayout = this.withGratuityPayout(row, orgTz);
           return {
             ...withPayout,
             ...(orphaned ? { wagesPayout: { ...withPayout.wagesPayout, overdue: false } } : {}),
@@ -838,6 +840,7 @@ export class SettlementsService {
           await this.scopedPrisma.settlement.findFirstOrThrow({
             where: { id: existing.id, organizationId },
           }),
+          await orgTimezoneOf(this.scopedPrisma, organizationId),
         ),
         pendingSalaryNote,
         warnings,
@@ -869,6 +872,7 @@ export class SettlementsService {
           await this.scopedPrisma.settlement.findFirstOrThrow({
             where: { id: winner.id, organizationId },
           }),
+          await orgTimezoneOf(this.scopedPrisma, organizationId),
         ),
         pendingSalaryNote,
         warnings,
@@ -891,7 +895,7 @@ export class SettlementsService {
       eventKey: 'FNF_INITIATED',
       performedById: actor.id,
     });
-    return { ...this.withGratuityPayout(created), pendingSalaryNote, warnings };
+    return { ...this.withGratuityPayout(created, await orgTimezoneOf(this.scopedPrisma, organizationId)), pendingSalaryNote, warnings };
   }
 
   // A settlement figured for the last working day of an exit that is under way is linked to that offboarding case by itself, so
@@ -1743,7 +1747,7 @@ export class SettlementsService {
           },
           data: {
             status: ReimbursementStatus.PAID,
-            paidDate: now.toISOString().slice(0, 10),
+            paidDate: await orgToday(this.scopedPrisma, organizationId, now),
             paidById: actor.id,
             paymentMode: ReimbursementPaymentMode.TRANSFER,
             payrollRunId: run.id,
@@ -2010,6 +2014,7 @@ export class SettlementsService {
       await this.scopedPrisma.settlement.findFirstOrThrow({
         where: { id, organizationId },
       }),
+      await orgTimezoneOf(this.scopedPrisma, organizationId),
     );
   }
 
@@ -2115,6 +2120,7 @@ export class SettlementsService {
       }
       return this.withGratuityPayout(
         await tx.settlement.findFirstOrThrow({ where: { id, organizationId } }),
+        await orgTimezoneOf(this.scopedPrisma, organizationId),
       );
     });
     await this.auditLogService.log({

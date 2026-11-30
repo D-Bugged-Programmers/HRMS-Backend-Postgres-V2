@@ -314,7 +314,8 @@ export function latestAllowedDateOfBirth(now: Date = new Date()): string {
   return new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
 }
 
-export function assertValidDates(patch: Record<string, unknown>): void {
+// `today` is the organisation's own calendar day (see common/org-today.ts): a date of birth is judged against it, not the UTC day.
+export function assertValidDates(patch: Record<string, unknown>, today: string): void {
   if ('dateOfBirth' in patch) {
     const value = patch.dateOfBirth;
     if (typeof value === 'string' && value.trim() !== '') {
@@ -323,10 +324,10 @@ export function assertValidDates(patch: Record<string, unknown>): void {
           'Invalid date of birth — must be a real calendar date (DD-MM-YYYY).',
         );
       }
-      if (value > new Date().toISOString().slice(0, 10)) {
+      if (value > today) {
         throw new BadRequestException('Date of birth cannot be in the future.');
       }
-      if (value > latestAllowedDateOfBirth()) {
+      if (value > latestAllowedDateOfBirth(new Date(`${today}T00:00:00Z`))) {
         throw new BadRequestException(
           `An employee must be at least ${MIN_EMPLOYEE_AGE_YEARS} years old.`,
         );

@@ -41,6 +41,7 @@ import { QueryNotificationsDto } from './dto/query-notifications.dto';
 import { paginate, skip } from '../common/pagination';
 import { emailBody, wrapEmailShell } from '../email-templates/email-layout';
 import { companyLogoImgTag } from '../email-templates/company-logo';
+import { orgToday } from '../common/org-today';
 
 type Actor = Omit<User, 'password'>;
 
@@ -124,7 +125,7 @@ export class NotificationsService {
     requester: Pick<User, 'id' | 'reportingManagerId'> & { additionalReportingManagerIds?: string[] | null },
     managerFirst: boolean,
   ): Promise<string[]> {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = await orgToday(this.scopedPrisma, organizationId);
     // Only people who still work here: a request must not be addressed to someone whose account is closed or whose
     // last working day has passed (it would reach nobody).
     const working = { isActive: true, OR: [{ exitDate: null }, { exitDate: { gte: today } }] };

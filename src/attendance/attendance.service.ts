@@ -2489,6 +2489,23 @@ export class AttendanceService {
       wfhRequestId: null,
     };
 
+    // Today is done once the person has punched out: Work From Home for the rest of it has nothing left to cover (a range that
+    // starts today included). Another day, tomorrow on, is still fine.
+    if (isWfh) {
+      const today = todayInOrgTz(await this.getOrgTimezone(organizationId));
+      if ((dto.date ?? today) === today) {
+        const doneToday = await this.scopedPrisma.attendance.findFirst({
+          where: { organizationId, employeeId: actor.id, date: today, outTime: { not: null } },
+          select: { id: true },
+        });
+        if (doneToday) {
+          throw new BadRequestException(
+            'You have already finished work today, so Work From Home cannot be requested for today. Choose another day.',
+          );
+        }
+      }
+    }
+
     // A date range is a different request: several days, reviewed together.
     if (isWfh && dto.endDate && dto.date && dto.endDate !== dto.date) {
       return this.requestWfhRange(dto, actor, organizationId);
@@ -2584,11 +2601,16 @@ export class AttendanceService {
               workArrangementStatus: { in: WFH_TAKEN_STATUSES },
             },
           }),
+          // The same for a withdrawal: sent twice, only one still finds the request to withdraw (and reports it).
+          ...(!isWfh && liveWfh && { workArrangement: WorkArrangement.WFH, workArrangementStatus: liveWfh }),
         },
         data: workArrangementFields,
       });
       if (isWfh && count === 0) {
         throw new ConflictException(wfhAlreadyRequestedMessage(dateStr));
+      }
+      if (!isWfh && liveWfh && count === 0) {
+        return this.scopedPrisma.attendance.findFirstOrThrow({ where: { id: existing.id, organizationId } });
       }
     } else {
       try {
@@ -2845,36 +2867,63 @@ export class AttendanceService {
       workArrangementReason: dto.reason ?? null,
       wfhRequestId: requestId,
     };
-    for (const day of days) {
-      const existing = await this.scopedPrisma.attendance.findFirst({
-        where: { organizationId, employeeId: actor.id, date: day },
+    // The days above were free when they were looked at; the same request sent twice at once (a double tap, a retry) would
+    // see them free both times. So they are claimed one request at a time per person, each write re-checking its day, and
+    // only the request that actually took days is recorded and announced.
+    const claimed: string[] = [];
+    try {
+      await this.scopedPrisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`wfh-range:${organizationId}:${actor.id}`}))`;
+        for (const day of days) {
+          const existing = await tx.attendance.findFirst({
+            where: { organizationId, employeeId: actor.id, date: day },
+          });
+          if (!existing) {
+            await tx.attendance.create({
+              data: { organizationId, employeeId: actor.id, date: day, ...fields },
+            });
+            claimed.push(day);
+            continue;
+          }
+          const { count } = await tx.attendance.updateMany({
+            where: {
+              id: existing.id,
+              organizationId,
+              NOT: {
+                workArrangement: WorkArrangement.WFH,
+                workArrangementStatus: { in: WFH_TAKEN_STATUSES },
+              },
+            },
+            data: fields,
+          });
+          if (count > 0) claimed.push(day);
+        }
+        if (claimed.length === 0) {
+          throw new ConflictException('Work From Home has already been requested for these days.');
+        }
       });
-      if (existing) {
-        await this.scopedPrisma.attendance.updateMany({
-          where: { id: existing.id, organizationId },
-          data: fields,
-        });
-      } else {
-        await this.scopedPrisma.attendance.create({
-          data: { organizationId, employeeId: actor.id, date: day, ...fields },
-        });
+    } catch (err) {
+      // A single-day request created one of these days at the same moment.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException('One of these days was requested at the same moment. Please check your requests and try again.');
       }
+      throw err;
     }
     const { dateFormat, timeZone } = await resolveOrgDateTimeFormat(
       this.scopedPrisma,
       organizationId,
     );
-    const label = `${formatDateDisplay(days[0], '', dateFormat, timeZone)} to ${formatDateDisplay(days[days.length - 1], '', dateFormat, timeZone)} (${days.length} day${days.length === 1 ? '' : 's'})`;
+    const label = `${formatDateDisplay(claimed[0], '', dateFormat, timeZone)} to ${formatDateDisplay(claimed[claimed.length - 1], '', dateFormat, timeZone)} (${claimed.length} day${claimed.length === 1 ? '' : 's'})`;
     await this.timelineService.logEvent({
       organizationId,
       employeeId: actor.id,
       eventKey: 'WFH_REQUESTED',
       performedById: actor.id,
       description: `Requested Work From Home for ${label}.`,
-      metadata: { wfhRequestId: requestId, days },
+      metadata: { wfhRequestId: requestId, days: claimed },
     });
     await this.notifyWfhRequested(actor, label, organizationId, true);
-    return { requestId, days, skipped, count: days.length };
+    return { requestId, days: claimed, skipped, count: claimed.length };
   }
 
   private async notifyWfhRequested(
@@ -3057,8 +3106,9 @@ export class AttendanceService {
         ? WfhApprovalStatus.APPROVED
         : WfhApprovalStatus.REJECTED;
 
-    await this.scopedPrisma.attendance.updateMany({
-      where: { id, organizationId },
+    // Pending is re-asserted by the write itself: two decisions sent at once cannot both go through and both be recorded.
+    const decided = await this.scopedPrisma.attendance.updateMany({
+      where: { id, organizationId, workArrangementStatus: WfhApprovalStatus.PENDING },
       data: {
         workArrangementStatus: status,
         workArrangementReviewedById: actor.id,
@@ -3066,13 +3116,18 @@ export class AttendanceService {
         workArrangementReviewComments: dto.comments ?? '',
       },
     });
+    if (decided.count === 0) {
+      throw new BadRequestException('This Work From Home request has already been reviewed.');
+    }
 
+    const reviewDisplay = await resolveOrgDateTimeFormat(this.scopedPrisma, organizationId);
     await this.timelineService.logEvent({
       organizationId,
       employeeId: row.employeeId,
       eventKey: dto.decision === 'APPROVED' ? 'WFH_APPROVED' : 'WFH_REJECTED',
       performedById: actor.id,
-      description: dto.comments ?? '',
+      // Names the day: the reviewer's comment alone does not say which request was decided.
+      description: `Work From Home for ${formatDateDisplay(row.date, '', reviewDisplay.dateFormat, reviewDisplay.timeZone)} ${dto.decision.toLowerCase()}.${dto.comments ? ` ${dto.comments}` : ''}`,
     });
 
     const { dateFormat, timeZone } = await resolveOrgDateTimeFormat(
@@ -3159,8 +3214,8 @@ export class AttendanceService {
       dto.decision === 'APPROVED'
         ? WfhApprovalStatus.APPROVED
         : WfhApprovalStatus.REJECTED;
-    await this.scopedPrisma.attendance.updateMany({
-      where: { id: { in: rows.map((r) => r.id) }, organizationId },
+    const decided = await this.scopedPrisma.attendance.updateMany({
+      where: { id: { in: rows.map((r) => r.id) }, organizationId, workArrangementStatus: WfhApprovalStatus.PENDING },
       data: {
         workArrangementStatus: status,
         workArrangementReviewedById: actor.id,
@@ -3168,6 +3223,9 @@ export class AttendanceService {
         workArrangementReviewComments: dto.comments ?? '',
       },
     });
+    if (decided.count === 0) {
+      throw new ConflictException('This Work From Home request was already reviewed.');
+    }
     const { dateFormat, timeZone } = await resolveOrgDateTimeFormat(
       this.scopedPrisma,
       organizationId,
@@ -3183,7 +3241,7 @@ export class AttendanceService {
       employeeId: employee.id,
       eventKey: dto.decision === 'APPROVED' ? 'WFH_APPROVED' : 'WFH_REJECTED',
       performedById: actor.id,
-      description: `${label}${dto.comments ? `: ${dto.comments}` : ''}`,
+      description: `Work From Home for ${label} ${dto.decision.toLowerCase()}.${dto.comments ? ` ${dto.comments}` : ''}`,
       metadata: { wfhRequestId: requestId, days: rows.map((r) => r.date) },
     });
     const title = `Work From Home Request ${dto.decision}`;
@@ -6337,7 +6395,7 @@ export class AttendanceService {
           employeeId: row.employeeId,
           eventKey: 'WFH_APPROVED',
           performedById: null,
-          description: AttendanceService.AUTO_APPROVE_COMMENT,
+          description: `Work From Home for ${formatDateDisplay(row.date, '', dateFormat, timeZone)} approved. ${AttendanceService.AUTO_APPROVE_COMMENT}`,
         });
 
         const title = 'Work From Home Request APPROVED';

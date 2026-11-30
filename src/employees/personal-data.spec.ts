@@ -4,7 +4,7 @@ import {
   assertContactNumbersDistinct,
   areMandatoryDocumentsUploaded,
   assertValidAddress,
-  assertValidDates,
+  assertValidDates as assertValidDatesOn,
   latestAllowedDateOfBirth,
   assertValidIdentifiers,
   isProfileComplete,
@@ -260,6 +260,20 @@ describe('India-only phone numbers in personal data', () => {
     expect(() =>
       assertValidIdentifiers({ motherContact: '6123456789' }),
     ).not.toThrow();
+  });
+});
+
+// Most of these tests are about the shape of a date, not about which day it is "today": they judge against the actual current UTC day.
+const assertValidDates = (patch: Record<string, unknown>) => assertValidDatesOn(patch, new Date().toISOString().slice(0, 10));
+
+describe('assertValidDates against the organisation day', () => {
+  it('judges a date of birth against the given day, not the UTC day', () => {
+    // 02:00 IST on 30 Nov 2026 is still 29 Nov in UTC: someone born on 30 Nov 2026 is "today", not in the future.
+    expect(() => assertValidDatesOn({ dateOfBirth: '2026-11-30' }, '2026-11-29')).toThrow('Date of birth cannot be in the future.');
+    expect(() => assertValidDatesOn({ dateOfBirth: '2026-11-30' }, '2026-11-30')).toThrow('at least 18');
+    // The 18th-birthday limit moves with the organisation's day too.
+    expect(() => assertValidDatesOn({ dateOfBirth: '2008-11-30' }, '2026-11-30')).not.toThrow();
+    expect(() => assertValidDatesOn({ dateOfBirth: '2008-11-30' }, '2026-11-29')).toThrow('at least 18');
   });
 });
 

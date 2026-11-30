@@ -135,7 +135,8 @@ export class EmployeeTimelineService {
               select: { id: true, name: true, employeeId: true },
             },
           },
-          orderBy: { occurredAt: query.sort === 'asc' ? 'asc' : 'desc' },
+          // The id breaks ties, so events written in the same instant keep one order from page to page.
+          orderBy: [{ occurredAt: query.sort === 'asc' ? 'asc' : 'desc' }, { id: 'asc' }],
           skip: skip(query.page, query.limit),
           take: query.limit,
         }),
@@ -163,7 +164,7 @@ export class EmployeeTimelineService {
       include: {
         performedBy: { select: { id: true, name: true, employeeId: true } },
       },
-      orderBy: { occurredAt: query.sort === 'asc' ? 'asc' : 'desc' },
+      orderBy: [{ occurredAt: query.sort === 'asc' ? 'asc' : 'desc' }, { id: 'asc' }],
     });
     return { employee, events };
   }

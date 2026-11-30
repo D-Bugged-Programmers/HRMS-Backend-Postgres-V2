@@ -13,6 +13,7 @@ import {
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
 import { assertValidWorkCompensation } from '../overtime/work-compensation';
+import { orgToday } from '../common/org-today';
 
 // Read once per employee inside a payroll batch, rarely written — same
 // caching rationale as StatutoryConfigService.getEffective.
@@ -153,7 +154,7 @@ export class PayrollSettingsService {
     );
     // The processing and payment days are set on the Payroll Calendar (Statutory Compliance); the version in force today wins over
     // the older copy on this settings row, so a warning or a date shown here matches what HR saved there.
-    const calendarToday = new Date().toISOString().slice(0, 10);
+    const calendarToday = await orgToday(this.scopedPrisma, organizationId);
     const calendar = await this.scopedPrisma.statutoryConfigVersion.findFirst({
       where: {
         organizationId,

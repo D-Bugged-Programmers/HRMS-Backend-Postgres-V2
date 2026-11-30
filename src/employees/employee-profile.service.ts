@@ -72,6 +72,7 @@ import {
 import { assertNotSelfApproval, inReviewerScope } from '../common/dept-scope';
 
 import { dmyText } from '../payroll/format-date';
+import { orgToday } from '../common/org-today';
 type Actor = Omit<User, 'password'>;
 
 const HR_ROLES: Role[] = [Role.ADMIN, Role.HR];
@@ -477,7 +478,7 @@ export class EmployeeProfileService {
     }
     assertPersonalDataShape(patch, before);
     assertValidIdentifiers(patch);
-    assertValidDates(patch);
+    assertValidDates(patch, await orgToday(this.scopedPrisma, organizationId));
     // One PAN / UAN / Aadhaar / ESIC / PF / bank account / passport number belongs to one person. Compared after
     // decryption (the values are encrypted at rest, so SQL cannot do it) within this organisation only, ignoring
     // spaces, dashes, slashes and letter case.
@@ -993,7 +994,7 @@ export class EmployeeProfileService {
     // A short notice of the outcome to the employee (the letter below carries the formal wording). Best-effort.
     const decisionDate =
       dto.decision === 'confirmed'
-        ? (dto.effectiveDate ?? new Date().toISOString().slice(0, 10))
+        ? (dto.effectiveDate ?? (await orgToday(this.scopedPrisma, organizationId)))
         : (dto.newProbationEndDate as string);
     void sendOccasionEmail(this.emailService, this.emailTemplatesService, {
       organizationId,
@@ -1329,7 +1330,9 @@ export class EmployeeProfileService {
 
     {
       const title = `Document ${dto.status === 'APPROVED' ? 'Approved' : 'Rejected'}`;
-      const message = `Your document "${doc.fileName}" has been ${dto.status.toLowerCase()}.${dto.reason ? ` Reason: ${dto.reason}` : ''}`;
+      // Names what the document is filed as (a file name like "IMG_2041.jpg" does not say), and what to do after a rejection.
+      const again = dto.status === 'REJECTED' && doc.category === EmployeeDocumentCategory.DOCUMENT;
+      const message = `Your ${doc.docType} document "${doc.fileName}" has been ${dto.status.toLowerCase()}.${dto.reason ? ` Reason: ${dto.reason.replace(/[.\s]+$/, '')}.` : ''}${again ? ` Please upload your ${doc.docType} again.` : ''}`;
       await this.notificationsService.create({
         organizationId,
         userId: employee.id,

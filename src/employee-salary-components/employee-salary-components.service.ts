@@ -46,6 +46,7 @@ import { Logger } from '@nestjs/common';
 import { EmailService } from '../notifications/email.service';
 import { EmailTemplatesService } from '../email-templates/email-templates.service';
 import { SalaryStructurePdfService } from './salary-structure-pdf.service';
+import { assessStructure } from './salary-structure-status';
 
 import { dmyText } from '../payroll/format-date';
 // A stored effective date as YYYY-MM-DD, whether the column hands back a string or a Date.
@@ -311,9 +312,28 @@ export class EmployeeSalaryComponentsService {
         (displayOrderByCode.get(b.componentCode) ?? 0),
     );
 
+    // Whether this is a configured structure at all (see salary-structure-status.ts). `structure` stays as it was: it also
+    // carries the filled-in defaults the revision screen edits from.
+    const assessment = assessStructure(
+      current,
+      synthesized,
+      Object.fromEntries(activeComponents.map((c) => [c.code, c.name])),
+    );
+    // Nothing in force today, but a structure saved to start later.
+    const startsOn =
+      assessment.status === 'NOT_SET_UP'
+        ? (rows.map((r) => r.effectiveFrom).filter((d) => d > asOf).sort()[0] ?? null)
+        : null;
+
     // The HRA percentage of Basic that applies to this employee's city class - lets the revision history, which
     // rebuilds past batches in the browser, fill in HRA the same way.
-    return { structure, hraDefaultPercent: defaultHraPercent(cityClass) };
+    return {
+      structure,
+      hraDefaultPercent: defaultHraPercent(cityClass),
+      ...assessment,
+      annexureAvailable: assessment.status === 'READY',
+      startsOn,
+    };
   }
 
   async getHistory(

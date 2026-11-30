@@ -26,6 +26,7 @@ import { readOrgLeaveSwitches } from '../organizations/org-leave-switches';
 import { computeCarryOut } from '../leave-balances/leave-balance-math';
 import { ReminderNotifier } from './reminder-notifier.service';
 import { LEAVE_EXPIRY_LEAD_DAYS, leaveExpiryDaysLeft } from './reminder-dates';
+import { orgToday } from '../common/org-today';
 
 interface CarryForwardRules {
   allowed?: boolean;
@@ -102,7 +103,7 @@ export class LeaveExpiryReminderService {
             notIn: [AllocationType.NONE, AllocationType.UNLIMITED],
           },
         },
-        employee: { isActive: true, OR: [{ exitDate: null }, { exitDate: { gte: new Date().toISOString().slice(0, 10) } }] },
+        employee: { isActive: true, OR: [{ exitDate: null }, { exitDate: { gte: await orgToday(this.scopedPrisma, organizationId) } }] },
       },
       include: {
         leaveType: {

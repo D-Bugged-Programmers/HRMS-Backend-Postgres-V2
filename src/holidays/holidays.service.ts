@@ -28,6 +28,7 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { todayInOrgTz } from '../common/org-date';
 import { resolveShiftConfig, type OrganizationAttendancePrefs } from '../attendance/attendance-shift-config';
 import { parseCheckDates, weeklyOffDay, type OffGroup, type WeeklyOffDay } from './weekly-off-check';
+import { orgToday } from '../common/org-today';
 
 const VALID_TYPES = new Set(Object.values(HolidayType));
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -152,8 +153,10 @@ export class HolidaysService {
   async seedDefaults(
     tx: Prisma.TransactionClient,
     organizationId: string,
-    year: number = new Date().getFullYear(),
+    year?: number,
   ): Promise<void> {
+    // The company's own current year (its time zone), unless one is given.
+    year ??= Number((await orgToday(tx as never, organizationId)).slice(0, 4));
     const NATIONAL_HOLIDAYS = [
       { name: 'Republic Day', month: 1, day: 26 },
       { name: 'Independence Day', month: 8, day: 15 },

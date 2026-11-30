@@ -64,6 +64,7 @@ import { ExportLeaveTrackerBalancesDto } from './dto/export-leave-tracker-balanc
 import type { ReportColumn } from '../reports/report-export';
 import type { ReportPayload } from '../reports/reports.service';
 import { signProfilePhotoLink } from '../files/file-token';
+import { orgToday } from '../common/org-today';
 
 type Actor = Omit<User, 'password'>;
 
@@ -929,13 +930,12 @@ export class LeaveTrackerService {
     // Carried-in days that lapsed unused are not part of what an employee can use, so the tracker's Closing excludes
     // them — the same figure applying for leave and encashment use. Judged as of today, or as of 31 Dec for a past
     // year; a future year has nothing lapsed yet.
+    const todayInOrg = await orgToday(this.scopedPrisma, organizationId);
     const lapsedByRow = await this.leaveBalanceService.forfeitedCarryIn(
       this.scopedPrisma,
       [...existingBalanceByKey.values(), ...ensuredByKey.values()],
       organizationId,
-      new Date().toISOString().slice(0, 10) > yearEnd
-        ? yearEnd
-        : new Date().toISOString().slice(0, 10),
+      todayInOrg > yearEnd ? yearEnd : todayInOrg,
     );
 
     for (const employee of employees) {

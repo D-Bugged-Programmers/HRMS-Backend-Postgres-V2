@@ -1,7 +1,7 @@
 // Purpose: Three scheduled emails to employees - return your assets before you leave, your loan EMI this month, and finish your onboarding.
 // Responsibilities: ASSET_RETURN_REMINDER daily (people whose last working day is within 7 days and who still hold allocated
 //   assets), LOAN_EMI_DUE on the 1st of the month (active loans with a balance), ONBOARDING_REMINDER every Monday (people still
-//   in onboarding). Each goes through ReminderNotifier, which respects preferences, the template's on/off switch and de-duplicates.
+//   in onboarding and with something left to do; the documents it names are described in onboarding-pending.ts). Each goes through ReminderNotifier, which respects preferences, the template's on/off switch and de-duplicates.
 // Important: asset reminders are keyed to the exit date (assets carry no expected-return date of their own).
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -13,6 +13,7 @@ import { todayInOrgTz } from '../common/org-date';
 import { frontendUrl } from '../common/frontend-url';
 import { formatDateDisplay } from '../payroll/format-date';
 import { ReminderNotifier } from './reminder-notifier.service';
+import { onboardingPending } from './onboarding-pending';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const addDays = (iso: string, n: number) => {
@@ -131,23 +132,42 @@ export class NewEmailRemindersService {
     const users = await this.notifier.activeUsers(organizationId);
     const onboarding = await this.scopedPrisma.user.findMany({
       where: { organizationId, isActive: true, employmentStatus: 'ONBOARDING' },
-      select: { id: true },
+      select: { id: true, personalData: true },
     });
-    const ids = new Set(onboarding.map((u) => u.id));
+    if (onboarding.length === 0) return 0;
+    const byId = new Map(onboarding.map((u) => [u.id, u]));
+    const [requirements, documents] = await Promise.all([
+      this.scopedPrisma.documentRequirement.findMany({
+        where: { organizationId, isMandatory: true, isActive: true },
+        select: { name: true },
+      }),
+      this.scopedPrisma.employeeDocument.findMany({
+        where: { organizationId, category: 'DOCUMENT', employeeId: { in: [...byId.keys()] } },
+        select: { employeeId: true, docType: true, status: true },
+      }),
+    ]);
+    const mandatory = requirements.map((r) => r.name);
     let sent = 0;
     for (const user of users) {
-      if (!ids.has(user.id)) continue;
+      const joiner = byId.get(user.id);
+      if (!joiner) continue;
+      const pending = onboardingPending(
+        mandatory,
+        documents.filter((d) => d.employeeId === user.id),
+        (joiner.personalData as { profileCompleted?: unknown } | null)?.profileCompleted === true,
+      );
+      if (!pending) continue;
       const delivered = await this.notifier.send({
         organizationId,
         user,
         occasionKey: 'ONBOARDING_REMINDER',
         variables: {
           employeeName: user.name,
-          pendingItems: 'Complete your profile details and upload your mandatory documents',
+          pendingItems: pending.pendingItems,
           profileUrl: `${frontendUrl()}/profile`,
         },
         title: 'Please complete your onboarding',
-        message: 'Your profile is not complete yet. Finish your details and upload your mandatory documents.',
+        message: pending.message,
         category: NotificationCategory.GENERAL,
         dedupeWithinHours: 24 * 6,
       });

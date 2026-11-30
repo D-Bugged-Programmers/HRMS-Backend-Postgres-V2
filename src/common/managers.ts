@@ -21,6 +21,9 @@ export const reportsToWhere = (managerId: string) => ({
   OR: [{ reportingManagerId: managerId }, { additionalReportingManagerIds: { has: managerId } }],
 });
 
+/** Prisma filter for a manager's direct reports who are still on their team: not those who have left (deactivated). */
+export const currentReportsWhere = (managerId: string) => ({ ...reportsToWhere(managerId), isActive: true });
+
 /** The ids to store from a picked list: the first is the primary, the rest are additional. Order and duplicates are tidied. */
 export function splitManagerIds(picked: string[], selfId?: string): { reportingManagerId: string | null; additionalReportingManagerIds: string[] } {
   const ids = [...new Set(picked.filter((x) => !!x && x !== selfId))];

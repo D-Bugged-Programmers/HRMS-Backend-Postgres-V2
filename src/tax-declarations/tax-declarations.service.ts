@@ -13,6 +13,7 @@ import { employeeDob } from '../payroll/fy-employment';
 import { declarationLimitErrors } from './declaration-limits';
 import {
   BadRequestException,
+  ConflictException,
   NotFoundException,
   ForbiddenException,
   Inject,
@@ -224,6 +225,8 @@ export class TaxDeclarationsService {
     );
     return {
       declaration: declaration && withSignedProofs(declaration, organizationId),
+      // The regime that has actually been chosen and saved; null until someone has, even when a row exists.
+      savedRegime: declaration?.regimeConfirmed ? declaration.regimeChosen : null,
       regimeRule,
     };
   }
@@ -380,6 +383,25 @@ export class TaxDeclarationsService {
       }
     }
 
+    // Submitting locks the declaration in for TDS, so it goes by the regime already saved: never one that was only picked
+    // on screen, sent along with the submission, or filled in by the column's default.
+    const submitting = isOwnDeclaration && dto.submit === true;
+    if (submitting) {
+      if (!existing?.regimeConfirmed) {
+        throw new BadRequestException('Save your tax regime before submitting your declaration.');
+      }
+      if (dto.regimeChosen !== undefined && dto.regimeChosen !== existing.regimeChosen) {
+        throw new BadRequestException(
+          'The regime you picked is not saved yet. Save it first, then submit your declaration.',
+        );
+      }
+      if (existing.status !== TaxDeclarationStatus.DRAFT) {
+        throw new ConflictException(
+          `Your declaration for ${taxYearLabel(dto.financialYear)} has already been submitted.`,
+        );
+      }
+    }
+
     await this.assertWithinLimits(dto, existing?.regimeChosen, employeeId, organizationId);
 
     // Switching regime follows its own rules (once a year after payroll has started, a company cut-off month, HR can
@@ -432,7 +454,7 @@ export class TaxDeclarationsService {
             new Date().toISOString(),
         })) as unknown as Prisma.InputJsonValue,
       }),
-      ...(dto.regimeChosen !== undefined && { regimeChosen: dto.regimeChosen }),
+      ...(dto.regimeChosen !== undefined && { regimeChosen: dto.regimeChosen, regimeConfirmed: true }),
       ...(usesRegimeChange && {
         regimeChangeCount: (existing?.regimeChangeCount ?? 0) + 1,
         regimeChangedAt: new Date(),
@@ -487,23 +509,42 @@ export class TaxDeclarationsService {
 
     let declaration: EmployeeTaxDeclaration;
     if (existing) {
-      await this.scopedPrisma.employeeTaxDeclaration.updateMany({
-        where: { id: existing.id, organizationId },
+      const { count } = await this.scopedPrisma.employeeTaxDeclaration.updateMany({
+        // A submission re-checks, as it writes, that the declaration is still a draft on the same regime: of two sent at
+        // once (a double tap, a retry) only one goes through and is recorded.
+        where: {
+          id: existing.id,
+          organizationId,
+          ...(submitting && { status: TaxDeclarationStatus.DRAFT, regimeChosen: existing.regimeChosen }),
+        },
         data,
       });
+      if (submitting && count === 0) {
+        throw new ConflictException(
+          'Your declaration changed while it was being submitted. Reload it and check before trying again.',
+        );
+      }
       declaration =
         await this.scopedPrisma.employeeTaxDeclaration.findFirstOrThrow({
           where: { id: existing.id, organizationId },
         });
     } else {
-      declaration = await this.scopedPrisma.employeeTaxDeclaration.create({
-        data: {
-          organizationId,
-          employeeId,
-          financialYear: dto.financialYear,
-          ...data,
-        },
-      });
+      try {
+        declaration = await this.scopedPrisma.employeeTaxDeclaration.create({
+          data: {
+            organizationId,
+            employeeId,
+            financialYear: dto.financialYear,
+            ...data,
+          },
+        });
+      } catch (err) {
+        // Two first saves at once: the other one created the year's declaration.
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          throw new ConflictException('This declaration was just saved by another request. Reload it and try again.');
+        }
+        throw err;
+      }
     }
 
     // TDS follows the declaration (regime, deductions, HRA, relief): a payroll already calculated for this year, not yet
@@ -639,13 +680,24 @@ export class TaxDeclarationsService {
         },
       );
       if ((existing?.regimeChosen ?? TaxRegime.NEW) === dto.regime) {
+        // Nothing changes for tax, but from now on it counts as chosen.
+        if (existing && !existing.regimeConfirmed) {
+          await this.scopedPrisma.employeeTaxDeclaration.updateMany({
+            where: { id: existing.id, organizationId },
+            data: { regimeConfirmed: true },
+          });
+        } else if (!existing) {
+          await this.scopedPrisma.employeeTaxDeclaration.create({
+            data: { organizationId, employeeId, financialYear: dto.financialYear, regimeChosen: dto.regime, regimeConfirmed: true },
+          });
+        }
         unchanged.push(known.get(employeeId)!);
         continue;
       }
       if (existing) {
         await this.scopedPrisma.employeeTaxDeclaration.updateMany({
           where: { id: existing.id, organizationId },
-          data: { regimeChosen: dto.regime },
+          data: { regimeChosen: dto.regime, regimeConfirmed: true },
         });
       } else {
         await this.scopedPrisma.employeeTaxDeclaration.create({
@@ -654,6 +706,7 @@ export class TaxDeclarationsService {
             employeeId,
             financialYear: dto.financialYear,
             regimeChosen: dto.regime,
+            regimeConfirmed: true,
           },
         });
       }

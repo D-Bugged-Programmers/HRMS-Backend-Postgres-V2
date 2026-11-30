@@ -28,6 +28,7 @@ import { ReviewOvertimeDto } from './dto/review-overtime.dto';
 import { QueryOvertimeDto } from './dto/query-overtime.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { OvertimeEligibilityQueryDto } from './dto/overtime-eligibility.dto';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 type Caller = Omit<User, 'password'>;
@@ -148,6 +149,12 @@ export class OvertimeController {
   @Get('policy')
   myPolicy(@CurrentUser() caller: Caller) {
     return this.overtimeService.myPolicy(caller, caller.organizationId);
+  }
+
+  // No @Roles() — which overtime types the caller can claim for a date (their own calendar and attendance only).
+  @Get('eligibility')
+  eligibility(@Query() query: OvertimeEligibilityQueryDto, @CurrentUser() caller: Caller) {
+    return this.overtimeService.eligibility(query.date, caller, caller.organizationId);
   }
 
   // No @Roles() — the weekend/holiday compensation options an approver can choose from, and the default.

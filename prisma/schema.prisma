@@ -307,6 +307,7 @@ model Organization {
   customFieldDefinitions           CustomFieldDefinition[]
   performanceRatings               PerformanceRating[]
   selfReviews                      SelfReview[]
+  rosterEntries                    RosterEntry[]
   companyPerformance               CompanyPerformance[]
   tdsChallans                      TdsChallan[]
   tdsStatements                    TdsStatement[]
@@ -644,6 +645,9 @@ model User {
   performanceRatings               PerformanceRating[]               @relation("PerformanceRatingEmployee")
   selfReviews                      SelfReview[]                      @relation("SelfReviewEmployee")
   selfReviewsEvaluated             SelfReview[]                      @relation("SelfReviewEvaluator")
+  rosterEntries                    RosterEntry[]                     @relation("RosterEntryEmployee")
+  rosterEntriesCreated             RosterEntry[]                     @relation("RosterEntryCreator")
+  rosterEntriesPublished           RosterEntry[]                     @relation("RosterEntryPublisher")
   performanceRatingsGiven          PerformanceRating[]               @relation("PerformanceRatingRatedBy")
   performanceRatingsApproved       PerformanceRating[]               @relation("PerformanceRatingApprovedBy")
   leaveEncashments                 LeaveEncashment[]                 @relation("LeaveEncashmentEmployee")
@@ -1793,6 +1797,9 @@ model PayrollSettings {
   npsEmployerRate   Float @default(10)
   gratuityRate      Float @default(4.81)
   compOffExpiryDays Int   @default(90)
+  // How many days back a comp-off may be claimed for (the worked day is at most this many days before today). null = no limit of its
+  // own; a claim is still refused once its credit would already be expired (compOffExpiryDays). Separate from Overtime's claimWithinDays.
+  compOffClaimWithinDays Int?
 
   // Overtime pay multipliers by type — applied when an overtime record is
   // logged or auto-suggested (stored on the record, so changing these only
@@ -2094,6 +2101,9 @@ model EmployeeTaxDeclaration {
 
   // How many times the employee changed regime after payroll had started using it this year (the limit is one), and
   // when. Choices made before the first payroll of the year are free and are not counted.
+  // Whether someone actually chose regimeChosen (the employee saving it, or HR setting it). A row can exist without a
+  // choice (only proofs, or only HR's relief / status); regimeChosen then holds the New default Payroll works on.
+  regimeConfirmed   Boolean   @default(false)
   regimeChangeCount Int       @default(0)
   regimeChangedAt   DateTime?
 
@@ -2520,6 +2530,46 @@ model PerformanceRating {
 // The employee's own year-end/appraisal reflection. One row per (employee, financialYear): a new financial year starts a
 // fresh review, so it "resets" every cycle by key, with no job. The employee can re-save while SUBMITTED; once the manager
 // evaluates it (REVIEWED) it is locked for that year.
+// One person's planned day in a dated roster: a shift (with its times) or a rostered day off. Separate from the usual shift of the department:
+// attendance rules still use that. Employees see an entry only once it is published; until then it is a draft for the people who plan it.
+model RosterEntry {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  employeeId String
+  employee   User   @relation("RosterEntryEmployee", fields: [employeeId], references: [id])
+  // YYYY-MM-DD, the company's calendar day.
+  date       String
+
+  kind         RosterEntryKind
+  // A SHIFT has its name and times ("HH:mm", an end before the start means it ends the next day); a DAY_OFF has none of these.
+  label        String?
+  startTime    String?
+  endTime      String?
+  breakMinutes Int?
+  note         String?
+
+  // null = draft.
+  publishedAt   DateTime?
+  publishedById String?
+  publishedBy   User?     @relation("RosterEntryPublisher", fields: [publishedById], references: [id])
+
+  createdById String
+  createdBy   User   @relation("RosterEntryCreator", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([organizationId, employeeId, date])
+  @@index([organizationId, date])
+  @@map("roster_entries")
+}
+
+enum RosterEntryKind {
+  SHIFT
+  DAY_OFF
+}
+
 model SelfReview {
   id             String       @id @default(uuid())
   organizationId String

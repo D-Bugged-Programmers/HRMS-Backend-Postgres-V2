@@ -11,6 +11,7 @@ import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EmailService } from '../notifications/email.service';
 import { EmailTemplatesService } from '../email-templates/email-templates.service';
+import { orgToday } from '../common/org-today';
 
 export interface ReminderUser {
   id: string;
@@ -49,11 +50,12 @@ export class ReminderNotifier {
   ) {}
 
   /** Every active user of the org, with just the fields reminders need. */
-  activeUsers(organizationId: string): Promise<ReminderUser[]> {
+  async activeUsers(organizationId: string): Promise<ReminderUser[]> {
+    const today = await orgToday(this.scopedPrisma, organizationId);
     return this.scopedPrisma.user.findMany({
       // People past their last working day are not reminded of anything (their account stays open until the exit is
       // completed).
-      where: { organizationId, isActive: true, OR: [{ exitDate: null }, { exitDate: { gte: new Date().toISOString().slice(0, 10) } }] },
+      where: { organizationId, isActive: true, OR: [{ exitDate: null }, { exitDate: { gte: today } }] },
       select: {
         id: true,
         name: true,

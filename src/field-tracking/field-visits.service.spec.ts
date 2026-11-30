@@ -291,7 +291,7 @@ describe('field visits: nightly clean-up', () => {
     const updateMany = jest.fn().mockResolvedValue({ count: 2 });
     const svc = new FieldVisitsService(
       {} as never,
-      { fieldVisit: { updateMany } } as never,
+      { organization: { findMany: async () => [{ id: 'o1', timezone: 'Asia/Kolkata' }] }, fieldVisit: { updateMany } } as never,
       {} as never,
       {} as never,
       {} as never,
@@ -299,7 +299,7 @@ describe('field visits: nightly clean-up', () => {
     await svc.closeStale();
     expect(updateMany).toHaveBeenCalledTimes(3);
     expect(updateMany.mock.calls[0][0]).toMatchObject({
-      where: { status: 'PLANNED' },
+      where: { organizationId: 'o1', status: 'PLANNED' },
       data: { status: 'MISSED' },
     });
     expect(updateMany.mock.calls[1][0]).toMatchObject({
@@ -313,6 +313,7 @@ describe('field visits: nightly clean-up', () => {
     const broken = new FieldVisitsService(
       {} as never,
       {
+        organization: { findMany: async () => [{ id: 'o1', timezone: 'Asia/Kolkata' }] },
         fieldVisit: {
           updateMany: jest.fn().mockRejectedValue(new Error('db')),
         },

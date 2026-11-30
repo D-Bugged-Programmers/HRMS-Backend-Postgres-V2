@@ -20,7 +20,7 @@ import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { DocumentsService } from '../documents/documents.service';
 import { LettersService } from '../letters/letters.service';
 import { LeavesService } from '../leaves/leaves.service';
-import { detectIntents, periodLabel, searchPolicies, suggestionsFor, tokenize, toTsQuery, type AskIntent, type PolicyHit } from './ask-hr-logic';
+import { describeHolidayDates, detectIntents, groupHolidays, periodLabel, usefulPolicyHits, searchPolicies, suggestionsFor, tokenize, toTsQuery, type AskIntent, type PolicyHit } from './ask-hr-logic';
 import { isNoticePeriodQuestion, namedDisciplinaryLetter, noticeAnswer, type NoticeFacts } from './notice-period';
 import { formatDateDisplay } from '../payroll/format-date';
 
@@ -32,8 +32,8 @@ const GENERIC_NAME_WORDS = new Set(['leave', 'letter', 'certificate', 'holiday',
 type Line = { name: string; amount: number };
 
 export type AskHrCard =
-  | { kind: 'balance'; year: number; items: Array<{ leaveType: string; available: number; used: number; pending: number }> }
-  | { kind: 'holiday'; items: Array<{ name: string; date: string }> }
+  | { kind: 'balance'; year: number; label?: string; start?: string; end?: string; items: Array<{ leaveType: string; available: number; used: number; pending: number }> }
+  | { kind: 'holiday'; summary?: string; items: Array<{ name: string; date: string; dates: string[]; dateText: string }> }
   | { kind: 'letters'; items: Array<{ name: string; available: boolean; reason: string | null }> }
   | { kind: 'onLeave'; date: string; items: Array<{ name: string; from: string; to: string }> }
   | { kind: 'payroll'; items: Array<{ period: string; gross: number; deductions: number; net: number; status: string }>; latest: { period: string; earnings: Line[]; deductions: Line[] } | null }
@@ -111,6 +111,8 @@ export class AskHrService {
       if (c) cards.push(c);
     }
     const policy = await this.policyCard(q, actor, organizationId);
+    // No raw table headers (a holiday list's "Sr.No. Date Day Description") and nothing that says nothing about the question.
+    policy.hits = usefulPolicyHits(q, policy.hits);
     if (policy.hits.length || !cards.length) cards.push(policy);
     // Remember the question and whether anything was found, so HR can see what is missing (see insights()).
     const found = cards.some((c) => (c.kind === 'policy' ? c.hits.length > 0 : c.kind === 'answer' ? c.sources.length > 0 : true));
@@ -168,6 +170,10 @@ export class AskHrService {
     return {
       kind: 'balance',
       year: leaveYear.year,
+      // The company's leave year as it reads ("2026-27" for April-March) and its first / last day, from the same calculation as the Leave screen.
+      label: leaveYear.label,
+      start: leaveYear.start,
+      end: leaveYear.end,
       items: balances.map((r) => ({ leaveType: r.leaveType.name, available: round(r.available), used: round(r.availed), pending: round(r.pending) })),
     };
   }
@@ -200,10 +206,15 @@ export class AskHrService {
   }
 
   private async holidayCard(q: string, actor: Actor, organizationId: string, today: string): Promise<AskHrCard> {
+    // The company's HOLIDAY year (its own setting, separate from the leave year): this holiday year and the next, by date. The `year` column is
+    // the calendar year of each date, so filtering on it would miss, say, a November holiday when asked in February of an April-March year.
+    const orgRow = await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { policies: true } });
+    const startMonth = readHolidayYearStartMonth(orgRow?.policies);
+    const thisYear = holidayYearOf(today, startMonth);
     const rows = await this.scopedPrisma.holiday.findMany({
       where: {
         organizationId,
-        year: { in: [Number(today.slice(0, 4)), Number(today.slice(0, 4)) + 1] },
+        date: { gte: holidayYearRange(thisYear, startMonth).from, lte: holidayYearRange(thisYear + 1, startMonth).to },
         OR: [{ departmentId: null }, ...(actor.departmentId ? [{ departmentId: actor.departmentId }] : [])],
       },
       orderBy: { date: 'asc' },
@@ -211,8 +222,14 @@ export class AskHrService {
     });
     const terms = tokenize(q).filter((t) => t !== 'holiday');
     const named = terms.length ? rows.filter((h) => terms.some((t) => h.name.toLowerCase().includes(t))) : [];
-    const items = (named.length ? named : rows.filter((h) => h.date >= today)).slice(0, 8);
-    return { kind: 'holiday', items: items.map((h) => ({ name: h.name, date: h.date })) };
+    // One entry per holiday with all its dates (the same day listed for the company and for a department is one date), dates in the
+    // app's DD-MM-YYYY format. A date-only value, so no time zone can move it.
+    const groups = groupHolidays(named.length ? named : rows.filter((h) => h.date >= today)).slice(0, 8);
+    const fmt = (ymd: string) => formatDateDisplay(ymd);
+    const items = groups.map((g) => ({ name: g.name, date: g.date, dates: g.dates, dateText: describeHolidayDates(g.dates, fmt) }));
+    // For a question that names a holiday: say plainly whether it is one, and when.
+    const summary = named.length ? items.map((i) => `${i.name} is a holiday: ${i.dateText}.`).join(' ') : undefined;
+    return { kind: 'holiday', ...(summary ? { summary } : {}), items };
   }
 
   private async lettersCard(actor: Actor, organizationId: string): Promise<AskHrCard> {

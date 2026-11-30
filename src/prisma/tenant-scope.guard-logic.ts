@@ -46,6 +46,7 @@ export const TENANT_SCOPED_MODELS = new Set([
   'CustomFieldDefinition',
   'PerformanceRating',
   'SelfReview',
+  'RosterEntry',
   'CompanyPerformance',
   'TdsChallan',
   'TdsStatement',

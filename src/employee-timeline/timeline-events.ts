@@ -44,6 +44,15 @@ export const EVENT_META: Record<string, TimelineEventMeta> = {
   ASSET_ALLOCATED: { category: 'EMPLOYMENT', title: 'Asset Allocated' },
   ASSET_RETURNED: { category: 'EMPLOYMENT', title: 'Asset Returned' },
   LETTER_EMAILED: { category: 'EMPLOYMENT', title: 'Letter Emailed' },
+  // A per-person setting HR switches, not something that happened to their attendance or leave.
+  FIELD_TRACKING_ENABLED: {
+    category: 'EMPLOYMENT',
+    title: 'Live Tracking Turned On',
+  },
+  FIELD_TRACKING_DISABLED: {
+    category: 'EMPLOYMENT',
+    title: 'Live Tracking Turned Off',
+  },
   ASSET_STATUS_CHANGED: {
     category: 'EMPLOYMENT',
     title: 'Asset Status Changed',
@@ -106,15 +115,9 @@ export const EVENT_META: Record<string, TimelineEventMeta> = {
   LEAVE_APPROVED: { category: 'ATTENDANCE_LEAVE', title: 'Leave Approved' },
   LEAVE_REJECTED: { category: 'ATTENDANCE_LEAVE', title: 'Leave Rejected' },
   LEAVE_CANCELLED: { category: 'ATTENDANCE_LEAVE', title: 'Leave Cancelled' },
+  COMP_OFF_REQUESTED: { category: 'ATTENDANCE_LEAVE', title: 'Comp-Off Requested' },
   COMP_OFF_GRANTED: { category: 'ATTENDANCE_LEAVE', title: 'Comp-Off Granted' },
-  FIELD_TRACKING_ENABLED: {
-    category: 'ATTENDANCE_LEAVE',
-    title: 'Live Tracking Turned On',
-  },
-  FIELD_TRACKING_DISABLED: {
-    category: 'ATTENDANCE_LEAVE',
-    title: 'Live Tracking Turned Off',
-  },
+  COMP_OFF_REJECTED: { category: 'ATTENDANCE_LEAVE', title: 'Comp-Off Rejected' },
   WFH_REQUESTED: {
     category: 'ATTENDANCE_LEAVE',
     title: 'Work From Home Requested',

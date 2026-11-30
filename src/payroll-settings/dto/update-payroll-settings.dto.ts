@@ -150,6 +150,13 @@ export class UpdatePayrollSettingsDto {
   @Min(0)
   @Max(3650)
   compOffExpiryDays?: number;
+  // How many days back a comp-off may be claimed for; null clears the limit.
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  compOffClaimWithinDays?: number | null;
 
   // Overtime multipliers: not less than 2x (Code on Wages, 2019, section 14), up to 10x.
   @ApiPropertyOptional()

@@ -62,7 +62,8 @@ function build(
         return { ...row };
       },
       updateMany: async (a: Row) => {
-        const hits = store.filter((x) => x.id === a.where.id);
+        // Every condition counts, as in the database.
+        const hits = store.filter((x) => match(x, a.where));
         hits.forEach((x) => Object.assign(x, a.data));
         return { count: hits.length };
       },
@@ -119,7 +120,7 @@ describe('tax declaration: an employee filing their own', () => {
   it('submit moves Draft to Submitted; after that the employee can no longer change it', async () => {
     const { service, store } = build();
     await service.upsert(
-      { financialYear: FY, section80C: 50000 } as never,
+      { financialYear: FY, regimeChosen: 'OLD', section80C: 50000 } as never,
       employee,
       'org',
     );
@@ -136,6 +137,67 @@ describe('tax declaration: an employee filing their own', () => {
         'org',
       ),
     ).rejects.toThrow(/already been submitted and can no longer be changed/);
+  });
+
+  describe('submitting needs a saved regime', () => {
+    const send = (service: TaxDeclarationsService, body: Record<string, unknown>, actor = employee) =>
+      service.upsert({ financialYear: FY, ...body } as never, actor, 'org');
+    const draft = (extra: Row = {}) => ({ id: 'd1', organizationId: 'org', employeeId: 'e1', financialYear: FY, status: 'DRAFT', regimeChosen: 'NEW', regimeConfirmed: true, ...extra });
+
+    it('is refused when nothing has been saved, also when the regime is sent with the submission', async () => {
+      const { service, store, audit } = build();
+      await expect(send(service, { submit: true })).rejects.toThrow(/Save your tax regime before submitting/);
+      await expect(send(service, { submit: true, regimeChosen: 'OLD' })).rejects.toThrow(/Save your tax regime before submitting/);
+      expect(store).toHaveLength(0);
+      expect(audit).toHaveLength(0);
+    });
+
+    it('is refused for a row whose regime is only the default', async () => {
+      const { service, store } = build({ existing: draft({ regimeConfirmed: false }) });
+      await expect(send(service, { submit: true })).rejects.toThrow(/Save your tax regime/);
+      expect(store[0].status).toBe('DRAFT');
+    });
+
+    it('saving figures or proofs without a regime does not choose one', async () => {
+      const { service, store } = build();
+      await send(service, { section80C: 1000 });
+      expect(store[0].regimeConfirmed).toBeUndefined();
+      await expect(send(service, { submit: true })).rejects.toThrow(/Save your tax regime/);
+    });
+
+    it('is refused with a regime that differs from the saved one, which is left as it was', async () => {
+      const { service, store } = build({ existing: draft() });
+      await expect(send(service, { submit: true, regimeChosen: 'OLD' })).rejects.toThrow(/not saved yet/);
+      expect(store[0]).toMatchObject({ regimeChosen: 'NEW', status: 'DRAFT' });
+    });
+
+    it('goes through with the saved regime, with or without it being sent again, and zero amounts are allowed', async () => {
+      for (const body of [{ submit: true }, { submit: true, regimeChosen: 'NEW', section80C: 0 }]) {
+        const { service, store } = build({ existing: draft() });
+        await send(service, body);
+        expect(store[0]).toMatchObject({ status: 'SUBMITTED', regimeChosen: 'NEW' });
+      }
+    });
+
+    it('cannot be done twice, not even by an Admin on their own', async () => {
+      const admin = { id: 'e1', role: Role.ADMIN, departmentId: null } as never;
+      const { service } = build({ existing: draft({ status: 'SUBMITTED' }) });
+      await expect(send(service, { submit: true }, admin)).rejects.toThrow(/already been submitted/);
+    });
+
+    it('get() reports a saved regime only when one was chosen', async () => {
+      const unchosen = build({ existing: draft({ regimeConfirmed: false, proofs: [] }) });
+      await expect(unchosen.service.get(undefined, FY, employee, 'org')).resolves.toMatchObject({ savedRegime: null });
+      const chosen = build({ existing: draft({ proofs: [] }) });
+      await expect(chosen.service.get(undefined, FY, employee, 'org')).resolves.toMatchObject({ savedRegime: 'NEW' });
+      await expect(build().service.get(undefined, FY, employee, 'org')).resolves.toMatchObject({ savedRegime: null, declaration: null });
+    });
+
+    it('HR setting New over an unchosen default makes it chosen', async () => {
+      const { service, store } = build({ existing: draft({ regimeConfirmed: false }) });
+      await service.setRegimeForEmployees({ employeeIds: ['e1'], financialYear: FY, regime: 'NEW' as never, reason: 'start of year' }, hr, 'org');
+      expect(store[0]).toMatchObject({ regimeChosen: 'NEW', regimeConfirmed: true });
+    });
   });
 
   it('cannot file for a financial year that has not started', async () => {

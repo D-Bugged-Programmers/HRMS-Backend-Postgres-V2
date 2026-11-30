@@ -15,6 +15,7 @@ import { yesterdayInOrgTz } from '../common/org-date';
 import { frontendUrl } from '../common/frontend-url';
 import { formatDateDisplay } from '../payroll/format-date';
 import { ReminderNotifier } from './reminder-notifier.service';
+import { dateStrInOrgTz } from '../common/org-date';
 
 @Injectable()
 export class MissedPunchOutService {
@@ -61,7 +62,7 @@ export class MissedPunchOutService {
         inTime: { not: null },
         outTime: null,
         NOT: { regularization: { path: ['status'], equals: 'pending' } },
-        employee: { isActive: true, OR: [{ exitDate: null }, { exitDate: { gte: new Date().toISOString().slice(0, 10) } }] },
+        employee: { isActive: true, OR: [{ exitDate: null }, { exitDate: { gte: dateStrInOrgTz(timezone) } }] },
       },
       select: {
         inTime: true,

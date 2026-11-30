@@ -28,6 +28,7 @@ import { frontendUrl } from '../common/frontend-url';
 import { ReminderNotifier, ReminderUser } from './reminder-notifier.service';
 import { isEscalationDue } from './reminder-dates';
 import { formatDateDisplay } from '../payroll/format-date';
+import { dateStrInOrgTz } from '../common/org-date';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_LISTED = 5;
@@ -118,7 +119,7 @@ export class ApprovalEscalationService {
   ): Promise<number> {
     // Requests of a module the Super Admin switched off for this company are not chased.
     const off = await disabledModulesOf(organizationId);
-    const org = await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { policies: true } });
+    const org = await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { policies: true, timezone: true } });
     const perType = readEscalationDays(org?.policies);
     const daysFor = (kind: RequestKind) => perType[kind] ?? thresholdDays;
     const due = (await this.pendingRequests(organizationId)).filter((r) => !off.has(REQUEST_TYPE_MODULE[r.kind] ?? '')).filter((r) =>
@@ -166,7 +167,7 @@ export class ApprovalEscalationService {
     }
 
     let sent = 0;
-    const today = now.toISOString().slice(0, 10);
+    const today = dateStrInOrgTz(org?.timezone || 'Asia/Kolkata', now);
     for (const { user, items } of perRecipient.values()) {
       items.sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime());
       const listed = items

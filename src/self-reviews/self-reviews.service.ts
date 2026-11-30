@@ -7,6 +7,7 @@ import { Prisma, SelfReviewStatus, User } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { getFinancialYear } from '../payroll-settings/financial-year';
+import { orgToday } from '../common/org-today';
 import { reviewerScope } from '../common/dept-scope';
 import { PerformanceRatingsService } from '../performance-ratings/performance-ratings.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -28,8 +29,9 @@ export class SelfReviewsService {
   /** The organisation's current financial year (its start month is a payroll setting, default April). */
   async currentFinancialYear(organizationId: string): Promise<string> {
     const settings = await this.prisma.payrollSettings.findFirst({ where: { organizationId }, select: { financialYearStartMonth: true } });
-    const now = new Date();
-    return getFinancialYear(now.getUTCMonth() + 1, now.getUTCFullYear(), settings?.financialYearStartMonth ?? 4);
+    // The company's own date: on the first morning of a new year in India the server's UTC date is still in the old one.
+    const today = await orgToday(this.prisma, organizationId);
+    return getFinancialYear(Number(today.slice(5, 7)), Number(today.slice(0, 4)), settings?.financialYearStartMonth ?? 4);
   }
 
   async getMine(actor: Actor) {

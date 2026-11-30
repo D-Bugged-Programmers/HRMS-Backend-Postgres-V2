@@ -19,6 +19,7 @@ import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { EmailService } from '../notifications/email.service';
 import { EmailTemplatesService } from '../email-templates/email-templates.service';
 import { frontendUrl } from '../common/frontend-url';
+import { orgToday } from '../common/org-today';
 
 const OCCASION_KEY = 'APPROVALS_DIGEST';
 
@@ -117,7 +118,7 @@ export class ApprovalsDigestService {
 
     const users = await this.scopedPrisma.user.findMany({
       // Not people past their last working day: they are no longer approving anything.
-      where: { organizationId, isActive: true, OR: [{ exitDate: null }, { exitDate: { gte: new Date().toISOString().slice(0, 10) } }] },
+      where: { organizationId, isActive: true, OR: [{ exitDate: null }, { exitDate: { gte: await orgToday(this.scopedPrisma, organizationId) } }] },
       select: {
         id: true,
         name: true,

@@ -175,6 +175,9 @@ describe('Tax Declarations (e2e)', () => {
         .post('/tax-declarations')
         .set('Authorization', `Bearer ${adminToken}`)
         .send(body);
+    // A regime has to be saved before anything can be submitted.
+    await post({ financialYear: '2026-27', section80C: 10000, submit: true }).expect(400);
+    await post({ financialYear: '2026-27', regimeChosen: 'NEW' }).expect(201);
     await post({
       financialYear: '2026-27',
       section80C: 10000,
@@ -290,7 +293,8 @@ describe('Tax Declarations (e2e)', () => {
     expect(proofs[0].fileName).toBe('Rent receipts.pdf');
     expect(proofs[0].viewUrl).toMatch(/^\/files\//);
 
-    // After submitting, the figures are locked but proofs can still be added.
+    // After submitting, the figures are locked but proofs can still be added. (A saved regime is needed to submit.)
+    await save({ regimeChosen: 'NEW' }).expect(201);
     await save({ submit: true }).expect(201);
     await save({
       proofs: [
