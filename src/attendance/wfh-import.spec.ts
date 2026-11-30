@@ -84,6 +84,7 @@ function build(
     },
     payrollRun: {
       findFirst: async () => (o.lockedRuns ?? [])[0] ?? null,
+      findMany: async () => o.lockedRuns ?? [],
       updateMany: async () => ({ count: 0 }),
     },
     $transaction: async (fn: (tx: Row) => unknown) => fn(prisma),

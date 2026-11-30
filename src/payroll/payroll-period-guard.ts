@@ -33,15 +33,37 @@ export function monthsBetween(
   return months;
 }
 
+// The days a payroll run paid as present because they had not happened yet: a month locked / paid before it ended.
+// They stay open for attendance and leave after the lock - anything then missed or taken unpaid is deducted as LOP in
+// the next month's payroll (PayrollService.priorMonthAssumedLop).
+export function paidAheadDates(run: { attendanceSummary?: unknown } | null | undefined): Set<string> {
+  const dates = (run?.attendanceSummary as { assumedPresentDates?: unknown } | null | undefined)?.assumedPresentDates;
+  return new Set(Array.isArray(dates) ? (dates as string[]) : []);
+}
+
+function datesBetween(startDate: string, endDate: string): string[] {
+  const out: string[] = [];
+  const d = new Date(`${startDate}T00:00:00.000Z`);
+  const end = new Date(`${endDate}T00:00:00.000Z`);
+  while (d <= end && out.length < 400) {
+    out.push(d.toISOString().slice(0, 10));
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return out;
+}
+
+// `range`: the exact days being changed. A locked / paid month then refuses only when one of them was already paid for
+// as it happened; days the run paid ahead of time (see paidAheadDates) stay open. Without it the whole month is closed.
 export async function assertPayrollMonthsUnlocked(
   db: Db,
   organizationId: string,
   employeeId: string,
   months: PayrollMonth[],
   what: string,
+  range?: { startDate: string; endDate: string },
 ): Promise<void> {
   if (months.length === 0) return;
-  const locked = await db.payrollRun.findFirst({
+  const lockedRuns = await db.payrollRun.findMany({
     where: {
       organizationId,
       employeeId,
@@ -50,7 +72,14 @@ export async function assertPayrollMonthsUnlocked(
       status: { in: [PayrollRunStatus.LOCKED, PayrollRunStatus.PAID] },
       OR: months,
     },
-    select: { month: true, year: true, status: true },
+    select: { month: true, year: true, status: true, attendanceSummary: true },
+  });
+  const days = range ? datesBetween(range.startDate, range.endDate) : null;
+  const locked = lockedRuns.find((run) => {
+    if (!days) return true;
+    const ahead = paidAheadDates(run);
+    const prefix = `${run.year}-${String(run.month).padStart(2, '0')}-`;
+    return days.some((d) => d.startsWith(prefix) && !ahead.has(d));
   });
   if (locked) {
     throw new BadRequestException(

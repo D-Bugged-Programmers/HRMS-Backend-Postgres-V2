@@ -191,31 +191,19 @@ describe('payroll workflow: the sign-off chain', () => {
     );
   });
 
-  it('a month that is still running can be approved but not locked or paid', async () => {
+  it('a month that is still running can be locked and paid before it ends', async () => {
     // "Today" is 10 Oct 2026, so October is still running.
     const approved = build([run({ month: 10, status: 'APPROVED' })]);
-    await expect(approved.service.lock('r1', hr('l1'), 'org')).rejects.toThrow(
-      /still running/,
-    );
+    await expect(approved.service.lock('r1', hr('l1'), 'org')).resolves.toBeDefined();
     const locked = build([
       run({ month: 10, status: 'LOCKED', lockEffectsAppliedAt: new Date() }),
     ]);
-    await expect(locked.service.pay('r1', hr('p1'), 'org')).rejects.toThrow(
-      /still running/,
-    );
+    await expect(locked.service.pay('r1', hr('p1'), 'org')).resolves.toBeDefined();
   });
 
-  it('the last day of the month is still running; the day after it ends the month', async () => {
-    jest.setSystemTime(new Date('2026-09-30T08:00:00Z'));
-    const onLastDay = build([run({ status: 'APPROVED' })]);
-    await expect(
-      onLastDay.service.lock('r1', hr('l1'), 'org'),
-    ).rejects.toThrow(/still running/);
-    jest.setSystemTime(new Date('2026-10-01T08:00:00Z'));
-    const nextDay = build([run({ status: 'APPROVED' })]);
-    await expect(
-      nextDay.service.lock('r1', hr('l1'), 'org'),
-    ).resolves.toBeDefined();
+  it('a month that has not started yet still cannot be locked', async () => {
+    const future = build([run({ month: 12, status: 'APPROVED' })]);
+    await expect(future.service.lock('r1', hr('l1'), 'org')).rejects.toThrow(/has not started/);
   });
 
   it('a final-settlement payslip is managed from Settlements, not here', async () => {

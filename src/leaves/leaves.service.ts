@@ -327,6 +327,7 @@ export class LeavesService {
         actor.id,
         monthsBetween(dto.startDate, dto.endDate),
         'leave',
+        { startDate: dto.startDate, endDate: dto.endDate },
       );
     }
     const lossOfPay = await this.planLossOfPaySplit(dto, actor, organizationId);
@@ -1145,6 +1146,7 @@ export class LeavesService {
         leave.employeeId,
         leaveMonths,
         'leave',
+        { startDate: leave.startDate, endDate: leave.endDate },
       );
     }
     // The days this leave stamps as On Leave: the ones it is charged for, so a holiday or weekly off inside it that its type's
@@ -2573,6 +2575,7 @@ export class LeavesService {
           employee.id,
           monthsBetween(out.startDate, out.endDate),
           'leave',
+          { startDate: out.startDate, endDate: out.endDate },
         );
 
         const leaveDto: ApplyLeaveDto = {

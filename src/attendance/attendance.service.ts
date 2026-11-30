@@ -82,7 +82,7 @@ import {
 } from '../common/dept-scope';
 import { getLeaveYearConfig } from '../leave-balances/leave-year-config';
 import { ImportWfhDto } from './dto/import-wfh.dto';
-import { assertPayrollMonthsUnlocked } from '../payroll/payroll-period-guard';
+import { assertPayrollMonthsUnlocked, paidAheadDates } from '../payroll/payroll-period-guard';
 import { isValidCalendarDateString } from '../common/is-valid-calendar-date.validator';
 import { wfhDaysPerMonthOf } from '../organizations/org-wfh-policy';
 import { currentLeaveYear, leaveYearBounds } from '../leave-balances/leave-year';
@@ -400,14 +400,23 @@ async function assertPayrollPeriodUnlocked(
       year,
       status: { in: [PayrollRunStatus.LOCKED, PayrollRunStatus.PAID] },
     },
+    select: { month: true, year: true, status: true, attendanceSummary: true },
   });
-  if (lockedRun) {
+  // A day the run paid ahead of time (locked before the month ended) stays open: what happens on it is settled in the
+  // next month's payroll.
+  if (lockedRun && !paidAheadDates(lockedRun).has(dateStr)) {
     throw new BadRequestException(
       `This attendance date (${dmyText(dateStr)}) falls within the ${lockedRun.month}/${lockedRun.year} payroll period, which is already ${lockedRun.status.toLowerCase()}. Ask an Admin to unlock that payroll run before changing this attendance.`,
     );
   }
   // Any calculated run was built on the old attendance: mark it outdated (and send a signed-off one back to
-  // CALCULATED) so it is recalculated before it can be verified, approved or locked.
+  // CALCULATED) so it is recalculated before it can be verified, approved or locked. Not for a day the run already paid
+  // ahead of time (a month run before it ended): its figures don't depend on that day, which is settled next month.
+  const run = await db.payrollRun.findFirst({
+    where: { organizationId, employeeId, month, year, isFinalSettlement: false, runSequence: 0 },
+    select: { attendanceSummary: true },
+  });
+  if (paidAheadDates(run).has(dateStr)) return;
   await markPayrollInputsChanged(db, organizationId, employeeId, [
     { month, year },
   ]);

@@ -19,6 +19,7 @@ const db = (runs: Row[]) => {
       payrollRun: {
         findFirst: async (a: Row) =>
           store.find((r) => inSet(r, a.where)) ?? null,
+        findMany: async (a: Row) => store.filter((r) => inSet(r, a.where)),
         updateMany: async (a: Row) => {
           const hits = store.filter((r) => inSet(r, a.where));
           hits.forEach((r) => Object.assign(r, a.data));
@@ -50,6 +51,25 @@ describe('monthsBetween', () => {
   });
   it('an end before the start is empty', () => {
     expect(monthsBetween('2026-10-10', '2026-09-01')).toEqual([]);
+  });
+});
+
+describe('assertPayrollMonthsUnlocked: a month locked before it ended', () => {
+  const lockedEarly = {
+    employeeId: 'e1', month: 11, year: 2026, status: 'LOCKED', isFinalSettlement: false,
+    attendanceSummary: { assumedPresentDates: ['2026-11-29', '2026-11-30'] },
+  };
+  it('days it paid ahead of time stay open; a day already paid as it happened does not', async () => {
+    const { client } = db([lockedEarly]);
+    const nov = [{ month: 11, year: 2026 }];
+    await expect(
+      assertPayrollMonthsUnlocked(client, 'org', 'e1', nov, 'leave', { startDate: '2026-11-29', endDate: '2026-11-30' }),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertPayrollMonthsUnlocked(client, 'org', 'e1', nov, 'leave', { startDate: '2026-11-27', endDate: '2026-11-29' }),
+    ).rejects.toThrow(/11\/2026 payroll period/);
+    // Without the exact days the whole month stays closed (overtime).
+    await expect(assertPayrollMonthsUnlocked(client, 'org', 'e1', nov, 'overtime')).rejects.toThrow(/locked/);
   });
 });
 
