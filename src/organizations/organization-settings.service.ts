@@ -7,6 +7,7 @@
 // holding it forge attendance webhooks for ANY organization; the generated key is shown once and never
 // exposed again on a read path, same as a generated employee password.
 import { readLoginPolicy } from '../common/no-email';
+import { AttendanceService } from '../attendance/attendance.service';
 import { wfhDaysPerMonthOf } from './org-wfh-policy';
 import {
   netWorkingHours,
@@ -297,6 +298,7 @@ export class OrganizationSettingsService {
     private readonly emailService: EmailService,
     private readonly cache: RedisCacheService,
     private readonly emailTemplatesService: EmailTemplatesService,
+    private readonly attendanceService: AttendanceService,
   ) {}
 
   // The company's public contact details and primary signatory, to prefill a new payslip template. HR may read these (they
@@ -775,6 +777,15 @@ export class OrganizationSettingsService {
         previousAttendancePrefs,
         data.attendancePayrollPrefs,
       );
+      // Days already recorded (punched, uploaded or corrected) are judged again under the new defaults and rules -
+      // late-in / early-out, minimum hours, break, the late-arrival cut-off - so Late / Half Day follow them.
+      const everyone = await this.scopedPrisma.user.findMany({
+        where: { organizationId, isActive: true },
+        select: { id: true },
+      });
+      if (everyone.length) {
+        void this.attendanceService.rederiveCurrentMonth(organizationId, [], actorId, everyone.map((u) => u.id));
+      }
     }
 
     if (section === 'policies' && data.orgPayrollAttendancePrefs) {

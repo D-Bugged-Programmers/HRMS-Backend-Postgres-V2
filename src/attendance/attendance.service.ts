@@ -1063,9 +1063,14 @@ export class AttendanceService {
       });
       const today = todayInOrgTz(org?.timezone ?? 'Asia/Kolkata');
       const yesterday = addDaysStr(today, -1);
-      const monthStart = `${today.slice(0, 7)}-01`;
       const month = Number(today.slice(5, 7));
       const year = Number(today.slice(0, 4));
+      // Last month too: its payroll is usually still being prepared when a shift or threshold is corrected. A month whose
+      // payroll is locked or paid for that person is left as it is.
+      const prevMonth = month === 1 ? 12 : month - 1;
+      const prevYear = month === 1 ? year - 1 : year;
+      const monthStart = `${prevYear}-${String(prevMonth).padStart(2, '0')}-01`;
+      const monthKeyOf = (d: string) => d.slice(0, 7);
 
       const employees = await this.scopedPrisma.user.findMany({
         where: {
@@ -1079,15 +1084,15 @@ export class AttendanceService {
       const lockedRuns = await this.scopedPrisma.payrollRun.findMany({
         where: {
           organizationId,
-          month,
-          year,
+          OR: [{ month, year }, { month: prevMonth, year: prevYear }],
           employeeId: { in: employees.map((e) => e.id) },
           status: { in: [PayrollRunStatus.LOCKED, PayrollRunStatus.PAID] },
         },
-        select: { employeeId: true },
+        select: { employeeId: true, month: true, year: true },
       });
-      const locked = new Set(lockedRuns.map((r) => r.employeeId));
-      const eligible = employees.filter((e) => !locked.has(e.id));
+      // employeeId|YYYY-MM of a locked / paid month: those days stay as they are.
+      const locked = new Set(lockedRuns.map((r) => `${r.employeeId}|${r.year}-${String(r.month).padStart(2, '0')}`));
+      const eligible = employees;
       const employeeById = new Map(eligible.map((e) => [e.id, e]));
       const shiftRules = await this.shiftRulesOf(this.scopedPrisma, organizationId);
       // The departments of the people being re-judged (named directly, or those of the people picked individually).
@@ -1111,6 +1116,7 @@ export class AttendanceService {
       await mapWithConcurrency(rows, 8, async (row) => {
         const employee = employeeById.get(row.employeeId);
         if (!employee) return;
+        if (locked.has(`${row.employeeId}|${monthKeyOf(row.date)}`)) return;
         if (row.departmentId && row.departmentId !== employee.departmentId) {
           return;
         }
@@ -1153,11 +1159,14 @@ export class AttendanceService {
           },
         });
         updated += 1;
-        changedEmployees.add(row.employeeId);
+        changedEmployees.add(`${row.employeeId}|${monthKeyOf(row.date)}`);
       });
-      // Their days changed under the new schedule, so a payroll already calculated for this month is out of date.
-      for (const employeeId of changedEmployees) {
-        await markPayrollInputsChanged(this.scopedPrisma, organizationId, employeeId, [{ month, year }]);
+      // Their days changed under the new schedule, so a payroll already calculated for that month is out of date.
+      for (const key of changedEmployees) {
+        const [employeeId, ym] = key.split('|');
+        await markPayrollInputsChanged(this.scopedPrisma, organizationId, employeeId, [
+          { month: Number(ym.slice(5, 7)), year: Number(ym.slice(0, 4)) },
+        ]);
       }
       if (updated > 0 && actorId) {
         await this.auditLogService.log({
@@ -5626,6 +5635,11 @@ export class AttendanceService {
           );
         } catch {
           // best effort
+        }
+        // A day that has just become Late may bring the person to the company's repeated-lateness alert, as a live punch
+        // would. Awaited (rows are saved one after another) so the month's count is exact and the alert is sent once.
+        if (outcome.isLate && !existing?.isLate && !(existing && isHalfLeaveStamp(existing))) {
+          await this.maybeTardinessAlert(organizationId, empId, date).catch(() => undefined);
         }
         imported += 1;
       } catch (err) {

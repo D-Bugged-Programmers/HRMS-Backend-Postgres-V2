@@ -44,7 +44,8 @@ function build(rows: Record<string, unknown>[], locked: string[] = []) {
       ],
     },
     payrollRun: {
-      findMany: async () => locked.map((employeeId) => ({ employeeId })),
+      // Locked for October 2026 (the month the rows are in).
+      findMany: async () => locked.map((employeeId) => ({ employeeId, month: 10, year: 2026 })),
       updateMany: async () => ({ count: 0 }),
     },
     department: { findMany: async () => [dept] },
@@ -109,6 +110,14 @@ describe('rederiveCurrentMonth', () => {
     ]);
     await service.rederiveCurrentMonth('org', ['d1']);
     expect(updates[0].data).toMatchObject({ status: 'ABSENT' });
+  });
+
+  it('last month is judged again too (its payroll is usually still open); a locked month is not', async () => {
+    const open = build([{ ...baseRow, id: 'r9', date: '2026-09-05', status: 'WEEKLY_OFF' }]);
+    expect((await open.service.rederiveCurrentMonth('org', ['d1'])).updated).toBe(1);
+    // Locked for October only: September is still re-judged.
+    const octLocked = build([{ ...baseRow, id: 'r9', date: '2026-09-05', status: 'WEEKLY_OFF' }], ['e1']);
+    expect((await octLocked.service.rederiveCurrentMonth('org', ['d1'])).updated).toBe(1);
   });
 
   it("leaves today's row alone while nobody has punched, and leaves locked employees alone", async () => {

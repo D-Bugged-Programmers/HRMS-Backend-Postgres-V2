@@ -8,9 +8,10 @@ import { EmailDomainService } from './email-domain.service';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { EmailTemplatesModule } from '../email-templates/email-templates.module';
+import { AttendanceModule } from '../attendance/attendance.module';
 
 @Module({
-  imports: [AuditLogModule, NotificationsModule, EmailTemplatesModule],
+  imports: [AuditLogModule, NotificationsModule, EmailTemplatesModule, AttendanceModule],
   controllers: [OrganizationsController],
   providers: [
     OrganizationsService,
