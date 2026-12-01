@@ -28,7 +28,7 @@ import {
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { AuditLogService } from '../audit-log/audit-log.service';
-import { signFileToken } from '../files/file-token';
+import { signFileToken, signProfilePhotoLink } from '../files/file-token';
 import { paginate, skip, wrapAll } from '../common/pagination';
 import { CreateAssetDto } from './dto/create-asset.dto';
 import { isValidCalendarDateString } from '../common/is-valid-calendar-date.validator';
@@ -276,17 +276,24 @@ export class AssetsService {
             allocations: {
               where: { status: 'ALLOCATED', isActive: true },
               take: 1,
-              select: { employee: { select: { id: true, name: true, employeeId: true } } },
+              select: { employee: { select: { id: true, name: true, employeeId: true, profileImage: true } } },
             },
           },
           orderBy: { createdAt: 'desc' },
           skip: skip(page, limit),
           take: limit,
         });
-        return rows.map(({ allocations, ...asset }) => ({
-          ...asset,
-          assignedTo: allocations[0]?.employee ?? null,
-        }));
+        return rows.map(({ allocations, ...asset }) => {
+          const holder = allocations[0]?.employee ?? null;
+          return {
+            ...asset,
+            // The photo as a link the browser can load, for the Assigned to column (initials when there is none).
+            assignedTo: holder && {
+              ...holder,
+              profileImage: holder.profileImage ? signProfilePhotoLink(organizationId, holder.profileImage) : null,
+            },
+          };
+        });
       },
       () => this.scopedPrisma.asset.count({ where }),
       page,

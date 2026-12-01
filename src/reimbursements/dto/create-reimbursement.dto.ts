@@ -22,10 +22,10 @@ import { IsValidCalendarDateString } from '../../common/is-valid-calendar-date.v
 export const MAX_REIMBURSEMENT_AMOUNT = 10_000_000;
 
 export class CreateReimbursementDto {
-  @ApiPropertyOptional({ enum: ReimbursementCategory })
-  @IsOptional()
-  @IsEnum(ReimbursementCategory)
-  category?: ReimbursementCategory;
+  // Required: every claim names what it is for.
+  @ApiProperty({ enum: ReimbursementCategory })
+  @IsEnum(ReimbursementCategory, { message: 'Choose a category for the claim.' })
+  category!: ReimbursementCategory;
 
   @ApiProperty()
   // Rupees and paise: more than two decimals is a typing error, and ₹0.001 is not a claim.
@@ -72,10 +72,10 @@ export class ReimbursementBatchItemDto {
 
 // One category and receipt, several dates: each item becomes its own claim.
 export class CreateReimbursementBatchDto {
-  @ApiPropertyOptional({ enum: ReimbursementCategory })
-  @IsOptional()
-  @IsEnum(ReimbursementCategory)
-  category?: ReimbursementCategory;
+  // Required: every claim names what it is for.
+  @ApiProperty({ enum: ReimbursementCategory })
+  @IsEnum(ReimbursementCategory, { message: 'Choose a category for the claim.' })
+  category!: ReimbursementCategory;
 
   @ApiPropertyOptional()
   @IsOptional()

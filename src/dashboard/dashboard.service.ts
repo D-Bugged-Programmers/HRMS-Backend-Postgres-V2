@@ -1080,14 +1080,14 @@ export class DashboardService {
 
     const decisionOf = (s: string): 'APPROVED' | 'REJECTED' => (/^(rejected)$/i.test(s) ? 'REJECTED' : 'APPROVED');
     type Row = {
-      type: string; id: string; employee: string; employeeId: string; profileImage: string | null; summary: string;
+      type: string; id: string; employee: string; employeeId: string; userId: string; profileImage: string | null; summary: string;
       date: string; endDate: string | null; requestedAt: Date; decision: 'APPROVED' | 'REJECTED'; status: string;
       decidedAt: Date; decisionComments: string | null; reason?: string | null; groupId?: string | null;
     };
     const rows: Row[] = [];
     for (const l of leaves) {
       rows.push({
-        type: 'LEAVE', id: l.id, employee: l.employee.name, employeeId: l.employee.employeeId, profileImage: l.employee.profileImage ?? null,
+        type: 'LEAVE', id: l.id, employee: l.employee.name, userId: l.employeeId, employeeId: l.employee.employeeId, profileImage: l.employee.profileImage ?? null,
         summary: `${l.leaveType.name} (${days(l.totalDays)})`, date: l.startDate, endDate: l.endDate === l.startDate ? null : l.endDate,
         requestedAt: l.createdAt, decision: decisionOf(l.status), status: l.status, decidedAt: l.reviewedAt ?? l.updatedAt,
         decisionComments: l.reviewComments?.trim() || null, reason: l.remarks?.trim() || null,
@@ -1096,7 +1096,7 @@ export class DashboardService {
     for (const a of regs) {
       const reg = a.regularization as unknown as { status?: string; reason?: string | null; reviewedAt?: string | null; reviewComments?: string | null } | null;
       rows.push({
-        type: 'REGULARIZATION', id: a.id, employee: a.employee.name, employeeId: a.employee.employeeId, profileImage: a.employee.profileImage ?? null,
+        type: 'REGULARIZATION', id: a.id, employee: a.employee.name, userId: a.employeeId, employeeId: a.employee.employeeId, profileImage: a.employee.profileImage ?? null,
         summary: 'Attendance regularization', date: a.date, endDate: null, requestedAt: a.updatedAt,
         decision: decisionOf(reg?.status ?? ''), status: String(reg?.status ?? '').toUpperCase(),
         decidedAt: reg?.reviewedAt ? new Date(reg.reviewedAt) : a.updatedAt,
@@ -1113,7 +1113,7 @@ export class DashboardService {
       const sorted = [...group].sort((x, y) => x.date.localeCompare(y.date));
       const first = sorted[0];
       rows.push({
-        type: 'WFH', id: first.id, groupId: first.wfhRequestId ?? null, employee: first.employee.name, employeeId: first.employee.employeeId,
+        type: 'WFH', id: first.id, groupId: first.wfhRequestId ?? null, employee: first.employee.name, userId: first.employeeId, employeeId: first.employee.employeeId,
         profileImage: first.employee.profileImage ?? null, summary: sorted.length > 1 ? `Work From Home (${days(sorted.length)})` : 'Work From Home',
         date: first.date, endDate: sorted.length > 1 ? sorted[sorted.length - 1].date : null, requestedAt: first.updatedAt,
         decision: decisionOf(first.workArrangementStatus), status: first.workArrangementStatus,
@@ -1124,21 +1124,21 @@ export class DashboardService {
     }
     for (const o of overtime) {
       rows.push({
-        type: 'OVERTIME', id: o.id, employee: o.employee.name, employeeId: o.employee.employeeId, profileImage: o.employee.profileImage ?? null,
+        type: 'OVERTIME', id: o.id, employee: o.employee.name, userId: o.employeeId, employeeId: o.employee.employeeId, profileImage: o.employee.profileImage ?? null,
         summary: `Overtime (${o.hours}h)`, date: o.date, endDate: null, requestedAt: o.createdAt,
         decision: decisionOf(o.status), status: o.status, decidedAt: o.updatedAt, decisionComments: o.decisionNote?.trim() || null,
       });
     }
     for (const c of compOffs) {
       rows.push({
-        type: 'COMP_OFF', id: c.id, employee: c.employee.name, employeeId: c.employee.employeeId, profileImage: c.employee.profileImage ?? null,
+        type: 'COMP_OFF', id: c.id, employee: c.employee.name, userId: c.employeeId, employeeId: c.employee.employeeId, profileImage: c.employee.profileImage ?? null,
         summary: `Comp-off (${days(c.daysEarned)})`, date: c.earnedForDate, endDate: null, requestedAt: c.createdAt,
         decision: decisionOf(c.status), status: c.status, decidedAt: c.approvedAt ?? c.updatedAt, decisionComments: null, reason: c.reason?.trim() || null,
       });
     }
     for (const r of reimbs) {
       rows.push({
-        type: 'REIMBURSEMENT', id: r.id, employee: r.employee.name, employeeId: r.employee.employeeId, profileImage: r.employee.profileImage ?? null,
+        type: 'REIMBURSEMENT', id: r.id, employee: r.employee.name, userId: r.employeeId, employeeId: r.employee.employeeId, profileImage: r.employee.profileImage ?? null,
         summary: 'Expense claim', date: r.claimDate, endDate: null, requestedAt: r.createdAt,
         decision: decisionOf(r.status), status: r.status, decidedAt: r.updatedAt, decisionComments: r.reviewComments?.trim() || null,
       });

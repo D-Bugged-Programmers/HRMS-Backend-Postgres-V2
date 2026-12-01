@@ -34,7 +34,7 @@ import {
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { deleteStoredFile } from '../files/delete-stored-file';
-import { isKeyAllowedForOrg, signFileToken } from '../files/file-token';
+import { isKeyAllowedForOrg, signFileToken, signProfilePhotoLink } from '../files/file-token';
 import { toSafe } from './to-safe';
 import { PrivacyAuditService } from '../privacy/privacy-audit.service';
 import { auditSensitive } from '../common/sensitive-audit';
@@ -1386,16 +1386,24 @@ export class EmployeeProfileService {
   // screen (Employees > Employee Assets), which browses every employee's
   // allocated assets in one place rather than one profile at a time.
   async listAllAssets(organizationId: string) {
-    return this.scopedPrisma.employeeAsset.findMany({
+    const rows = await this.scopedPrisma.employeeAsset.findMany({
       where: { organizationId, isActive: true },
       include: {
-        employee: { select: { id: true, name: true, employeeId: true } },
+        employee: { select: { id: true, name: true, employeeId: true, profileImage: true } },
         // The Asset Inventory record this allocation is for (null for older, hand-typed allocations): its id links to the asset page.
         asset: { select: { id: true, assetCode: true } },
       },
       orderBy: { createdAt: 'desc' },
       take: 500,
     });
+    // The person's photo as a link the browser can load, for the Employee column (initials when there is none).
+    return rows.map((r) => ({
+      ...r,
+      employee: r.employee && {
+        ...r.employee,
+        profileImage: r.employee.profileImage ? signProfilePhotoLink(organizationId, r.employee.profileImage) : null,
+      },
+    }));
   }
 
   async allocateAsset(

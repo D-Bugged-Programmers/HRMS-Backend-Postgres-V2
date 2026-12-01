@@ -74,7 +74,7 @@ import {
   LOGIN_LOCKOUT_MINUTES,
 } from './auth.constants';
 import { isSelfieRequired } from '../common/selfie-requirement';
-import { resolveLocationMode } from '../common/location-requirement';
+import { locationModeForPunch, resolveLocationMode } from '../common/location-requirement';
 import { resolveAttendanceMethod } from '../common/attendance-method';
 
 const SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS ?? 10);
@@ -756,9 +756,10 @@ export class AuthService {
     );
     // What location the app must take for a punch (their own setting, else the org's): ENFORCED / RECORD_ONLY /
     // NOT_NEEDED. The mobile app reads the GPS only when it is not NOT_NEEDED.
-    const locationMode = resolveLocationMode(
-      user.locationRequirement,
-      org?.orgPayrollAttendancePrefs,
+    // No selfie for this person: the location is still taken (see locationModeForPunch).
+    const locationMode = locationModeForPunch(
+      resolveLocationMode(user.locationRequirement, org?.orgPayrollAttendancePrefs),
+      selfieRequired,
     );
     // How this person marks attendance (their own setting, else the company's): MOBILE, BIOMETRIC or BOTH. The mobile app hides
     // its punch for BIOMETRIC.

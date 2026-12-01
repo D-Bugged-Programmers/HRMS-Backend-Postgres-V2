@@ -18,6 +18,7 @@ import { managerIdsOf } from '../common/managers';
 import { areMandatoryDocumentsUploaded } from '../employees/personal-data';
 import { dmyText } from '../payroll/format-date';
 import {
+  AUTO_ITEM_KEYS,
   JOINING_ITEM_KEYS,
   JOINING_ITEM_LABELS,
   defaultJoiningMeta,
@@ -167,15 +168,30 @@ export class JoiningChecklistService {
   }
 
   /** The caller's own open steps across all joiners (for the phone). */
+  /**
+   * Open steps to act on (the mobile Joining Tasks screen). HR / Admin: every joiner's open steps that a person ticks (the
+   * system ticks assets, documents and profile itself), whoever owns them - HR may tick any step. A manager: the steps they own.
+   */
   async mine(actor: Actor, organizationId: string) {
     const { today, cases } = await this.overview({ ...actor, role: Role.ADMIN } as Actor, organizationId);
+    const isHr = actor.role === Role.ADMIN || actor.role === Role.HR;
     const tasks = cases.flatMap((c) =>
       c.items
-        .filter((i) => i.ownerId === actor.id && !i.done)
-        .map((i) => ({ employeeId: c.employeeId, employeeName: c.name, code: c.code, joiningDate: c.joiningDate, key: i.key, label: i.label, dueDate: i.dueDate, overdue: i.overdue })),
+        .filter((i) => !i.done && (isHr ? !AUTO_ITEM_KEYS.includes(i.key) : i.ownerId === actor.id))
+        .map((i) => ({
+          employeeId: c.employeeId, employeeName: c.name, code: c.code, joiningDate: c.joiningDate, key: i.key, label: i.label,
+          dueDate: i.dueDate, overdue: i.overdue, ownerName: i.ownerName, mine: i.ownerId === actor.id,
+        })),
     );
     tasks.sort((a, b) => Number(b.overdue) - Number(a.overdue) || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
     return { today, tasks };
+  }
+
+  /** The signed-in person's own joining checklist as the new joiner (null when they have none), for any role. */
+  async myChecklist(actor: Actor, organizationId: string) {
+    const { today, cases } = await this.overview({ ...actor, role: Role.ADMIN } as Actor, organizationId);
+    const own = cases.find((c) => c.employeeId === actor.id) ?? null;
+    return { today, checklist: own && { ...own, items: own.items.map((i) => ({ ...i, yours: AUTO_ITEM_KEYS.includes(i.key) && (i.key === 'documents' || i.key === 'profile') })) } };
   }
 
   async updateItem(employeeId: string, key: string, dto: UpdateJoiningItemDto, actor: Actor, organizationId: string) {

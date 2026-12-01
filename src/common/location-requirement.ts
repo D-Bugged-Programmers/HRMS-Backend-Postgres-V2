@@ -31,3 +31,9 @@ export function resolveLocationMode(
     ? (prefs.locationMode as LocationMode)
     : 'ENFORCED';
 }
+
+// A punch with no selfie still records where it was made: "Not needed (selfie only)" assumes the selfie is the proof,
+// so when no selfie is taken the location is read and stored (as RECORD_ONLY - never checked against the work location).
+export function locationModeForPunch(mode: LocationMode, withSelfie: boolean): LocationMode {
+  return mode === 'NOT_NEEDED' && !withSelfie ? 'RECORD_ONLY' : mode;
+}

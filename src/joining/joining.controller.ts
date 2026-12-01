@@ -30,6 +30,13 @@ export class JoiningController {
     return this.service.mine(caller, caller.organizationId);
   }
 
+  // Every role: the caller's own checklist as a new joiner (what HR, their manager and they themselves still have to do).
+  @Get('me')
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER, Role.EMPLOYEE)
+  me(@CurrentUser() caller: Caller) {
+    return this.service.myChecklist(caller, caller.organizationId);
+  }
+
   @Patch(':employeeId/items/:key')
   updateItem(
     @Param('employeeId') employeeId: string,
