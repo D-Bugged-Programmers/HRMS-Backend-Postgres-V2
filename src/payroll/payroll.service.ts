@@ -9,7 +9,7 @@
 // afterLock() marks approved-unprocessed leave encashments PROCESSED so a future run can't double-count
 // them. afterPay()'s notification/email failures are swallowed deliberately — the payment transition has
 // already committed by that point and must not be rolled back by a PDF/email failure.
-import { fixedHourlyAmountOf, pickRuleSet } from '../overtime/overtime-rule-sets';
+import { fixedOvertimeRateOf, pickRuleSet } from '../overtime/overtime-rule-sets';
 import { latePenaltyDays, resolveAttendanceRules } from '../attendance/attendance-rules';
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
 import { sandwichKindsOf, type LeaveRules } from '../leaves/leave-rules';
@@ -778,14 +778,18 @@ export class PayrollService {
       (r) => r.date <= employed.to,
     );
     // A rule set that pays a fixed amount per overtime hour (Overtime rule sets): each record takes the set in force for
-    // its own date, and is then paid hours x multiplier x that amount (OT_FIXED_PAY) instead of from the salary.
+    // its own date, and is then paid hours x multiplier x that amount, or hours x the flat amount for its type when the set
+    // pays flat (OT_FIXED_PAY), instead of from the salary.
     const otRuleSets = overtimeRows.length
       ? await this.scopedPrisma.overtimeRuleSet.findMany({ where: { organizationId, isActive: true } })
       : [];
     const otPerson = { id: employee.id, departmentId: employee.departmentId, employeeType: employee.employeeType, designation: employee.designation };
     const elapsedOvertimeRows = overtimeRows
       .filter((o) => o.date <= employed.to)
-      .map((o) => ({ ...o, fixedHourlyAmount: fixedHourlyAmountOf(pickRuleSet(otRuleSets, otPerson, o.date)) }));
+      .map((o) => {
+        const fixed = fixedOvertimeRateOf(pickRuleSet(otRuleSets, otPerson, o.date), o.type);
+        return { ...o, fixedHourlyAmount: fixed?.amount ?? null, fixedIsFlat: fixed?.flat ?? false };
+      });
     const elapsedLeaveRows = leaveRows
       .filter((l) => l.startDate <= employed.to)
       .map((l) => ({

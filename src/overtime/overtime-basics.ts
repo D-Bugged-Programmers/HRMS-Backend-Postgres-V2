@@ -115,11 +115,13 @@ export function estimateOvertimeAmount(
     payDays?: number | null;
     // The person's rule set pays this much per hour: hours x multiplier x this, instead of the salary-based rate.
     fixedHourlyAmount?: number | null;
+    // Paid exactly as is, without the multiplier (a rule set paying a flat amount per hour).
+    fixedIsFlat?: boolean;
   },
   basic: number,
   rate: OvertimeRateSettings = DEFAULT_OVERTIME_RATE,
 ): number {
-  const paidHours = r.compensationKey ? 0 : r.hours * r.rateMultiplier;
+  const paidHours = r.compensationKey ? 0 : r.hours * (r.fixedHourlyAmount && r.fixedIsFlat ? 1 : r.rateMultiplier);
   const hourly = r.fixedHourlyAmount ? r.fixedHourlyAmount : basic / rate.hoursPerMonth;
   return (
     Math.round(

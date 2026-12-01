@@ -30,3 +30,39 @@ describe('overtime at a fixed amount per hour', () => {
     expect(() => sanitizeRuleSetRates({ fixedHourlyAmount: -5 }, 2)).toThrow();
   });
 });
+
+describe('overtime at a flat amount per hour (no multiplier)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { fixedOvertimeRateOf } = require('./overtime-rule-sets') as typeof import('./overtime-rule-sets');
+  const flat = { rates: { payMode: 'FLAT', fixedHourlyAmount: 100, flatHolidayAmount: 150 } };
+
+  it('pays the flat amount as entered, per type, falling back to the weekday amount', () => {
+    expect(fixedOvertimeRateOf(flat, 'REGULAR')).toEqual({ amount: 100, flat: true });
+    expect(fixedOvertimeRateOf(flat, 'HOLIDAY')).toEqual({ amount: 150, flat: true });
+    expect(fixedOvertimeRateOf(flat, 'WEEKEND')).toEqual({ amount: 100, flat: true });
+    expect(fixedOvertimeRateOf({ rates: { fixedHourlyAmount: 50 } }, 'REGULAR')).toEqual({ amount: 50, flat: false });
+    expect(fixedOvertimeRateOf({ rates: { REGULAR: 2 } }, 'REGULAR')).toBeNull();
+  });
+
+  it('ignores the multiplier for flat records in the payroll summary', () => {
+    const s = computeAttendanceSummary(
+      [],
+      [],
+      [
+        { hours: 3, type: OvertimeType.REGULAR, rateMultiplier: 2, fixedHourlyAmount: 75, fixedIsFlat: true },
+        { hours: 2, type: OvertimeType.REGULAR, rateMultiplier: 2, fixedHourlyAmount: 50 },
+      ],
+      11,
+      2026,
+    );
+    expect(s.overtimeFixedPay).toBe(425); // 3 x 75 flat + 2 x 2 x 50
+  });
+
+  it('validates the flat settings', () => {
+    expect(sanitizeRuleSetRates({ payMode: 'FLAT', fixedHourlyAmount: 100, flatNightAmount: 120 }, 2)).toEqual({ fixedHourlyAmount: 100, payMode: 'FLAT', flatNightAmount: 120 });
+    expect(() => sanitizeRuleSetRates({ payMode: 'FLAT' }, 2)).toThrow();
+    expect(() => sanitizeRuleSetRates({ payMode: 'OTHER', fixedHourlyAmount: 100 }, 2)).toThrow();
+    // Multiplier mode drops the flat-only amounts.
+    expect(sanitizeRuleSetRates({ fixedHourlyAmount: 50, flatHolidayAmount: 150 }, 2)).toEqual({ fixedHourlyAmount: 50 });
+  });
+});

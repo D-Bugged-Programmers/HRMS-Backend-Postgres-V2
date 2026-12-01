@@ -210,18 +210,31 @@ export function sanitizeRuleSetPolicy(raw: unknown): Record<string, unknown> {
 export function sanitizeRuleSetRates(
   raw: unknown,
   minimum: number,
-): Record<string, number> | null {
+): Record<string, number | string> | null {
   if (raw === undefined || raw === null) return null;
   if (typeof raw !== 'object' || Array.isArray(raw))
     bad('rates must be an object.');
   const o = raw as Record<string, unknown>;
-  const out: Record<string, number> = {};
+  const out: Record<string, number | string> = {};
   // A fixed amount per overtime hour (in place of the salary-based hourly rate); blank = salary-based.
-  const fixed = o.fixedHourlyAmount;
-  if (fixed !== undefined && fixed !== null && fixed !== '') {
-    if (typeof fixed !== 'number' || !Number.isFinite(fixed) || fixed <= 0 || fixed > 100000)
-      bad('Fixed amount per hour must be an amount above 0 (up to 1,00,000).');
-    out.fixedHourlyAmount = Math.round((fixed as number) * 100) / 100;
+  const amount = (key: string, label: string) => {
+    const v = o[key];
+    if (v === undefined || v === null || v === '') return;
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > 100000)
+      bad(`${label} must be an amount above 0 (up to 1,00,000).`);
+    out[key] = Math.round((v as number) * 100) / 100;
+  };
+  amount('fixedHourlyAmount', 'Fixed amount per hour');
+  // FLAT: the amount is paid per hour exactly as entered (no multiplier), with optional different amounts for weekend,
+  // holiday and night overtime (blank = the weekday amount). MULTIPLIER (default): the amount x the multipliers.
+  if (o.payMode !== undefined && o.payMode !== null && o.payMode !== '' && o.payMode !== 'FLAT' && o.payMode !== 'MULTIPLIER')
+    bad('payMode must be FLAT or MULTIPLIER.');
+  if (o.payMode === 'FLAT') {
+    if (out.fixedHourlyAmount === undefined) bad('Enter the flat amount per hour.');
+    amount('flatWeekendAmount', 'Weekend amount per hour');
+    amount('flatHolidayAmount', 'Holiday amount per hour');
+    amount('flatNightAmount', 'Night amount per hour');
+    (out as Record<string, unknown>).payMode = 'FLAT';
   }
   for (const k of RATE_KEYS) {
     const v = o[k];
@@ -241,4 +254,21 @@ export function sanitizeRuleSetRates(
 export function fixedHourlyAmountOf(set: Pick<RuleSetRow, 'rates'> | null): number | null {
   const v = set?.rates && typeof set.rates === 'object' ? (set.rates as Record<string, unknown>).fixedHourlyAmount : undefined;
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/**
+ * What one overtime record of this type is paid per hour under the rule set's fixed amount, or null when the set pays
+ * from salary. `flat` = paid exactly as is; otherwise the amount is multiplied by the record's multiplier.
+ */
+export function fixedOvertimeRateOf(
+  set: Pick<RuleSetRow, 'rates'> | null,
+  type: OvertimeType | string,
+): { amount: number; flat: boolean } | null {
+  const base = fixedHourlyAmountOf(set);
+  if (base === null) return null;
+  const r = set!.rates as Record<string, unknown>;
+  if (r.payMode !== 'FLAT') return { amount: base, flat: false };
+  const byType: Record<string, unknown> = { WEEKEND: r.flatWeekendAmount, HOLIDAY: r.flatHolidayAmount, NIGHT: r.flatNightAmount };
+  const v = byType[type];
+  return { amount: typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : base, flat: true };
 }

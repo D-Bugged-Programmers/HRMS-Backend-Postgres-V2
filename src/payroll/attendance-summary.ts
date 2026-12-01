@@ -54,6 +54,8 @@ export interface OvertimeRowLike {
   // The person's overtime rule set pays a fixed amount per hour: this record is paid hours x multiplier x this amount
   // (OT_FIXED_PAY) instead of through the salary-based hourly rate (OT_WEIGHTED_HOURS).
   fixedHourlyAmount?: number | null;
+  // The rule set pays that amount per hour as is (no multiplier).
+  fixedIsFlat?: boolean;
 }
 
 export interface AttendanceSummary {
@@ -155,7 +157,7 @@ export function computeAttendanceSummary(
     0,
   );
   const overtimeFixedPay = overtimeRows.reduce(
-    (s, o) => (!o.compensationKey && o.fixedHourlyAmount ? s + o.hours * (o.rateMultiplier ?? 1) * o.fixedHourlyAmount : s),
+    (s, o) => (!o.compensationKey && o.fixedHourlyAmount ? s + o.hours * (o.fixedIsFlat ? 1 : (o.rateMultiplier ?? 1)) * o.fixedHourlyAmount : s),
     0,
   );
   const overtimeDayPayDays = overtimeRows.reduce(

@@ -90,6 +90,7 @@ import {
   applyRuleSetPolicy,
   applyRuleSetRates,
   fixedHourlyAmountOf,
+  fixedOvertimeRateOf,
   pickRuleSet,
   type RuleSetPerson,
 } from './overtime-rule-sets';
@@ -916,7 +917,8 @@ export class OvertimeService {
       ...page,
       data: page.data.map((r) => {
         const basic = basics.get(r.employeeId);
-        const fixedHourlyAmount = fixedOf.get(r.id) ?? null;
+        const fixed = fixedOf.get(r.id) ?? null;
+        const fixedHourlyAmount = fixed?.amount ?? null;
         const punches = punchesOf.get(`${r.employeeId}|${r.date}`);
         return {
           ...r,
@@ -931,7 +933,7 @@ export class OvertimeService {
             r.status !== OvertimeStatus.REJECTED &&
             canSeePay(r.employeeId) &&
             (basic !== undefined || (fixedHourlyAmount !== null && !r.payDays))
-              ? estimateOvertimeAmount({ ...r, fixedHourlyAmount }, basic ?? 0, rate)
+              ? estimateOvertimeAmount({ ...r, fixedHourlyAmount, fixedIsFlat: fixed?.flat ?? false }, basic ?? 0, rate)
               : null,
         };
       }),
@@ -939,8 +941,8 @@ export class OvertimeService {
   }
 
   // Each record's fixed amount per hour from the person's overtime rule set on that date (null = paid from salary).
-  private async fixedRatesFor(organizationId: string, records: { id: string; employeeId: string; date: string }[]) {
-    const out = new Map<string, number | null>();
+  private async fixedRatesFor(organizationId: string, records: { id: string; employeeId: string; date: string; type: string }[]) {
+    const out = new Map<string, { amount: number; flat: boolean } | null>();
     if (!records.length) return out;
     const sets = await this.scopedPrisma.overtimeRuleSet.findMany({ where: { organizationId, isActive: true } });
     if (!sets.some((s) => fixedHourlyAmountOf(s) !== null)) return out;
@@ -949,7 +951,7 @@ export class OvertimeService {
       select: { id: true, departmentId: true, employeeType: true, designation: true },
     });
     const byId = new Map(people.map((p) => [p.id, p]));
-    for (const r of records) out.set(r.id, fixedHourlyAmountOf(pickRuleSet(sets, byId.get(r.employeeId) ?? { id: r.employeeId }, r.date)));
+    for (const r of records) out.set(r.id, fixedOvertimeRateOf(pickRuleSet(sets, byId.get(r.employeeId) ?? { id: r.employeeId }, r.date), r.type));
     return out;
   }
 
@@ -994,7 +996,7 @@ export class OvertimeService {
     }
     const fixedOf = await this.fixedRatesFor(organizationId, records);
     const rows = ids.map((id) => {
-      const mine = records.filter((r) => r.employeeId === id).map((r) => ({ ...r, fixedHourlyAmount: fixedOf.get(r.id) ?? null }));
+      const mine = records.filter((r) => r.employeeId === id).map((r) => ({ ...r, fixedHourlyAmount: fixedOf.get(r.id)?.amount ?? null, fixedIsFlat: fixedOf.get(r.id)?.flat ?? false }));
       const basic = basics.get(id);
       return {
         employee: mine[0].employee,
