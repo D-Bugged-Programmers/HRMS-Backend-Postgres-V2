@@ -28,6 +28,8 @@ export interface AttendanceRowLike {
   // See DatedAttendanceRowLike.
   source?: AttendanceSource;
   leaveOverriddenStatus?: AttendanceStatus | null;
+  // The company deducts half a day's pay for a Half Day (Attendance rules): this half day pays 0.5, not a full day.
+  halfDayUnpaid?: boolean;
 }
 
 export interface LeaveRowWithType {
@@ -100,6 +102,8 @@ export interface AttendanceSummary {
   assumedPresentDays?: number;
   // Those dates, so next month's run can deduct any of them that was not worked (option B: charged next month).
   assumedPresentDates?: string[];
+  // Half days paid in full from leave (Attendance rules > cover half days from leave); recorded as leave at lock.
+  halfDayLeaveCover?: { date: string; leaveTypeId: string; leaveTypeName: string; leaveId?: string }[];
   // Last month's days paid as present in advance that were then not worked, deducted in this run as Loss of Pay.
   priorMonthLopDays?: number;
   // How much of the month's earnings was taken out for each kind of day not paid, so a payslip can show it under Deductions
@@ -233,9 +237,11 @@ export interface DatedAttendanceRowLike {
   // that leave's stamp, not half a day of work: what the employee actually did that day is the status it replaced.
   source?: AttendanceSource;
   leaveOverriddenStatus?: AttendanceStatus | null;
+  // See AttendanceRowLike.halfDayUnpaid.
+  halfDayUnpaid?: boolean;
 }
 
-// A half-day attendance row (a short day) is paid as a full day: pay is cut only for Leave Without Pay and for Absent,
+// A half-day attendance row (a short day) is paid as a full day, unless the company deducts half a day for it (halfDayUnpaid): pay is cut only for Leave Without Pay and for Absent,
 // unmarked or incomplete days. A half day of unpaid leave still costs its half, through the leave's own unpaid share.
 const rowPay = (status: AttendanceStatus): number =>
   status === AttendanceStatus.PRESENT ||
@@ -290,7 +296,9 @@ export function resolveDayPay(
       ? r.leaveOverriddenStatus
         ? rowPay(r.leaveOverriddenStatus)
         : 0
-      : rowPay(r.status);
+      : r.halfDayUnpaid
+        ? 0.5
+        : rowPay(r.status);
     // Duplicate rows for one date must not add up.
     rowByDate.set(r.date, Math.max(rowByDate.get(r.date) ?? 0, pay));
   }

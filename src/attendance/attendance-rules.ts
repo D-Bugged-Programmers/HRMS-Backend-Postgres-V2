@@ -18,6 +18,10 @@ export interface AttendanceRules {
   // Present. Null = no cut-off.
   lateArrivalCutoffMinutes: number | null;
   lateArrivalOutcome: LateArrivalOutcome;
+  // With a cut-off: someone who arrives late but within it and stays until the shift end (within the early-out grace) is
+  // Present (with a late mark) even though the late minutes leave them short of the hours for Present. Off = judged on
+  // hours alone.
+  lateWithinCutoffPresent: boolean;
   // HR may add / change punches (manual punch, bulk punch, Excel upload) only for today and this many days back. Admin is
   // not limited, so an older day can still be corrected. Null = no limit.
   manualPunchWindowDays: number | null;
@@ -25,6 +29,12 @@ export interface AttendanceRules {
   tardinessAlertLateMarks: number | null;
   // Tell HR / Admin and the manager when someone is absent this many working days in a row with no leave. Null = off.
   absenceAlertConsecutiveDays: number | null;
+  // A Half Day (late arrival past the cut-off, or too few hours worked) costs half a day's pay. Off = paid in full.
+  halfDayDeduction: boolean;
+  // With halfDayDeduction on: half days are covered from these paid leave types, in this
+  // order, at payroll: 0.5 day from the first one with enough balance, else the half day stays unpaid. The leave is
+  // recorded and the employee told when the payroll run is locked. Empty = off.
+  halfDayLeaveCover: string[];
 }
 
 export const DEFAULT_ATTENDANCE_RULES: AttendanceRules = {
@@ -33,9 +43,12 @@ export const DEFAULT_ATTENDANCE_RULES: AttendanceRules = {
   latePenalty: null,
   lateArrivalCutoffMinutes: null,
   lateArrivalOutcome: 'HALF_DAY',
+  lateWithinCutoffPresent: false,
   manualPunchWindowDays: null,
   tardinessAlertLateMarks: null,
   absenceAlertConsecutiveDays: null,
+  halfDayDeduction: false,
+  halfDayLeaveCover: [],
 };
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -53,9 +66,12 @@ export function resolveAttendanceRules(prefs: unknown): AttendanceRules {
     latePenalty: lp && free !== null && perMark !== null && perMark > 0 ? { freePerMonth: free, daysPerMark: perMark } : null,
     lateArrivalCutoffMinutes: num(r.lateArrivalCutoffMinutes),
     lateArrivalOutcome: r.lateArrivalOutcome === 'ABSENT' ? 'ABSENT' : d.lateArrivalOutcome,
+    lateWithinCutoffPresent: r.lateWithinCutoffPresent === true,
     manualPunchWindowDays: num(r.manualPunchWindowDays),
     tardinessAlertLateMarks: num(r.tardinessAlertLateMarks),
     absenceAlertConsecutiveDays: num(r.absenceAlertConsecutiveDays),
+    halfDayDeduction: r.halfDayDeduction === true,
+    halfDayLeaveCover: Array.isArray(r.halfDayLeaveCover) ? r.halfDayLeaveCover.filter((x): x is string => typeof x === 'string' && x.length > 0) : [],
   };
 }
 
@@ -96,5 +112,12 @@ export function attendanceRulesProblem(v: unknown): string | null {
   if (problem) return problem;
   if (r.lateArrivalOutcome !== undefined && r.lateArrivalOutcome !== 'HALF_DAY' && r.lateArrivalOutcome !== 'ABSENT')
     return 'lateArrivalOutcome must be HALF_DAY or ABSENT.';
+  if (r.lateWithinCutoffPresent !== undefined && typeof r.lateWithinCutoffPresent !== 'boolean') return 'lateWithinCutoffPresent must be true or false.';
+  if (r.halfDayDeduction !== undefined && typeof r.halfDayDeduction !== 'boolean') return 'halfDayDeduction must be true or false.';
+  if (r.halfDayLeaveCover !== undefined && r.halfDayLeaveCover !== null) {
+    const list = r.halfDayLeaveCover;
+    if (!Array.isArray(list) || list.length > 20 || list.some((x) => typeof x !== 'string' || !/^[0-9a-f-]{36}$/i.test(x)) || new Set(list).size !== list.length)
+      return 'Choose each leave type used to cover half days once (up to 20).';
+  }
   return null;
 }

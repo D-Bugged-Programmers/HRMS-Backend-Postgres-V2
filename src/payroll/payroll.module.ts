@@ -16,6 +16,7 @@ import { EmailTemplatesModule } from '../email-templates/email-templates.module'
 import { OpeningBalancesController } from './opening-balances.controller';
 import { OpeningBalancesService } from './opening-balances.service';
 import { LoansModule } from '../loans/loans.module';
+import { LeaveBalancesModule } from '../leave-balances/leave-balances.module';
 import { EmployeeSalaryComponentsModule } from '../employee-salary-components/employee-salary-components.module';
 import { SalaryStructureUploadService } from './salary-structure-upload.service';
 
@@ -28,6 +29,7 @@ import { SalaryStructureUploadService } from './salary-structure-upload.service'
     NotificationsModule,
     EmailTemplatesModule,
     LoansModule,
+    LeaveBalancesModule,
     EmployeeSalaryComponentsModule,
     PrivacyModule,
     CompanyBrandsModule,

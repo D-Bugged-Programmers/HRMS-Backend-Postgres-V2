@@ -400,3 +400,31 @@ describe('pay is cut only for LWP and Absent days', () => {
     expect(s.lopDays).toBe(1);
   });
 });
+
+describe('half day deduction (company rule)', () => {
+  const row = (date: string, status: AttendanceStatus, extra: Record<string, unknown> = {}) => ({ date, status, isLate: false, ...extra });
+  const month = Array.from({ length: 30 }, (_, i) => row(`2026-04-${String(i + 1).padStart(2, '0')}`, AttendanceStatus.PRESENT));
+
+  it('pays a half day in full when the rule is off', () => {
+    const rows = month.map((r) => (r.date === '2026-04-10' ? row(r.date, AttendanceStatus.HALF_DAY) : r));
+    const s = computeAttendanceSummary(rows, [], [], 4, 2026);
+    expect(s.payableDays).toBe(30);
+    expect(s.lopDays).toBe(0);
+  });
+
+  it('pays half when the day is marked halfDayUnpaid, and in full again when half a day of paid leave covers it', () => {
+    const rows = month.map((r) => (r.date === '2026-04-10' ? row(r.date, AttendanceStatus.HALF_DAY, { halfDayUnpaid: true }) : r));
+    const unpaid = computeAttendanceSummary(rows, [], [], 4, 2026);
+    expect(unpaid.payableDays).toBe(29.5);
+    expect(unpaid.lopDays).toBe(0.5);
+    const covered = computeAttendanceSummary(
+      rows,
+      [{ startDate: '2026-04-10', endDate: '2026-04-10', isHalfDay: true, leaveType: { isPaid: true, salaryImpactPercent: 100 } }],
+      [],
+      4,
+      2026,
+    );
+    expect(covered.payableDays).toBe(30);
+    expect(covered.lopDays).toBe(0);
+  });
+});

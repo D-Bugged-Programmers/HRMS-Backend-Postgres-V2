@@ -30,11 +30,14 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
+  AttendanceSource,
   AttendanceStatus,
   CalcType,
   EmployeeSalaryComponent,
+  HalfDaySession,
   LeaveEncashmentStatus,
   LeaveStatus,
   Loan,
@@ -191,6 +194,11 @@ import { SALARY_COMPONENT_CODES } from '../common/reserved-codes';
 import { effectiveWorkLocation } from '../common/effective-work-location';
 import { LoansService } from '../loans/loans.service';
 import { payoffAmount, splitRepayment } from '../loans/loan-math';
+import { LeaveBalanceService } from '../leave-balances/leave-balance.service';
+import { planHalfDayCover, halfDayCoverRemark, halfDayAllowed, type HalfDayCover } from './half-day-leave-cover';
+import { getLeaveYearConfig } from '../leave-balances/leave-year-config';
+import { currentLeaveYear } from '../leave-balances/leave-year';
+import { isEligible } from '../leave-balances/leave-eligibility';
 
 type Actor = Omit<User, 'password'>;
 
@@ -508,7 +516,9 @@ export class PayrollService {
     private readonly payslipEmailQueueService: PayslipEmailQueueService,
     private readonly emailTemplatesService: EmailTemplatesService,
     private readonly loansService: LoansService,
+    @Optional() private readonly leaveBalanceService?: LeaveBalanceService,
   ) {}
+  private readonly logger = new Logger(PayrollService.name);
 
   // Whether ESI was already deducted for this employee earlier in the current ESI contribution period
   // (April-September or October-March). Under the ESI Act an employee covered during a period stays covered until
@@ -857,14 +867,41 @@ export class PayrollService {
           ...keptRows,
           ...missingOffDayRows(calendar, new Set(keptRows.map((r) => r.date))),
         ].filter((r) => !sandwichedOffDays.has(r.date));
+    // The company covers half days from leave (Attendance rules): each half day worked (late arrival or short hours, not
+    // a half-day leave) takes 0.5 day from the first listed leave type with balance and is paid in full; the leave is
+    // recorded when the run is locked (afterLock). Not for a final settlement, which settles the leave balance itself.
+    // The company deducts half a day's pay for a Half Day (Attendance rules; off = a Half Day is paid in full): the half
+    // days the attendance engine marked (late arrival past the cut-off, or too few hours) pay 0.5. A half-day leave's own
+    // stamp (source SYSTEM) is paid through the leave as before.
+    const dayRules = resolveAttendanceRules(org?.attendancePayrollPrefs);
+    const rowsForPay = dayRules.halfDayDeduction
+      ? attendanceForPay.map((r) =>
+          r.status === AttendanceStatus.HALF_DAY && (r as { source?: unknown }).source !== AttendanceSource.SYSTEM
+            ? { ...r, halfDayUnpaid: true }
+            : r,
+        )
+      : attendanceForPay;
+    const halfDayCover = options?.finalSettlement || absentThroughout || !dayRules.halfDayDeduction
+      ? []
+      : await this.planHalfDayLeaveCover(employee, attendanceForPay, leaves, org?.attendancePayrollPrefs, organizationId);
+    const leavesForPay = [
+      ...leaves,
+      ...halfDayCover.map((c) => ({
+        startDate: c.date,
+        endDate: c.date,
+        isHalfDay: true,
+        leaveType: { isPaid: true, salaryImpactPercent: 100, rules: null },
+      })),
+    ];
     const attendanceSummary = computeAttendanceSummary(
-      attendanceForPay,
-      leaves,
+      rowsForPay,
+      leavesForPay,
       elapsedOvertimeRows,
       month,
       year,
       employed.daysBeforeJoining + employed.daysNotElapsed,
     );
+    if (halfDayCover.length > 0) attendanceSummary.halfDayLeaveCover = halfDayCover;
     attendanceSummary.daysBeforeJoining = employed.daysBeforeJoining;
     // The company's late-mark rule: late marks beyond the free ones cost days of pay (the Late Mark Deduction line).
     attendanceSummary.latePenaltyDays = latePenaltyDays(
@@ -1070,8 +1107,8 @@ export class PayrollService {
             month,
             settings,
             baseContext,
-            attendanceRows: attendanceForPay,
-            leaves,
+            attendanceRows: rowsForPay,
+            leaves: leavesForPay,
             totalDaysInMonth,
             roundAmount,
             payableDaysOverride:
@@ -4951,6 +4988,7 @@ export class PayrollService {
     reversedLoanRepaymentIds: string[];
     revertedEncashmentIds: string[];
   }> {
+    await this.undoHalfDayLeaveCover(run, organizationId);
     const revertedEncashments =
       await this.scopedPrisma.leaveEncashment.findMany({
         where: {
@@ -5328,7 +5366,142 @@ export class PayrollService {
   //     against its balance with no matching line on the locked payslip.
   // The calculate step now records the source row ids on the lines it
   // builds (see ResolvedLine.sourceIds), and this reads them back.
+  // Which half days of the month the company's "cover half days from leave" rule pays from leave, and from which type.
+  // Uses each listed type the employee is eligible for, that is paid and allows half days, with what is free on it now
+  // (balance less leave waiting for approval).
+  private async planHalfDayLeaveCover(
+    employee: Parameters<typeof isEligible>[1] & { id: string },
+    rows: { date: string; status: AttendanceStatus; source?: unknown }[],
+    leaves: { startDate: string; endDate: string }[],
+    prefs: unknown,
+    organizationId: string,
+  ): Promise<HalfDayCover[]> {
+    const order = resolveAttendanceRules(prefs).halfDayLeaveCover;
+    if (order.length === 0) return [];
+    // Half days the attendance engine marked; a half-day leave's own stamp (source SYSTEM) and any day with leave are not.
+    const dates = rows
+      .filter((r) => r.status === AttendanceStatus.HALF_DAY && r.source !== AttendanceSource.SYSTEM)
+      .map((r) => r.date)
+      .filter((d) => !leaves.some((l) => l.startDate <= d && d <= l.endDate));
+    if (dates.length === 0) return [];
+    const types = await this.scopedPrisma.leaveType.findMany({ where: { organizationId, id: { in: order }, isActive: true, isPaid: true } });
+    const usable = order
+      .map((id) => types.find((t) => t.id === id))
+      .filter((t): t is NonNullable<typeof t> => !!t && halfDayAllowed(t.rules) && isEligible(t, employee));
+    if (usable.length === 0) return [];
+    const cfg = await getLeaveYearConfig(this.scopedPrisma, organizationId);
+    const yearOf = (d: string) => currentLeaveYear(d, cfg);
+    const balances = await this.scopedPrisma.leaveBalance.findMany({
+      where: { organizationId, employeeId: employee.id, leaveTypeId: { in: usable.map((t) => t.id) }, year: { in: [...new Set(dates.map(yearOf))] } },
+    });
+    return planHalfDayCover(
+      dates,
+      usable.map((t) => ({
+        id: t.id,
+        name: t.name,
+        availableByYear: new Map(balances.filter((b) => b.leaveTypeId === t.id).map((b) => [b.year, Math.max(0, b.closing - b.pending)])),
+      })),
+      yearOf,
+    );
+  }
+
+  // Lock: the half days the run paid from leave become approved half-day leave (taken off the balance), and the employee
+  // is told. Refused when a balance no longer has the day free (leave taken since the run was calculated) - recalculate.
+  // Idempotent: a cover already recorded (leaveId) is skipped.
+  private async recordHalfDayLeaveCover(run: PayrollRun, organizationId: string) {
+    const summary = (run.attendanceSummary ?? {}) as { halfDayLeaveCover?: HalfDayCover[] };
+    const covers = summary.halfDayLeaveCover ?? [];
+    const todo = covers.filter((c) => !c.leaveId);
+    if (todo.length === 0) return;
+    const cfg = await getLeaveYearConfig(this.scopedPrisma, organizationId);
+    const employee = await this.scopedPrisma.user.findFirst({ where: { id: run.employeeId, organizationId }, select: { departmentId: true } });
+    await this.scopedPrisma.$transaction(async (tx) => {
+      for (const c of todo) {
+        const clash = await tx.leave.findFirst({
+          where: { organizationId, employeeId: run.employeeId, status: { in: [LeaveStatus.APPROVED, LeaveStatus.PENDING] }, startDate: { lte: c.date }, endDate: { gte: c.date } },
+          select: { id: true },
+        });
+        if (clash) throw new Error(`leave was added on ${c.date} after the run was calculated. Recalculate the run first.`);
+        const balance = await tx.leaveBalance.findFirst({
+          where: { organizationId, employeeId: run.employeeId, leaveTypeId: c.leaveTypeId, year: currentLeaveYear(c.date, cfg) },
+        });
+        if (!balance || balance.closing - balance.pending < 0.5) {
+          throw new Error(`${c.leaveTypeName} no longer has half a day free for ${c.date}. Recalculate the run first.`);
+        }
+        const leave = await tx.leave.create({
+          data: {
+            organizationId,
+            employeeId: run.employeeId,
+            leaveTypeId: c.leaveTypeId,
+            departmentId: employee?.departmentId ?? null,
+            startDate: c.date,
+            endDate: c.date,
+            isHalfDay: true,
+            halfDaySession: HalfDaySession.FIRST_HALF,
+            totalDays: 0.5,
+            remarks: halfDayCoverRemark,
+            status: LeaveStatus.APPROVED,
+            reviewedAt: new Date(),
+            reviewComments: `Payroll ${run.month}/${run.year}`,
+          },
+        });
+        await tx.leaveBalance.updateMany({ where: { id: balance.id, organizationId }, data: { availed: { increment: 0.5 } } });
+        await this.leaveBalanceService?.recalculate(tx, balance.id, organizationId);
+        c.leaveId = leave.id;
+      }
+      await tx.payrollRun.updateMany({
+        where: { id: run.id, organizationId },
+        data: { attendanceSummary: { ...summary, halfDayLeaveCover: covers } as unknown as Prisma.InputJsonValue },
+      });
+    });
+    const list = todo.map((c) => `${c.date.split('-').reverse().join('-')} (${c.leaveTypeName})`).join(', ');
+    try {
+      await this.notificationsService.create({
+        organizationId,
+        userId: run.employeeId,
+        title: todo.length === 1 ? 'Half day covered from your leave' : `${todo.length} half days covered from your leave`,
+        message: `For the ${new Date(Date.UTC(run.year, run.month - 1, 1)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' })} ${run.year} payroll, half a day of leave was used for each Half Day so it is paid in full: ${list}.`,
+        category: NotificationCategory.LEAVE,
+      });
+    } catch (err) {
+      this.logger.warn(`Half-day cover notice for ${run.employeeId} failed: ${(err as Error).message}`);
+    }
+  }
+
+  // Unlock: the half-day leave recorded at lock is cancelled and its half day returned to the balance, so a recalculation
+  // starts from the balance as it was.
+  private async undoHalfDayLeaveCover(run: PayrollRun, organizationId: string) {
+    const summary = (run.attendanceSummary ?? {}) as { halfDayLeaveCover?: HalfDayCover[] };
+    const covers = summary.halfDayLeaveCover ?? [];
+    const done = covers.filter((c) => c.leaveId);
+    if (done.length === 0) return;
+    const cfg = await getLeaveYearConfig(this.scopedPrisma, organizationId);
+    await this.scopedPrisma.$transaction(async (tx) => {
+      for (const c of done) {
+        const { count } = await tx.leave.updateMany({
+          where: { id: c.leaveId, organizationId, status: LeaveStatus.APPROVED },
+          data: { status: LeaveStatus.CANCELLED, cancelledAt: new Date(), cancelReason: 'Payroll run unlocked' },
+        });
+        if (count > 0) {
+          const balance = await tx.leaveBalance.findFirst({
+            where: { organizationId, employeeId: run.employeeId, leaveTypeId: c.leaveTypeId, year: currentLeaveYear(c.date, cfg) },
+          });
+          if (balance) {
+            await tx.leaveBalance.updateMany({ where: { id: balance.id, organizationId }, data: { availed: { decrement: 0.5 } } });
+            await this.leaveBalanceService?.recalculate(tx, balance.id, organizationId);
+          }
+        }
+        delete c.leaveId;
+      }
+      await tx.payrollRun.updateMany({
+        where: { id: run.id, organizationId },
+        data: { attendanceSummary: { ...summary, halfDayLeaveCover: covers } as unknown as Prisma.InputJsonValue },
+      });
+    });
+  }
+
   private async afterLock(run: PayrollRun, organizationId: string) {
+    await this.recordHalfDayLeaveCover(run, organizationId);
     const earnings = (run.earnings ?? []) as unknown as PayrollLineRecord[];
     const deductions = (run.deductions ?? []) as unknown as PayrollLineRecord[];
 

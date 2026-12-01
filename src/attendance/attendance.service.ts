@@ -99,6 +99,7 @@ import {
   type OrganizationAttendancePrefs,
   type ShiftConfig,
   statusForWorkedMinutes,
+  dayStatusFor,
 } from './attendance-shift-config';
 import { IngestPunchDto } from './dto/ingest-punch.dto';
 import { ManualPunchDto } from './dto/manual-punch.dto';
@@ -974,20 +975,9 @@ export class AttendanceService {
 
         // Present is judged on hours after the unpaid break, Half-Day on the hours on the clock (see
         // statusForWorkedMinutes). workDurationMinutes itself stays the full span, since that's what's displayed.
-        status =
-          AttendanceStatus[
-            statusForWorkedMinutes(workDurationMinutes, shiftConfig)
-          ];
-        // The company's late-arrival cut-off: arriving after it (e.g. after 11:00 for a 10:00 start) makes a Present day
-        // Half Day or Absent, however long the person then stayed. A flexible shift has no start to be late for.
-        if (
-          !shiftConfig.flexible &&
-          shiftConfig.lateArrivalCutoffMinutes != null &&
-          status === AttendanceStatus.PRESENT &&
-          inTime.getTime() - shiftStart.getTime() > shiftConfig.lateArrivalCutoffMinutes * 60000
-        ) {
-          status = shiftConfig.lateArrivalOutcome === 'ABSENT' ? AttendanceStatus.ABSENT : AttendanceStatus.HALF_DAY;
-        }
+        // Hours worked, then the company's late-arrival rules (credit for a late arrival within the cut-off who stays to
+        // the shift end; the cut-off itself). A flexible shift has no start to be late for. See dayStatusFor.
+        status = AttendanceStatus[dayStatusFor({ inTime, outTime, workDurationMinutes, shiftStart, shiftEnd }, shiftConfig)];
       }
     } else {
       const approvedLeave =
@@ -4803,10 +4793,7 @@ export class AttendanceService {
       inTime,
       outTime,
       workDurationMinutes,
-      status:
-        AttendanceStatus[
-          statusForWorkedMinutes(workDurationMinutes, shiftConfig)
-        ],
+      status: AttendanceStatus[dayStatusFor({ inTime, outTime, workDurationMinutes, shiftStart, shiftEnd }, shiftConfig)],
       isLate:
         inTime.getTime() - shiftStart.getTime() >
         shiftConfig.lateInThresholdMinutes * 60000,

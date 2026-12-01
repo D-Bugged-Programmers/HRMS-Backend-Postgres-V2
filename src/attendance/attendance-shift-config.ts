@@ -43,6 +43,8 @@ export interface ShiftConfig {
   // makes the day lateArrivalOutcome (Half Day / Absent) instead of Present. Absent = no cut-off.
   lateArrivalCutoffMinutes?: number | null;
   lateArrivalOutcome?: 'HALF_DAY' | 'ABSENT';
+  // Attendance rules: a late arrival within the cut-off who stays to the shift end is Present (see dayStatusFor).
+  lateWithinCutoffPresent?: boolean;
 }
 
 // Subset of Department's shift-config columns (all present with schema
@@ -156,7 +158,7 @@ export function resolveShiftConfig(
   const rules = resolveAttendanceRules(orgPrefs);
   const withRules =
     rules.lateArrivalCutoffMinutes !== null
-      ? { ...resolved, lateArrivalCutoffMinutes: rules.lateArrivalCutoffMinutes, lateArrivalOutcome: rules.lateArrivalOutcome }
+      ? { ...resolved, lateArrivalCutoffMinutes: rules.lateArrivalCutoffMinutes, lateArrivalOutcome: rules.lateArrivalOutcome, lateWithinCutoffPresent: rules.lateWithinCutoffPresent }
       : resolved;
   return timezone ? { ...withRules, timezone } : withRules;
 }
@@ -316,4 +318,38 @@ export function statusForWorkedMinutes(
     return 'PRESENT';
   if (minutes >= Math.round(config.minHoursForHalfDay * 60)) return 'HALF_DAY';
   return 'ABSENT';
+}
+
+/**
+ * Present / Half Day / Absent for a day with both punches: the hours worked (statusForWorkedMinutes), then the company's
+ * late-arrival rules for a fixed shift:
+ *   - lateWithinCutoffPresent: arriving late but within the cut-off and staying until the shift end (within the early-out
+ *     grace) does not cost the day - the late minutes are counted as worked, so a full day is Present (with its late mark).
+ *   - the cut-off: arriving after it makes a Present day Half Day or Absent, however long the person then stayed.
+ */
+export function dayStatusFor(
+  p: { inTime: Date; outTime: Date; workDurationMinutes: number; shiftStart: Date; shiftEnd: Date },
+  config: ShiftConfig,
+): 'PRESENT' | 'HALF_DAY' | 'ABSENT' {
+  let status = statusForWorkedMinutes(p.workDurationMinutes, config);
+  if (config.flexible) return status;
+  const lateMinutes = Math.round((p.inTime.getTime() - p.shiftStart.getTime()) / 60000);
+  const earlyMinutes = Math.round((p.shiftEnd.getTime() - p.outTime.getTime()) / 60000);
+  const cutoff = config.lateArrivalCutoffMinutes ?? null;
+  if (
+    status !== 'PRESENT' &&
+    config.lateWithinCutoffPresent &&
+    cutoff !== null &&
+    lateMinutes > 0 &&
+    lateMinutes <= cutoff &&
+    earlyMinutes <= config.earlyOutThresholdMinutes &&
+    // Counted as if they had worked from the shift start to the shift end (leaving within the early-out grace is the end).
+    statusForWorkedMinutes(p.workDurationMinutes + lateMinutes + Math.max(0, earlyMinutes), config) === 'PRESENT'
+  ) {
+    status = 'PRESENT';
+  }
+  if (cutoff !== null && status === 'PRESENT' && lateMinutes > cutoff) {
+    status = config.lateArrivalOutcome === 'ABSENT' ? 'ABSENT' : 'HALF_DAY';
+  }
+  return status;
 }
