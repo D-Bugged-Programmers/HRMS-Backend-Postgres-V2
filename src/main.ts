@@ -1,4 +1,5 @@
 import { reportColumnsParam } from './common/report-columns-param';
+import { gzipResponses } from './common/gzip-responses.middleware';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -78,6 +79,8 @@ async function bootstrap() {
     }),
   );
   app.use(cookieParser());
+  // Large JSON replies (attendance months, employee lists) go out gzipped to clients that accept it.
+  app.use(gzipResponses);
   // Signed-in API answers hold private data, so browsers and proxies must not keep a copy (a shared computer, the back button after
   // sign-out). Routes that choose their own caching, such as downloads, keep it.
   app.use((req: Request, res: Response, next: NextFunction) => {

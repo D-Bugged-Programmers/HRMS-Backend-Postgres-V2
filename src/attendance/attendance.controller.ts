@@ -401,6 +401,15 @@ export class AttendanceController {
     return this.attendanceService.notifyAbsentees(dto, caller.organizationId);
   }
 
+  // Re-checks this and last month's attendance of everyone against the current shift and rules (late / early-out / status).
+  @Post('recheck')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  @ApiBearerAuth('access-token')
+  recheck(@CurrentUser() caller: Caller) {
+    return this.attendanceService.recheckOrganization(caller.organizationId, caller.id);
+  }
+
   // Turns empty Absent rows on reference (past-dated) holidays into Holiday, in months whose payroll is still open.
   @Post('apply-reference-holidays')
   @Roles(Role.ADMIN, Role.HR)

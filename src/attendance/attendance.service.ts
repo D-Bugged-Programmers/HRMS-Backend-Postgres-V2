@@ -200,6 +200,20 @@ type AttendanceListEmployee = Prisma.UserGetPayload<{
 }>;
 type AttendanceListRow = Attendance & { employee: AttendanceListEmployee };
 
+// What a list row sends about its employee: the table and the location map need only these, not the whole department
+// and work-location records (which made each row ~2 KB and a 1000-person month ~50 MB).
+const slimWorkLocation = (w: { id: string; name: string; latitude: number | null; longitude: number | null; radiusMeters: number | null; fenceType: string; boundary: unknown; geoFenceEnabled: boolean } | null | undefined) =>
+  w ? { id: w.id, name: w.name, latitude: w.latitude, longitude: w.longitude, radiusMeters: w.radiusMeters, fenceType: w.fenceType, boundary: w.boundary, geoFenceEnabled: w.geoFenceEnabled } : null;
+function slimListEmployee(e: AttendanceListEmployee) {
+  return {
+    id: e.id,
+    name: e.name,
+    employeeId: e.employeeId,
+    workLocation: slimWorkLocation(e.workLocation),
+    department: e.department ? { id: e.department.id, name: e.department.name, workLocation: slimWorkLocation(e.department.workLocation) } : null,
+  };
+}
+
 function utcDateStrOf(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
@@ -1184,6 +1198,13 @@ export class AttendanceService {
       );
       return { updated: 0 };
     }
+  }
+
+  // Every active person's current and previous month judged again (HR's Re-check button, and the start-up re-check).
+  async recheckOrganization(organizationId: string, actorId: string | null): Promise<{ updated: number }> {
+    const people = await this.scopedPrisma.user.findMany({ where: { organizationId, isActive: true }, select: { id: true } });
+    if (!people.length) return { updated: 0 };
+    return this.rederiveCurrentMonth(organizationId, [], actorId, people.map((p) => p.id));
   }
 
   // Below this overshoot, a punch-out isn't worth a review-queue entry —
@@ -3596,7 +3617,7 @@ export class AttendanceService {
         return {
           ...record,
           // The person's photo as a link the browser can load, for the Employee column.
-          employee: { ...record.employee, profileImage: record.employee.profileImage ? signProfilePhotoLink(record.organizationId, record.employee.profileImage) : null },
+          employee: { ...slimListEmployee(record.employee), profileImage: record.employee.profileImage ? signProfilePhotoLink(record.organizationId, record.employee.profileImage) : null },
           checkinSelfieUrl: signSelfieKey(
             record.organizationId,
             record.checkinSelfieUrl,
@@ -3848,6 +3869,7 @@ export class AttendanceService {
         compareEmployees(a.employee, b.employee),
     );
     const total = merged.length;
+    if (query.all === 'true') return { data: merged, total, page: 1, limit: total || 1 };
     const start = skip(query.page, query.limit);
     return {
       data: merged.slice(start, start + query.limit),

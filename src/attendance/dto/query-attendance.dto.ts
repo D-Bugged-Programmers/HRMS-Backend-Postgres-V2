@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsEnum,
   IsIn,
@@ -34,6 +34,14 @@ export class QueryAttendanceDto {
   @Min(1)
   @Max(2000)
   limit: number = 1000;
+
+  // 'true': every row of a bounded range (from-to of at most 31 days) in one reply, ignoring page / limit. The whole
+  // month is built in memory anyway, so a 1000-person company's month (about 31,000 days) is not cut at 1000 rows.
+  @ApiPropertyOptional({ enum: ['true'] })
+  @IsOptional()
+  @Transform(({ value }) => String(value))
+  @IsIn(['true'])
+  all?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

@@ -9,6 +9,7 @@ import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { todayInOrgTz } from '../common/org-date';
+import { mapWithConcurrency } from '../common/concurrency';
 import { EmployeeSalaryComponentsService } from '../employee-salary-components/employee-salary-components.service';
 import { PayrollService } from './payroll.service';
 import { SalaryUploadDto } from './dto/salary-upload.dto';
@@ -122,8 +123,9 @@ export class SalaryStructureUploadService {
     );
     const seen = new Set<string>();
 
-    const results: SalaryUploadRowResult[] = [];
-    for (const [i, raw] of dto.rows.entries()) {
+    const results: SalaryUploadRowResult[] = new Array(dto.rows.length);
+    // Several people at a time (each save is its own employee's); the duplicate-code check runs before any wait, in file order.
+    const handleRow = async (raw: SalaryUploadDto['rows'][number], i: number): Promise<void> => {
       const code = text(raw.employeeCode);
       const result: SalaryUploadRowResult = {
         row: i + 1,
@@ -139,34 +141,34 @@ export class SalaryStructureUploadService {
         currentMonthlyGross: null,
         warnings: [],
       };
-      results.push(result);
+      results[i] = result;
       const fail = (message: string) => {
         result.status = 'FAILED';
         result.message = message;
       };
 
-      if (!code) { fail('Employee code is required.'); continue; }
-      if (seen.has(code.toUpperCase())) { fail(`Employee code ${code} appears more than once in this file.`); continue; }
+      if (!code) { fail('Employee code is required.'); return; }
+      if (seen.has(code.toUpperCase())) { fail(`Employee code ${code} appears more than once in this file.`); return; }
       seen.add(code.toUpperCase());
       const employee = byCode.get(code.toUpperCase());
-      if (!employee) { fail(`No employee has the code ${code}.`); continue; }
+      if (!employee) { fail(`No employee has the code ${code}.`); return; }
       result.name = employee.name;
-      if (!employee.isActive) { fail('This employee is not active.'); continue; }
+      if (!employee.isActive) { fail('This employee is not active.'); return; }
       if (employee.id === actor.id && actor.role !== Role.ADMIN) {
         fail('You cannot change your own salary structure. An Admin must do it.');
-        continue;
+        return;
       }
       const hasStructure = withStructure.has(employee.id);
       result.revision = hasStructure;
       if (hasStructure && dto.existing === 'SKIP') {
         result.status = 'SKIPPED';
         result.message = 'Already has a salary structure (skipped).';
-        continue;
+        return;
       }
 
       // The effective date: the row's own, else the file's, else the joining date for a first structure, else today.
       const rowDate = text(raw.effectiveFrom);
-      if (rowDate && !validDate(rowDate)) { fail(`Effective date "${rowDate}" is not a valid date.`); continue; }
+      if (rowDate && !validDate(rowDate)) { fail(`Effective date "${rowDate}" is not a valid date.`); return; }
       const joined = employee.joiningDate ? employee.joiningDate.toISOString().slice(0, 10) : null;
       const effectiveFrom = rowDate || dto.defaultEffectiveFrom || (!hasStructure && joined ? joined : today);
       result.effectiveFrom = effectiveFrom;
@@ -178,7 +180,7 @@ export class SalaryStructureUploadService {
       const variableAnnual = money(raw.variableAnnual);
       if ([annualCtc, monthlyGross, variableAnnual].some((n) => Number.isNaN(n))) {
         fail('Annual CTC, monthly gross and variable pay must be amounts (numbers, no text).');
-        continue;
+        return;
       }
       let lines: { componentCode: string; valueType: 'FIXED' | 'MANUAL' | 'PERCENTAGE'; fixedAmount?: number; percentageValue?: number; percentageOf?: string; amountBasis?: 'MONTHLY' | 'ANNUAL'; isEnabled: boolean }[] = [];
       if (componentEntries.length > 0) {
@@ -205,15 +207,15 @@ export class SalaryStructureUploadService {
           breakdown.push({ name: comp?.name ?? componentCode, amount, kind });
           lines.push({ componentCode, valueType: 'FIXED', fixedAmount: amount, amountBasis: 'MONTHLY', isEnabled: true });
         }
-        if (result.message) continue;
-        if (switchedOff.length > 0) { fail(`${switchedOff.join(', ')} ${switchedOff.length === 1 ? 'is' : 'are'} switched off in Salary Components. Switch ${switchedOff.length === 1 ? 'it' : 'them'} on first, or leave the column empty.`); continue; }
-        if (unknown.length > 0) { fail(`Unknown salary component: ${unknown.join(', ')}.`); continue; }
+        if (result.message) return;
+        if (switchedOff.length > 0) { fail(`${switchedOff.join(', ')} ${switchedOff.length === 1 ? 'is' : 'are'} switched off in Salary Components. Switch ${switchedOff.length === 1 ? 'it' : 'them'} on first, or leave the column empty.`); return; }
+        if (unknown.length > 0) { fail(`Unknown salary component: ${unknown.join(', ')}.`); return; }
         result.components = breakdown;
         result.monthlyGross = Math.round(gross);
         result.ctcAnnual = Math.round((gross + employer) * 12);
       } else {
-        if ((annualCtc ?? 0) > 0 && (monthlyGross ?? 0) > 0) { fail('Give either Annual CTC or Monthly gross, not both.'); continue; }
-        if (!((annualCtc ?? 0) > 0) && !((monthlyGross ?? 0) > 0)) { fail('Annual CTC or Monthly gross is required (or the salary component amounts).'); continue; }
+        if ((annualCtc ?? 0) > 0 && (monthlyGross ?? 0) > 0) { fail('Give either Annual CTC or Monthly gross, not both.'); return; }
+        if (!((annualCtc ?? 0) > 0) && !((monthlyGross ?? 0) > 0)) { fail('Annual CTC or Monthly gross is required (or the salary component amounts).'); return; }
         try {
           const preview = await this.payroll.previewStructure(
             {
@@ -235,10 +237,10 @@ export class SalaryStructureUploadService {
           result.warnings.push(...preview.warnings);
         } catch (err) {
           fail(err instanceof BadRequestException ? err.message : 'The salary could not be worked out for this row.');
-          continue;
+          return;
         }
       }
-      if (lines.length === 0) { fail('There is nothing to save for this row.'); continue; }
+      if (lines.length === 0) { fail('There is nothing to save for this row.'); return; }
 
       // Show the employee's own and the employer's PF / ESI too (worked out from what is being saved), so nothing is a surprise later.
       try {
@@ -264,7 +266,7 @@ export class SalaryStructureUploadService {
             if (sameFixed && sameVariable) {
               result.status = 'SKIPPED';
               result.message = 'No change: this is already their salary.';
-              continue;
+              return;
             }
             if (now.fixedMonthly > 0) {
               const change = ((result.monthlyGross - now.fixedMonthly) / now.fixedMonthly) * 100;
@@ -276,13 +278,13 @@ export class SalaryStructureUploadService {
       // A date in a month whose payroll is already locked or paid is refused unless arrears are allowed - said now, not at Save.
       if (!dto.backdateForArrears) {
         const locked = await this.employeeSalary.finalizedPayrollConflict(employee.id, effectiveFrom, organizationId);
-        if (locked) { fail(`${locked} Tick "Allow dates in months whose payroll is locked" to pay the difference as arrears.`); continue; }
+        if (locked) { fail(`${locked} Tick "Allow dates in months whose payroll is locked" to pay the difference as arrears.`); return; }
       }
 
       if (dto.dryRun) {
         result.status = 'READY';
         result.message = hasStructure ? 'Ready: a new revision from the effective date.' : 'Ready: first salary structure.';
-        continue;
+        return;
       }
       try {
         const saved = await this.employeeSalary.bulkSetStructure(
@@ -301,7 +303,8 @@ export class SalaryStructureUploadService {
       } catch (err) {
         fail(err instanceof BadRequestException ? err.message : 'Could not save this salary structure.');
       }
-    }
+    };
+    await mapWithConcurrency(dto.rows, 8, handleRow);
 
     const count = (s: SalaryUploadStatus) => results.filter((r) => r.status === s).length;
     const summary = { total: results.length, ready: count('READY'), saved: count('SAVED'), skipped: count('SKIPPED'), failed: count('FAILED') };
