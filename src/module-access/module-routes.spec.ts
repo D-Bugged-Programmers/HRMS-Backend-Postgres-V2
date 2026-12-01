@@ -36,3 +36,17 @@ describe('Screen switches', () => {
     }
   });
 });
+
+describe('feature switches inside a module', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { modulesForPath } = require('./module-routes') as typeof import('./module-routes');
+  it('puts WFH, regularization, comp-off and encashment requests under their own switch too', () => {
+    expect(modulesForPath('/attendance/work-arrangement')).toEqual(['module.attendance', 'module.feature_wfh']);
+    expect(modulesForPath('/attendance/regularization/abc')).toEqual(['module.attendance', 'module.feature_regularization']);
+    expect(modulesForPath('/attendance/regularization/settings')).toEqual(['module.attendance']);
+    expect(modulesForPath('/comp-offs/1/review')).toEqual(['module.leave', 'module.feature_comp_off']);
+    expect(modulesForPath('/leave-encashments')).toEqual(['module.leave', 'module.feature_leave_encashment']);
+    expect(modulesForPath('/attendance')).toEqual(['module.attendance']);
+    expect(modulesForPath('/employees')).toEqual([]);
+  });
+});

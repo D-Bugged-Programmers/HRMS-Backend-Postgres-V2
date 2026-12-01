@@ -41,12 +41,19 @@ export function readOrgLeaveSwitches(policies: unknown): OrgLeaveSwitches {
 }
 
 export async function getOrgLeaveSwitches(
-  prisma: Pick<Prisma.TransactionClient, 'organization'>,
+  prisma: Pick<Prisma.TransactionClient, 'organization' | 'ccFeatureFlag' | 'ccFlagOverride'>,
   organizationId: string,
 ): Promise<OrgLeaveSwitches> {
-  const org = await prisma.organization.findFirst({
-    where: { id: organizationId },
-    select: { policies: true },
-  });
-  return readOrgLeaveSwitches(org?.policies);
+  const [org, flag, override] = await Promise.all([
+    prisma.organization.findFirst({ where: { id: organizationId }, select: { policies: true } }),
+    // The Control Panel's Leave encashment switch overrides the company's own setting (on unless switched off).
+    // Fails open: no switch tables (a test double) or a failed lookup leaves the company's own setting in charge.
+    Promise.resolve(prisma.ccFeatureFlag?.findUnique({ where: { key: ENCASHMENT_SWITCH }, select: { defaultValue: true, status: true } })).catch(() => null),
+    Promise.resolve(prisma.ccFlagOverride?.findFirst({ where: { organizationId, flagKey: ENCASHMENT_SWITCH }, select: { value: true } })).catch(() => null),
+  ]);
+  const switches = readOrgLeaveSwitches(org?.policies);
+  const off = flag?.status === 'ACTIVE' && (override ? override.value === false : flag.defaultValue === false);
+  return off ? { ...switches, allowLeaveEncashment: false } : switches;
 }
+
+const ENCASHMENT_SWITCH = 'module.feature_leave_encashment';

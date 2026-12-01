@@ -6,6 +6,7 @@
 // Important: regenerateFaceApiKey() replaces the old single process-wide FACE_API_KEY that let anyone
 // holding it forge attendance webhooks for ANY organization; the generated key is shown once and never
 // exposed again on a read path, same as a generated employee password.
+import { ModuleAccessService } from '../module-access/module-access.service';
 import { readLoginPolicy } from '../common/no-email';
 import { AttendanceService } from '../attendance/attendance.service';
 import { wfhDaysPerMonthOf } from './org-wfh-policy';
@@ -299,6 +300,7 @@ export class OrganizationSettingsService {
     private readonly cache: RedisCacheService,
     private readonly emailTemplatesService: EmailTemplatesService,
     private readonly attendanceService: AttendanceService,
+    private readonly moduleAccess: ModuleAccessService,
   ) {}
 
   // The company's public contact details and primary signatory, to prefill a new payslip template. HR may read these (they
@@ -444,6 +446,8 @@ export class OrganizationSettingsService {
     const loginPolicy = readLoginPolicy(org.policies);
     // Income tax off => no TDS and no Form 130; the apps hide every Form 130 surface. Missing row reads as on (the default).
     const payrollFlags = await this.prisma.payrollSettings.findFirst({ where: { organizationId }, select: { incomeTaxEnabled: true } });
+    // Control Panel switches that override the company's own setting: off there means off in every app.
+    const switchedOff = await this.moduleAccess.disabledFor(organizationId);
     const policies = (org.policies ?? {}) as {
       currencySymbol?: string;
       defaultNoticeDays?: number;
@@ -478,7 +482,7 @@ export class OrganizationSettingsService {
       secondaryColor: org.secondaryColor,
       headingFont: org.headingFont,
       bodyFont: org.bodyFont,
-      enableWFH: org.enableWFH,
+      enableWFH: org.enableWFH && !switchedOff.has('module.feature_wfh'),
       // Work From Home days allowed per month (null = no limit): the denominator of the profile's WFH balance.
       wfhDaysPerMonth: wfhDaysPerMonthOf(policies.wfhDaysPerMonth),
       // Drives every hardcoded-₹ display across the app (see
@@ -538,6 +542,7 @@ export class OrganizationSettingsService {
       // Types form greys out each section when its switch is off, and the
       // employee encashment screens (web + mobile) hide the request form.
       ...readOrgLeaveSwitches(org.policies),
+      ...(switchedOff.has('module.feature_leave_encashment') && { allowLeaveEncashment: false }),
       // Org's configured IANA timezone (defaults to Asia/Kolkata — see the
       // Organization schema). Needed client-side wherever a user enters a
       // wall-clock time that must be converted to UTC before being sent to

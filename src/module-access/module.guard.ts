@@ -4,7 +4,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@
 import type { Request } from 'express';
 import type { User } from '@prisma/client';
 import { ModuleAccessService } from './module-access.service';
-import { MODULE_LABELS, moduleForPath } from './module-routes';
+import { MODULE_LABELS, SCREEN_SWITCH_LABELS, modulesForPath } from './module-routes';
 
 @Injectable()
 export class ModuleGuard implements CanActivate {
@@ -14,13 +14,15 @@ export class ModuleGuard implements CanActivate {
     const req = context.switchToHttp().getRequest<Request>();
     const user = req.user as User | undefined;
     if (!user?.organizationId) return true;
-    const module = moduleForPath(req.path);
+    const modules = modulesForPath(req.path);
+    if (!modules.length) return true;
+    const disabled = await this.access.disabledFor(user.organizationId);
+    const module = modules.find((m) => disabled.has(m));
     if (!module) return true;
-    if (!(await this.access.disabledFor(user.organizationId)).has(module)) return true;
     throw new ForbiddenException({
       statusCode: 403,
       code: 'MODULE_DISABLED',
-      message: `${MODULE_LABELS[module] ?? 'This module'} is not enabled for your company. Please contact support to turn it on.`,
+      message: `${MODULE_LABELS[module] ?? SCREEN_SWITCH_LABELS[module]?.replace(/^Feature: /, '') ?? 'This module'} is not enabled for your company. Please contact support to turn it on.`,
     });
   }
 }

@@ -7,6 +7,7 @@
 // workArrangement/regularization fields owned by other write paths — see the inline comments throughout
 // for several other ported-behavior and concurrency-safety notes (e.g. sequential writes in
 // executeImportBatch even though Attendance has a unique constraint on (organizationId, employeeId, date)).
+import { ModuleAccessService } from '../module-access/module-access.service';
 import { resolveAttendanceRules, type AttendanceRules } from './attendance-rules';
 import { keepModuleEnabled } from '../module-access/module-gate';
 import { LEAVE_TYPE_CODES } from '../common/reserved-codes';
@@ -27,6 +28,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -596,6 +598,8 @@ export class AttendanceService {
     private readonly auditLogService: AuditLogService,
     // Last, so tests that build the service by position keep working; stamps the selfie of a self punch.
     private readonly selfieStampService: SelfieStampService,
+    // The Control Panel switches (regularization can be turned off there over the company's own setting). Optional for tests.
+    @Optional() private readonly moduleAccess?: ModuleAccessService,
   ) {}
 
   // The core engine — derives an Attendance row for one employee/day from
@@ -4445,7 +4449,12 @@ export class AttendanceService {
       where: { id: organizationId },
       select: { orgPayrollAttendancePrefs: true },
     });
-    return resolveAttendanceRules(org?.orgPayrollAttendancePrefs);
+    const rules = resolveAttendanceRules(org?.orgPayrollAttendancePrefs);
+    // Switched off in the Control Panel: off whatever the company's own setting says.
+    if (rules.regularizationEnabled && (await this.moduleAccess?.disabledFor(organizationId))?.has('module.feature_regularization')) {
+      return { ...rules, regularizationEnabled: false };
+    }
+    return rules;
   }
 
   async getRegularizationWindowDays(organizationId: string): Promise<number> {

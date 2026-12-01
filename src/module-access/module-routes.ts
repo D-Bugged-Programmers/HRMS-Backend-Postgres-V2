@@ -43,6 +43,8 @@ export const ORG_ITEM_LABELS: Record<string, string> = {
   'module.org_email_templates': 'Organization: Email Templates',
   'module.org_data_privacy': 'Organization: Data Privacy & Protection',
   'module.org_audit_logs': 'Organization: Audit Logs',
+  'module.org_custom_fields': 'Organization: Custom Fields',
+  'module.org_access_control': 'Organization: Access Control',
 };
 
 // More menu pages, whole features inside screens, report sections and the mobile app: switched on/off per company in the Control
@@ -55,6 +57,9 @@ export const SCREEN_SWITCH_LABELS: Record<string, string> = {
   'module.menu_approvals': 'Menu: Approvals',
   'module.menu_my_requests': 'Menu: My Requests',
   'module.menu_performance_reviews': 'Menu: Performance Reviews',
+  'module.menu_executive_dashboard': 'Menu: Executive Dashboard',
+  'module.menu_hr_overview': 'Menu: HR Overview',
+  'module.menu_my_team': 'Menu: My Team',
   // Features inside screens
   'module.feature_overtime': 'Feature: Overtime',
   'module.feature_flexible_shift': 'Feature: Flexible shifts in work schedules',
@@ -62,6 +67,11 @@ export const SCREEN_SWITCH_LABELS: Record<string, string> = {
   'module.feature_bulk_employee_upload': 'Feature: Bulk Excel upload of employees',
   'module.feature_certificate_email': 'Feature: Emailing Form 130 / Form 16 to employees',
   'module.feature_payslip_download': 'Feature: Payslip download and print',
+  // These four also override the company's own setting (Organization Settings) and refuse their API requests when off.
+  'module.feature_wfh': 'Feature: Work From Home',
+  'module.feature_regularization': 'Feature: Attendance regularization',
+  'module.feature_comp_off': 'Feature: Comp-off',
+  'module.feature_leave_encashment': 'Feature: Leave encashment',
   // Report sections
   'module.report_payroll_compliance': 'Reports: Payroll & Compliance section',
   'module.report_operations': 'Reports: Operations section',
@@ -92,6 +102,22 @@ const SEGMENTS: Record<string, string[]> = {
 };
 
 const BY_SEGMENT = new Map(Object.entries(SEGMENTS).flatMap(([mod, segs]) => segs.map((s) => [s, mod] as const)));
+
+/**
+ * Every switch a request path falls under: its module, plus a feature switch for the parts of a module that can be turned
+ * off on their own (Work From Home and regularization inside Attendance; comp-off and leave encashment inside Leave).
+ * The regularization settings route stays open, so the apps can still learn that regularization is off.
+ */
+export function modulesForPath(path: string): string[] {
+  const base = moduleForPath(path);
+  const parts = path.split('?')[0].split('/').filter(Boolean);
+  const out = base ? [base] : [];
+  if (parts[0] === 'attendance' && parts[1] === 'work-arrangement') out.push('module.feature_wfh');
+  if (parts[0] === 'attendance' && parts[1] === 'regularization' && parts[2] !== 'settings') out.push('module.feature_regularization');
+  if (parts[0] === 'comp-offs') out.push('module.feature_comp_off');
+  if (parts[0] === 'leave-encashments') out.push('module.feature_leave_encashment');
+  return out;
+}
 
 /** The module a request path belongs to, or null for core routes. `/employees/:id/letters` is Documents and letters. */
 export function moduleForPath(path: string): string | null {
