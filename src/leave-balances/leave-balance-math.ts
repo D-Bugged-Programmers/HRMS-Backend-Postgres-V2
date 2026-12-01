@@ -52,7 +52,8 @@ export function isPeriodicForYear(
 /**
  * The upfront credit for a leave year of any length (12 months, or the extended 15 months of a transition):
  * `quota x monthsCounted / 12`, where the months counted run from the joining date's first counted month (the 15th rule)
- * for someone who joined inside the year and prorates, and from the year's start for everyone else. For a 12-month year
+ * for someone who joined inside the year, and from the year's start for everyone else. A type that does not prorate gets
+ * exactly its quota. For a 12-month year
  * this is exactly computeUpfrontCredit.
  */
 export function computeUpfrontCreditInYear(
@@ -67,10 +68,13 @@ export function computeUpfrontCreditInYear(
   ) {
     return 0;
   }
+  // A type that is not prorated is a fixed number of days per leave year: exactly its quota, even in the longer year of
+  // a leave-year change (only prorated types are scaled to the months counted).
+  if (!shouldProrateOnJoining(leaveType)) return leaveType.annualQuota;
   const joinedInside =
     joiningDateStr >= bounds.start && joiningDateStr <= bounds.end;
   const counted =
-    joinedInside && shouldProrateOnJoining(leaveType)
+    joinedInside
       ? Math.max(
           0,
           bounds.months -
