@@ -133,6 +133,7 @@ import {
   hasNoAttendedDay,
   lastCountedDay,
   missingOffDayRows,
+  missingAlwaysPresentRows,
   offDayCalendar,
   splitLeavesAroundOffDays,
   absenceSandwichedDates,
@@ -813,11 +814,18 @@ export class PayrollService {
     }));
     // Approving a leave stamps ON_LEAVE on its weekends/holidays too; without the sandwich rule those go back to being
     // paid off days.
-    const keptRows = dropLeaveRowsOnOffDays(
-      elapsedAttendanceRows,
-      calendar,
-      leaveInputs,
-    );
+    // An "always present" employee's working days with no row are Present, not Loss of Pay.
+    const keptRows = [
+      ...dropLeaveRowsOnOffDays(elapsedAttendanceRows, calendar, leaveInputs),
+      ...missingAlwaysPresentRows(
+        employee,
+        calendar,
+        employed.from,
+        employed.to,
+        new Set(elapsedAttendanceRows.map((r) => r.date)),
+        elapsedLeaveRows,
+      ),
+    ];
     const leaves: LeaveRowWithSandwich[] = splitLeavesAroundOffDays(
       leaveInputs,
       calendar,

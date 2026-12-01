@@ -6,6 +6,7 @@ import {
   employmentWindow,
   hasNoAttendedDay,
   missingOffDayRows,
+  missingAlwaysPresentRows,
   monthBounds,
   offDayCalendar,
   splitLeavesAroundOffDays,
@@ -423,5 +424,21 @@ describe('absence sandwich rule', () => {
       { startDate: '2026-09-11', endDate: '2026-09-11', isHalfDay: false, leaveType: { isPaid: true, salaryImpactPercent: 100 } },
     ];
     expect(absenceSandwichedDates(absentAround, paidLeave, cal, '2026-09-01', '2026-09-30', on).has('2026-09-12')).toBe(false);
+  });
+});
+
+describe('missingAlwaysPresentRows', () => {
+  // Nov 2026: Sundays 1, 8, 15, 22, 29; holiday on the 10th.
+  const calendar = offDayCalendar('2026-11-01', '2026-11-30', [0], ['2026-11-10']);
+  const on = { alwaysPresent: true, alwaysPresentFrom: '2026-11-05' };
+
+  it('fills unrecorded working days from the effective date, skipping off days, leave and recorded days', () => {
+    const rows = missingAlwaysPresentRows(on, calendar, '2026-11-01', '2026-11-12', new Set(['2026-11-06']), [{ startDate: '2026-11-11', endDate: '2026-11-11' }]);
+    expect(rows.map((r) => r.date)).toEqual(['2026-11-05', '2026-11-07', '2026-11-09', '2026-11-12']);
+    expect(rows.every((r) => r.status === AttendanceStatus.PRESENT)).toBe(true);
+  });
+
+  it('adds nothing when the setting is off', () => {
+    expect(missingAlwaysPresentRows({ alwaysPresent: false, alwaysPresentFrom: null }, calendar, '2026-11-01', '2026-11-30', new Set(), [])).toEqual([]);
   });
 });

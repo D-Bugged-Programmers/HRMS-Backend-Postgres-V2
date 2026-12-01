@@ -148,6 +148,31 @@ export function missingOffDayRows(
 }
 
 /**
+ * Present rows for the working days of an "always present" employee that have no attendance row (the daily job did not
+ * run for them, or the setting was turned on after they passed). Starts at the setting's effective date; skips weekly
+ * offs, holidays and days inside a leave, which are paid by their own rules.
+ */
+export function missingAlwaysPresentRows(
+  person: { alwaysPresent: boolean; alwaysPresentFrom: string | null },
+  calendar: OffDayCalendar,
+  from: string,
+  to: string,
+  existingDates: Set<string>,
+  leaves: { startDate: string; endDate: string }[],
+): SyntheticOffDayRow[] {
+  if (!person.alwaysPresent) return [];
+  const start = person.alwaysPresentFrom && person.alwaysPresentFrom > from ? person.alwaysPresentFrom : from;
+  if (start > to) return [];
+  const rows: SyntheticOffDayRow[] = [];
+  for (const date of enumerateDateStrings(start, to)) {
+    if (existingDates.has(date) || calendar.weeklyOffDates.has(date) || calendar.holidayDates.has(date)) continue;
+    if (leaves.some((l) => l.startDate <= date && date <= l.endDate)) continue;
+    rows.push({ status: AttendanceStatus.PRESENT, isLate: false, date });
+  }
+  return rows;
+}
+
+/**
  * True when the employee has at least one working day in [from, to] but did not work on, or take paid leave on, any of
  * them. Weekly offs and holidays between absences are then not paid: a person who never came in all month is not paid
  * for the Saturdays and Sundays of that month. A window with no working day at all (the first days of a joiner's or a
