@@ -6276,6 +6276,8 @@ export class AttendanceService {
         const yesterday = yesterdayInOrgTz(org.timezone, now);
         // Written now, announced at 08:00 org-local time by sendMorningAbsenceNotices.
         await this.notifyAbsentees({ date: yesterday }, org.id, true);
+        // Absent several working days in a row without leave (attendance rules): HR / Admin and the manager are told.
+        await this.alertAbsenceStreaks(org.id, yesterday);
       } catch (err) {
         this.logger.error(
           `markYesterdayAbsences failed for org ${org.id}`,
