@@ -196,6 +196,9 @@ const ATTENDANCE_LIST_EMPLOYEE_SELECT = {
   profileImage: true,
   workLocation: true,
   department: { include: { workLocation: true } },
+  // Lets the list label the days filled in by the employee's "always present" setting as Default Present.
+  alwaysPresent: true,
+  alwaysPresentFrom: true,
 } satisfies Prisma.UserSelect;
 type AttendanceListEmployee = Prisma.UserGetPayload<{
   select: typeof ATTENDANCE_LIST_EMPLOYEE_SELECT;
@@ -213,6 +216,8 @@ function slimListEmployee(e: AttendanceListEmployee) {
     employeeId: e.employeeId,
     workLocation: slimWorkLocation(e.workLocation),
     department: e.department ? { id: e.department.id, name: e.department.name, workLocation: slimWorkLocation(e.department.workLocation) } : null,
+    alwaysPresent: e.alwaysPresent,
+    alwaysPresentFrom: e.alwaysPresentFrom,
   };
 }
 
