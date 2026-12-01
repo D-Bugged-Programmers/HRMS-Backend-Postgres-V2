@@ -2020,6 +2020,20 @@ export class EmployeesService {
       }
     }
 
+    // A change to what decides who a leave type applies to (department, category, gender, location, grade, status,
+    // confirmation, joining date): this year's balances follow each leave type's own rules again.
+    const eligibilityMoved = (['departmentId', 'employeeType', 'gender', 'workLocationId', 'gradeLevel', 'employmentStatus', 'confirmationDate', 'joiningDate'] as const).some((f) => {
+      const next = (clean as Record<string, unknown>)[f];
+      return next !== undefined && JSON.stringify(next) !== JSON.stringify((before as Record<string, unknown>)[f]);
+    });
+    if (eligibilityMoved) {
+      try {
+        await this.leaveBalanceService.recheckEmployeeEligibility(id, organizationId);
+      } catch (err) {
+        this.logger.warn(`Leave eligibility recheck for ${id} failed: ${(err as Error).message}`);
+      }
+    }
+
     if (trackingChange !== undefined && this.fieldTracking) {
       await this.fieldTracking.setEnabled(actor as never, [id], trackingChange);
     }

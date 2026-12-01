@@ -244,6 +244,97 @@ export class LeaveBalanceService {
   }
 
   /**
+   * After a leave type's eligibility rules change (departments, categories, genders, locations, grades, service
+   * months, credit on confirmation): this year's balances follow the new rules. A balance of someone no longer eligible
+   * is removed only when nothing has touched it (no leave taken, pending, encashed, carried in, adjusted or accrued);
+   * it is created again, with the credit their joining date earns, once they qualify. A balance already in use is kept
+   * as it is. Newly eligible employees are credited straight away. Per-cycle types keep earning below the minimum
+   * service (that rule gates applying, as in the accrual run), so it does not remove their balances.
+   */
+  async recheckEligibility(
+    leaveType: LeaveType,
+    organizationId: string,
+    // Limits the recheck to these people (one employee's details were edited).
+    employeeIds?: string[],
+  ): Promise<{ removed: number; keptInUse: number; added: number }> {
+    if (
+      leaveType.allocationType === AllocationType.NONE ||
+      leaveType.allocationType === AllocationType.UNLIMITED ||
+      leaveType.allocationType === AllocationType.EVENT_BASED
+    ) {
+      return { removed: 0, keptInUse: 0, added: 0 };
+    }
+    const cfg = await getLeaveYearConfig(this.scopedPrisma, organizationId);
+    const orgRow = await this.scopedPrisma.organization.findFirst({
+      where: { id: organizationId },
+      select: { timezone: true },
+    });
+    const year = currentLeaveYear(todayInOrgTz(orgRow?.timezone ?? 'Asia/Kolkata'), cfg);
+    const rule = isPeriodicForYear(leaveType, year)
+      ? { ...leaveType, minServiceMonths: 0, maxServiceMonths: null }
+      : leaveType;
+    const rows = await this.scopedPrisma.leaveBalance.findMany({
+      where: { organizationId, leaveTypeId: leaveType.id, year, ...(employeeIds && { employeeId: { in: employeeIds } }) },
+    });
+    const employees = await this.scopedPrisma.user.findMany({
+      where: { organizationId, id: { in: employeeIds ?? rows.map((r) => r.employeeId) } },
+      select: {
+        id: true,
+        joiningDate: true,
+        departmentId: true,
+        employeeType: true,
+        gender: true, employmentStatus: true, workLocationId: true, gradeLevel: true, department: { select: { workLocationId: true } }, confirmationDate: true,
+      },
+    });
+    const byId = new Map(employees.map((e) => [e.id, e]));
+    const untouched = (r: (typeof rows)[number]) =>
+      !r.availed && !r.pending && !r.encashed && !r.opening && !r.adjusted && !r.carriedForwardOut && r.lastAccrualPeriod === null;
+    const ineligible = rows.filter((r) => {
+      const e = byId.get(r.employeeId);
+      return e && !isEligible(rule, e);
+    });
+    const toRemove = ineligible.filter(untouched);
+    if (toRemove.length > 0) {
+      await this.scopedPrisma.leaveBalance.deleteMany({
+        where: { organizationId, id: { in: toRemove.map((r) => r.id) } },
+      });
+    }
+    // Rows of eligible people before seeding, so `added` counts only the new ones.
+    const before = rows.length - ineligible.length;
+    let added = 0;
+    if (leaveType.isActive && employeeIds) {
+      // Credit this type to the listed people who now qualify and have no balance yet (active, already joined).
+      const now = new Date();
+      const have = new Set(rows.map((r) => r.employeeId));
+      const people = await this.scopedPrisma.user.findMany({
+        where: { organizationId, id: { in: employeeIds }, isActive: true, role: { in: ACCRUAL_ELIGIBLE_ROLES } },
+        select: { id: true, joiningDate: true, departmentId: true, employeeType: true, gender: true, employmentStatus: true, workLocationId: true, gradeLevel: true, department: { select: { workLocationId: true } }, confirmationDate: true },
+      });
+      const fresh = people.filter((e) => !have.has(e.id) && e.joiningDate <= now && isEligible(leaveType, e));
+      if (fresh.length > 0) {
+        await this.ensureBalanceRowsBulk(fresh.map((e) => ({ employeeId: e.id, leaveTypeId: leaveType.id })), year, organizationId, fresh, [leaveType]);
+        added = fresh.length;
+      }
+    } else if (leaveType.isActive) {
+      added = Math.max(0, (await this.seedBalancesForNewType(leaveType, organizationId)).rows - before);
+    }
+    return { removed: toRemove.length, keptInUse: ineligible.length - toRemove.length, added };
+  }
+
+  /** One employee's details changed (department, category, gender, location, grade, confirmation...): recheck every leave type for them. */
+  async recheckEmployeeEligibility(employeeId: string, organizationId: string) {
+    const types = await this.scopedPrisma.leaveType.findMany({ where: { organizationId, isActive: true } });
+    const total = { removed: 0, keptInUse: 0, added: 0 };
+    for (const t of types) {
+      const r = await this.recheckEligibility(t, organizationId, [employeeId]);
+      total.removed += r.removed;
+      total.keptInUse += r.keptInUse;
+      total.added += r.added;
+    }
+    return total;
+  }
+
+  /**
    * Get-or-create for (employee, leaveType, year). Must be called with a
    * transaction client so this is atomic under concurrent callers, same
    * reasoning as EmployeeIdService.generate.

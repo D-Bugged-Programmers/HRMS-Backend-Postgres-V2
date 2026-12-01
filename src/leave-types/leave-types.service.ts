@@ -56,6 +56,22 @@ function assertDurationRange(rules?: { minDurationDays?: number | null; maxDurat
   }
 }
 
+// The rules that decide who a leave type applies to (see leave-eligibility.ts).
+const ELIGIBILITY_FIELDS = [
+  'applicableDepartments',
+  'applicableEmployeeTypes',
+  'applicableGenders',
+  'applicableWorkLocations',
+  'applicableGrades',
+  'minServiceMonths',
+  'maxServiceMonths',
+] as const;
+const creditOnConfirmation = (t: LeaveType) => !!(t.rules as { creditOnConfirmation?: boolean } | null)?.creditOnConfirmation;
+const eligibilityChanged = (a: LeaveType, b: LeaveType) =>
+  ELIGIBILITY_FIELDS.some((f) => JSON.stringify(a[f]) !== JSON.stringify(b[f])) ||
+  creditOnConfirmation(a) !== creditOnConfirmation(b) ||
+  (!a.isActive && b.isActive);
+
 @Injectable()
 export class LeaveTypesService {
   private readonly logger = new Logger(LeaveTypesService.name);
@@ -601,12 +617,22 @@ export class LeaveTypesService {
 
     const updated = await this.findByIdOrThrow(id, organizationId);
     await this.accrueAfterSave(updated, actorId, organizationId);
+    // Who the type applies to changed: this year's balances follow the new rules (see recheckEligibility).
+    let eligibilityRecheck: { removed: number; keptInUse: number; added: number } | undefined;
+    if (eligibilityChanged(existing, updated)) {
+      try {
+        eligibilityRecheck = await this.leaveBalanceService.recheckEligibility(updated, organizationId);
+      } catch (err) {
+        this.logger.error(`Rechecking balances for ${updated.code} failed: ${err instanceof Error ? err.message : err}`);
+      }
+    }
     await this.auditPolicyChange(
       existing,
       updated,
       rowsReconciled,
       actorId,
       organizationId,
+      eligibilityRecheck,
     );
     return updated;
   }
@@ -621,14 +647,14 @@ export class LeaveTypesService {
     rowsReconciled: number,
     actorId: string | undefined,
     organizationId: string,
+    eligibilityRecheck?: { removed: number; keptInUse: number; added: number },
   ) {
     if (!actorId) return;
     const fields = [
+      ...ELIGIBILITY_FIELDS,
       'allocationType',
       'annualQuota',
       'prorateOnJoining',
-      'minServiceMonths',
-      'maxServiceMonths',
       'carryForward',
       'negativeBalance',
       'encashment',
@@ -640,6 +666,9 @@ export class LeaveTypesService {
         changes[f] = { from: before[f], to: after[f] };
       }
     }
+    if (creditOnConfirmation(before) !== creditOnConfirmation(after)) {
+      changes.creditOnConfirmation = { from: creditOnConfirmation(before), to: creditOnConfirmation(after) };
+    }
     if (Object.keys(changes).length === 0) return;
     await this.auditLogService.log({
       actorId,
@@ -647,7 +676,7 @@ export class LeaveTypesService {
       module: 'LEAVE',
       organizationId,
       targetId: after.id,
-      details: { leaveType: after.code, changes, rowsReconciled },
+      details: { leaveType: after.code, changes, rowsReconciled, ...(eligibilityRecheck && { eligibilityRecheck }) },
     });
   }
 

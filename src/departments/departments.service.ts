@@ -11,7 +11,9 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { LeaveBalanceService } from '../leave-balances/leave-balance.service';
 import { Prisma, Role } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
@@ -46,7 +48,20 @@ export class DepartmentsService {
     @Inject(PRISMA_CLIENT) private readonly scopedPrisma: ExtendedPrismaClient,
     private readonly auditLogService: AuditLogService,
     private readonly attendanceService: AttendanceService,
+    @Optional() private readonly leaveBalanceService?: LeaveBalanceService,
   ) {}
+
+  // People moved into a department: leave types set for particular departments now apply or stop applying to them.
+  private async recheckLeaveFor(employeeIds: string[], organizationId: string) {
+    if (!this.leaveBalanceService) return;
+    for (const employeeId of employeeIds) {
+      try {
+        await this.leaveBalanceService.recheckEmployeeEligibility(employeeId, organizationId);
+      } catch {
+        // Best effort: the balance list re-creates what is missing on its next read.
+      }
+    }
+  }
 
   async create(
     dto: CreateDepartmentDto,
@@ -377,6 +392,7 @@ export class DepartmentsService {
             }),
           ]),
     ]);
+    if (!NON_DEMOTABLE_ROLES.includes(user.role) && user.departmentId !== id) await this.recheckLeaveFor([userId], organizationId);
 
     return this.scopedPrisma.department.findFirstOrThrow({
       where: { id, organizationId },
@@ -390,6 +406,7 @@ export class DepartmentsService {
       where: { id: { in: dto.employeeIds }, organizationId },
       data: { departmentId: id },
     });
+    await this.recheckLeaveFor(dto.employeeIds, organizationId);
     return { message: `${count} employee(s) mapped to ${department.name}` };
   }
 

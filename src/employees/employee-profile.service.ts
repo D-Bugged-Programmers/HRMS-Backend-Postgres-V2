@@ -20,7 +20,9 @@ import {
   Injectable,
   NotFoundException,
   Logger,
+  Optional,
 } from '@nestjs/common';
+import { LeaveBalanceService } from '../leave-balances/leave-balance.service';
 import {
   EmployeeDocument,
   EmployeeDocumentCategory,
@@ -113,6 +115,7 @@ export class EmployeeProfileService {
     private readonly emailTemplatesService: EmailTemplatesService,
     private readonly privacyAudit: PrivacyAuditService,
     private readonly lettersService: LettersService,
+    @Optional() private readonly leaveBalanceService?: LeaveBalanceService,
   ) {}
 
   private async findEmployeeOrThrow(id: string, organizationId: string) {
@@ -976,6 +979,16 @@ export class EmployeeProfileService {
         },
       }),
     ]);
+
+    // Confirmed (and moved to Permanent) or extended: leave types credited only after confirmation, or set for a
+    // category, now apply or stop applying - this year's balances follow their rules.
+    if (this.leaveBalanceService) {
+      try {
+        await this.leaveBalanceService.recheckEmployeeEligibility(id, organizationId);
+      } catch (err) {
+        this.logger.warn(`Leave eligibility recheck for ${id} failed: ${(err as Error).message}`);
+      }
+    }
 
     await this.timelineService.logEvent({
       organizationId,
