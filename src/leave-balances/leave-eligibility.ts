@@ -63,45 +63,49 @@ function matchesListFilter(list: unknown, value: string | null): boolean {
   return list.includes(value);
 }
 
+/**
+ * Why this person does not get this leave type (null = they do). Same rules, in the same order, as isEligible - it is
+ * the plain-words reason shown where a balance is missing (e.g. the Leave Balances page).
+ */
+export function notEligibleReason(
+  leaveType: EligibilityLeaveType,
+  employee: EligibilityEmployee,
+  asOf: Date = new Date(),
+): string | null {
+  const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x).toLowerCase()).join(', ') : '');
+  if (!matchesListFilter(leaveType.applicableDepartments, employee.departmentId)) return 'Applies only to certain departments';
+  if (!matchesListFilter(leaveType.applicableEmployeeTypes, employee.employeeType)) {
+    return `Applies only to ${list(leaveType.applicableEmployeeTypes)} employees (this person is ${String(employee.employeeType).toLowerCase()})`;
+  }
+  if (!matchesListFilter(leaveType.applicableGenders, employee.gender)) {
+    return `Applies only to ${list(leaveType.applicableGenders)} employees${employee.gender ? '' : ' (gender not recorded)'}`;
+  }
+  if (employee.workLocationId !== undefined || employee.department !== undefined) {
+    const location = employee.workLocationId ?? employee.department?.workLocationId ?? null;
+    if (!matchesListFilter(leaveType.applicableWorkLocations, location)) return 'Applies only to certain work locations';
+  }
+  if (employee.gradeLevel !== undefined && !matchesListFilter(leaveType.applicableGrades, employee.gradeLevel)) {
+    return 'Applies only to certain grades';
+  }
+  // Credited on confirmation (e.g. Privilege Leave): nothing while still on probation; once confirmed, the usual
+  // pro-rata from the joining date applies.
+  if ((leaveType.rules as { creditOnConfirmation?: boolean } | null)?.creditOnConfirmation && !isConfirmed(employee)) {
+    return 'Credited only after confirmation';
+  }
+  const service = monthsOfService(employee.joiningDate, asOf);
+  if (service < leaveType.minServiceMonths) {
+    return `Needs ${leaveType.minServiceMonths} month${leaveType.minServiceMonths === 1 ? '' : 's'} of service (has ${service})`;
+  }
+  if (leaveType.maxServiceMonths !== null && service > leaveType.maxServiceMonths) {
+    return `Only for the first ${leaveType.maxServiceMonths} months of service (has ${service})`;
+  }
+  return null;
+}
+
 export function isEligible(
   leaveType: EligibilityLeaveType,
   employee: EligibilityEmployee,
   asOf: Date = new Date(),
 ): boolean {
-  if (
-    !matchesListFilter(leaveType.applicableDepartments, employee.departmentId)
-  ) {
-    return false;
-  }
-  if (
-    !matchesListFilter(leaveType.applicableEmployeeTypes, employee.employeeType)
-  ) {
-    return false;
-  }
-  if (!matchesListFilter(leaveType.applicableGenders, employee.gender)) {
-    return false;
-  }
-  if (employee.workLocationId !== undefined || employee.department !== undefined) {
-    const location = employee.workLocationId ?? employee.department?.workLocationId ?? null;
-    if (!matchesListFilter(leaveType.applicableWorkLocations, location)) return false;
-  }
-  if (employee.gradeLevel !== undefined && !matchesListFilter(leaveType.applicableGrades, employee.gradeLevel)) {
-    return false;
-  }
-
-  // Credited on confirmation (e.g. Privilege Leave): nothing while still on probation; once confirmed, the usual
-  // pro-rata from the joining date applies.
-  if ((leaveType.rules as { creditOnConfirmation?: boolean } | null)?.creditOnConfirmation && !isConfirmed(employee)) {
-    return false;
-  }
-  const service = monthsOfService(employee.joiningDate, asOf);
-  if (service < leaveType.minServiceMonths) return false;
-  if (
-    leaveType.maxServiceMonths !== null &&
-    service > leaveType.maxServiceMonths
-  ) {
-    return false;
-  }
-
-  return true;
+  return notEligibleReason(leaveType, employee, asOf) === null;
 }

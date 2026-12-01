@@ -32,7 +32,7 @@ import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { deptScopedEmployeeIds, isScopedReviewer } from '../common/dept-scope';
 import { LeaveBalanceService } from '../leave-balances/leave-balance.service';
-import { isEligible } from '../leave-balances/leave-eligibility';
+import { isEligible, notEligibleReason } from '../leave-balances/leave-eligibility';
 import { CompOffService } from '../comp-offs/comp-off.service';
 import { LEAVE_TYPE_CODES } from '../common/reserved-codes';
 import {
@@ -891,6 +891,8 @@ export class LeaveTrackerService {
       department: string | null;
       designation: string;
       isActive: boolean;
+      // Leave types with a quota but no balance for this person, and why.
+      leaveBalanceGaps: { leaveTypeCode: string; reason: string }[];
       leaveBalances: {
         leaveTypeCode: string;
         leaveTypeName: string;
@@ -1029,6 +1031,17 @@ export class LeaveTrackerService {
         designation: employee.designation,
         isActive: employee.isActive,
         leaveBalances,
+        // Leave types that have a quota but no balance for this person, and why (shown instead of a bare "-").
+        leaveBalanceGaps: activeLeaveTypes.flatMap((lt) => {
+          if (
+            lt.code === LEAVE_TYPE_CODES.COMPOFF ||
+            lt.allocationType === AllocationType.NONE ||
+            lt.allocationType === AllocationType.UNLIMITED ||
+            BALANCE_PAGE_HIDDEN_CODES.has(lt.code)
+          ) return [];
+          const reason = notEligibleReason(lt, employee);
+          return reason ? [{ leaveTypeCode: lt.code, reason }] : [];
+        }),
         compOffAvailable,
         compOffEarned: compOffLedgerByEmployee.get(employee.id)?.earned ?? 0,
         compOffUsed: compOffLedgerByEmployee.get(employee.id)?.used ?? 0,
