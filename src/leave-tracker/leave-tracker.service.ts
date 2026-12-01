@@ -402,6 +402,16 @@ export class LeaveTrackerService {
       }
     }
 
+    // Late check-in / early check-out on a day that was worked: the cell keeps its code and gets a small L / E badge.
+    const punctuality: Record<string, Record<number, { late?: true; early?: true }>> = {};
+    for (const row of attendanceRows) {
+      if (!row.isLate && !row.isEarlyOut) continue;
+      if (!onBooks(row.employeeId, row.date)) continue;
+      const day = Number(row.date.slice(8, 10));
+      if (!WORKED.has(cells[row.employeeId]?.[day] ?? '')) continue;
+      (punctuality[row.employeeId] ??= {})[day] = { ...(row.isLate && { late: true as const }), ...(row.isEarlyOut && { early: true as const }) };
+    }
+
     // Each person's own weekly offs (their department's shift, else the organisation's default - not always Saturday and
     // Sunday) are shown as Weekly Off from their joining date, even before the nightly job has written the row. A
     // working day strictly before today, on or after the joining date, with no Attendance row at all — no punch, no
@@ -468,6 +478,8 @@ export class LeaveTrackerService {
       pending,
       // Holidays that were worked (employee id -> day -> holiday name), so clients can mark them.
       workedHoliday,
+      // Late check-in / early check-out (employee id -> day -> { late, early }), so clients can mark them.
+      punctuality,
       hours,
       minutes,
     };
