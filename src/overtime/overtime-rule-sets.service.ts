@@ -21,6 +21,7 @@ import {
   pickRuleSet,
   sanitizeRuleSetPolicy,
   sanitizeRuleSetRates,
+  fixedHourlyAmountOf,
 } from './overtime-rule-sets';
 import { SaveOvertimeRuleSetDto } from './dto/overtime-rule-set.dto';
 import { orgToday } from '../common/org-today';
@@ -58,7 +59,17 @@ export class OvertimeRuleSetsService {
       const hit = pickRuleSet(sets, p, today);
       if (hit) reach.set(hit.id, (reach.get(hit.id) ?? 0) + 1);
     }
-    return sets.map((s) => ({ ...s, peopleCovered: reach.get(s.id) ?? 0 }));
+    // A set paying a fixed amount per hour only reaches payslips through OT_FIXED_PAY: flag it when the company's Overtime
+    // Pay formula has been changed and no longer adds it.
+    const otPay = sets.some((x) => fixedHourlyAmountOf(x) !== null)
+      ? await this.db.salaryComponent.findFirst({ where: { organizationId, code: 'OVERTIME_PAY' }, select: { formula: true } })
+      : null;
+    const formulaMissesFixed = !!otPay && !(otPay.formula ?? '').includes('OT_FIXED_PAY');
+    return sets.map((s) => ({
+      ...s,
+      peopleCovered: reach.get(s.id) ?? 0,
+      fixedPayNotInFormula: formulaMissesFixed && fixedHourlyAmountOf(s) !== null,
+    }));
   }
 
   private async checked(dto: SaveOvertimeRuleSetDto, organizationId: string) {

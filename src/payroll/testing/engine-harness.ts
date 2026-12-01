@@ -278,6 +278,8 @@ export function makeEngine(world: World, today: string) {
     attendance: model(() => world.attendance),
     leave: model(() => world.leaves),
     overtimeRecord: model(() => world.overtime),
+    // No overtime rule sets: everyone is paid from their salary.
+    overtimeRuleSet: model(() => ((world as { overtimeRuleSets?: Row[] }).overtimeRuleSets ?? [])),
     holiday: model(() =>
       world.holidays.map((h) => ({
         isActive: true,

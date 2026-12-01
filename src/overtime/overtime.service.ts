@@ -89,6 +89,7 @@ import { EmployeeTimelineService } from '../employee-timeline/employee-timeline.
 import {
   applyRuleSetPolicy,
   applyRuleSetRates,
+  fixedHourlyAmountOf,
   pickRuleSet,
   type RuleSetPerson,
 } from './overtime-rule-sets';
@@ -910,10 +911,12 @@ export class OvertimeService {
         limitOf.set(r.id, approverDayLimit(policy));
       }
     }
+    const fixedOf = await this.fixedRatesFor(organizationId, page.data);
     return {
       ...page,
       data: page.data.map((r) => {
         const basic = basics.get(r.employeeId);
+        const fixedHourlyAmount = fixedOf.get(r.id) ?? null;
         const punches = punchesOf.get(`${r.employeeId}|${r.date}`);
         return {
           ...r,
@@ -927,12 +930,27 @@ export class OvertimeService {
           estimatedAmount:
             r.status !== OvertimeStatus.REJECTED &&
             canSeePay(r.employeeId) &&
-            basic !== undefined
-              ? estimateOvertimeAmount(r, basic, rate)
+            (basic !== undefined || (fixedHourlyAmount !== null && !r.payDays))
+              ? estimateOvertimeAmount({ ...r, fixedHourlyAmount }, basic ?? 0, rate)
               : null,
         };
       }),
     };
+  }
+
+  // Each record's fixed amount per hour from the person's overtime rule set on that date (null = paid from salary).
+  private async fixedRatesFor(organizationId: string, records: { id: string; employeeId: string; date: string }[]) {
+    const out = new Map<string, number | null>();
+    if (!records.length) return out;
+    const sets = await this.scopedPrisma.overtimeRuleSet.findMany({ where: { organizationId, isActive: true } });
+    if (!sets.some((s) => fixedHourlyAmountOf(s) !== null)) return out;
+    const people = await this.scopedPrisma.user.findMany({
+      where: { organizationId, id: { in: [...new Set(records.map((r) => r.employeeId))] } },
+      select: { id: true, departmentId: true, employeeType: true, designation: true },
+    });
+    const byId = new Map(people.map((p) => [p.id, p]));
+    for (const r of records) out.set(r.id, fixedHourlyAmountOf(pickRuleSet(sets, byId.get(r.employeeId) ?? { id: r.employeeId }, r.date)));
+    return out;
   }
 
   // One month's overtime pay per person (Admin / HR): what the approved records come to, and what is actually on the
@@ -974,18 +992,19 @@ export class OvertimeService {
       ).find((e) => e.code === OVERTIME_PAY_CODE);
       onPayslip.set(run.employeeId, Number(line?.amount) || 0);
     }
+    const fixedOf = await this.fixedRatesFor(organizationId, records);
     const rows = ids.map((id) => {
-      const mine = records.filter((r) => r.employeeId === id);
+      const mine = records.filter((r) => r.employeeId === id).map((r) => ({ ...r, fixedHourlyAmount: fixedOf.get(r.id) ?? null }));
       const basic = basics.get(id);
       return {
         employee: mine[0].employee,
         approvedHours:
           Math.round(mine.reduce((a, r) => a + r.hours, 0) * 100) / 100,
         estimatedAmount:
-          basic === undefined
+          basic === undefined && !mine.every((r) => r.fixedHourlyAmount && !r.payDays)
             ? null
             : Math.round(
-                mine.reduce((a, r) => a + estimateOvertimeAmount(r, basic, rate), 0) *
+                mine.reduce((a, r) => a + estimateOvertimeAmount(r, basic ?? 0, rate), 0) *
                   100,
               ) / 100,
         onPayslip: onPayslip.has(id) ? (onPayslip.get(id) as number) : null,

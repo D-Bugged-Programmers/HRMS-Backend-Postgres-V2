@@ -20,6 +20,7 @@ import { RedisCacheModule } from './common/redis-cache.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './prisma/prisma.module';
+import { AppVersionModule } from './app-version/app-version.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { OrganizationsModule } from './organizations/organizations.module';
@@ -127,6 +128,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
     // leave expiry, missing documents, tax declaration, exit clearance).
     ScheduleModule.forRoot(),
     PrismaModule,
+    AppVersionModule,
     RedisCacheModule,
     AuthModule,
     UsersModule,

@@ -216,6 +216,13 @@ export function sanitizeRuleSetRates(
     bad('rates must be an object.');
   const o = raw as Record<string, unknown>;
   const out: Record<string, number> = {};
+  // A fixed amount per overtime hour (in place of the salary-based hourly rate); blank = salary-based.
+  const fixed = o.fixedHourlyAmount;
+  if (fixed !== undefined && fixed !== null && fixed !== '') {
+    if (typeof fixed !== 'number' || !Number.isFinite(fixed) || fixed <= 0 || fixed > 100000)
+      bad('Fixed amount per hour must be an amount above 0 (up to 1,00,000).');
+    out.fixedHourlyAmount = Math.round((fixed as number) * 100) / 100;
+  }
   for (const k of RATE_KEYS) {
     const v = o[k];
     if (v === undefined || v === null || v === '') continue;
@@ -228,4 +235,10 @@ export function sanitizeRuleSetRates(
     out[k] = v as number;
   }
   return Object.keys(out).length ? out : null;
+}
+
+/** The rule set's fixed amount per overtime hour, or null when its people are paid from their salary (the default). */
+export function fixedHourlyAmountOf(set: Pick<RuleSetRow, 'rates'> | null): number | null {
+  const v = set?.rates && typeof set.rates === 'object' ? (set.rates as Record<string, unknown>).fixedHourlyAmount : undefined;
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
 }

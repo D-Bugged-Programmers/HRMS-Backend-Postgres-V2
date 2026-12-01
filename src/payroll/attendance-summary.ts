@@ -51,6 +51,9 @@ export interface OvertimeRowLike {
   // Set when a weekend/holiday record was compensated in whole days instead of hours (see OvertimeRecord).
   compensationKey?: string | null;
   payDays?: number;
+  // The person's overtime rule set pays a fixed amount per hour: this record is paid hours x multiplier x this amount
+  // (OT_FIXED_PAY) instead of through the salary-based hourly rate (OT_WEIGHTED_HOURS).
+  fixedHourlyAmount?: number | null;
 }
 
 export interface AttendanceSummary {
@@ -67,6 +70,8 @@ export interface AttendanceSummary {
   // Σ payDays over approved weekend/holiday records that were compensated in whole days (OT_DAY_PAY_DAYS). Those
   // records are paid by the day, so they are left out of overtimeWeightedHours.
   overtimeDayPayDays: number;
+  // Money for overtime paid at a rule set's fixed amount per hour (hours x multiplier x amount) - OT_FIXED_PAY.
+  overtimeFixedPay?: number;
   lateMarks: number;
   // Days of pay the late marks cost under the company's late-mark rule (attendance rules): the LATE_PENALTY_DAYS formula
   // variable. Set by payroll after the summary is built; 0 when there is no rule.
@@ -146,7 +151,11 @@ export function computeAttendanceSummary(
 
   const overtimeHours = overtimeRows.reduce((s, o) => s + o.hours, 0);
   const overtimeWeightedHours = overtimeRows.reduce(
-    (s, o) => (o.compensationKey ? s : s + o.hours * (o.rateMultiplier ?? 1)),
+    (s, o) => (o.compensationKey || o.fixedHourlyAmount ? s : s + o.hours * (o.rateMultiplier ?? 1)),
+    0,
+  );
+  const overtimeFixedPay = overtimeRows.reduce(
+    (s, o) => (!o.compensationKey && o.fixedHourlyAmount ? s + o.hours * (o.rateMultiplier ?? 1) * o.fixedHourlyAmount : s),
     0,
   );
   const overtimeDayPayDays = overtimeRows.reduce(
@@ -203,6 +212,7 @@ export function computeAttendanceSummary(
     overtimeHours: round2(overtimeHours),
     overtimeWeightedHours: noise(overtimeWeightedHours),
     overtimeDayPayDays: noise(overtimeDayPayDays),
+    overtimeFixedPay: Math.round(overtimeFixedPay * 100) / 100,
     lateMarks,
     holidayWorkDays,
     weekendWorkDays,

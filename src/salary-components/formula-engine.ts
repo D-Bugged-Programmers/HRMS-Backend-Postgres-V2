@@ -47,6 +47,8 @@ export const SYSTEM_VARS = [
   'OT_WEIGHTED_HOURS',
   // Days of pay granted for weekend/holiday work compensated in whole days (1 day, 2 days ...) - overtime approval.
   'OT_DAY_PAY_DAYS',
+  // Money for overtime paid at a rule set's fixed amount per hour (hours x multiplier x amount).
+  'OT_FIXED_PAY',
   'LATE_MARKS',
   // Days of pay the company's late-mark rule takes this month (late marks beyond the free ones x days per mark).
   'LATE_PENALTY_DAYS',

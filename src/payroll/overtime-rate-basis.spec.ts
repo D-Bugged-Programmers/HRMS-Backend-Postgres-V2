@@ -41,3 +41,23 @@ describe('overtime rate basis', () => {
     expect(estimateOvertimeAmount({ hours: 8, rateMultiplier: 2, compensationKey: 'PAY_1', payDays: 1 }, 26000, { components: ['BASIC', 'DA'], hoursPerMonth: 260, daysPerMonth: 26 })).toBe(1000);
   });
 });
+
+describe('overtime rule set with a fixed amount per hour', () => {
+  it('pays hours x multiplier x the fixed amount instead of the salary rate', async () => {
+    const components = defaultComponents().map((c) => (c.code === 'OVERTIME_PAY' ? { ...c, isActive: true } : c));
+    const w = makeWorld({
+      settings: defaultSettings({}),
+      components,
+      overrides: [fixed('BASIC', 20800)],
+      attendance: month(),
+      overtime: [{ id: 'ot1', organizationId: ORG, employeeId: EMP, date: '2027-01-12', hours: 2, rateMultiplier: 2, status: 'APPROVED', type: 'REGULAR', compensationKey: null, payDays: 0 }],
+    });
+    (w as unknown as { overtimeRuleSets?: unknown[] }).overtimeRuleSets = [
+      { id: 'rs', name: 'Drivers', isActive: true, effectiveFrom: '2027-01-01', policy: {}, rates: { fixedHourlyAmount: 150 }, employeeIds: [EMP], departmentIds: [], employeeTypes: [], designations: [], organizationId: ORG },
+    ];
+    const engine = makeEngine(w, '2027-02-10');
+    const p = await engine.calc(1, 2027);
+    engine.done();
+    expect(line(p.earnings, 'OVERTIME_PAY')).toBe(600); // 2 h x 2 x 150, not 4 x 20,800 / 208 = 400
+  });
+});

@@ -113,14 +113,17 @@ export function estimateOvertimeAmount(
     rateMultiplier: number;
     compensationKey?: string | null;
     payDays?: number | null;
+    // The person's rule set pays this much per hour: hours x multiplier x this, instead of the salary-based rate.
+    fixedHourlyAmount?: number | null;
   },
   basic: number,
   rate: OvertimeRateSettings = DEFAULT_OVERTIME_RATE,
 ): number {
   const paidHours = r.compensationKey ? 0 : r.hours * r.rateMultiplier;
+  const hourly = r.fixedHourlyAmount ? r.fixedHourlyAmount : basic / rate.hoursPerMonth;
   return (
     Math.round(
-      (paidHours * (basic / rate.hoursPerMonth) + (r.payDays ?? 0) * (basic / rate.daysPerMonth)) * 100,
+      (paidHours * hourly + (r.payDays ?? 0) * (basic / rate.daysPerMonth)) * 100,
     ) / 100
   );
 }

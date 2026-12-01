@@ -119,7 +119,8 @@ export const SALARY_COMPONENT_DEFAULTS: SalaryComponentDefault[] = [
     // components it picked (Basic by default), per OT_HOURS_PER_MONTH hours (208) and OT_DAYS_PER_MONTH days (30). Migration 20270214090000 moved
     // the old fixed-208 default onto this one.
     formula:
-      'ROUND(OT_WEIGHTED_HOURS * (OT_RATE_BASE / OT_HOURS_PER_MONTH) + OT_DAY_PAY_DAYS * (OT_RATE_BASE / OT_DAYS_PER_MONTH), 0)',
+      // + OT_FIXED_PAY: overtime of people whose rule set pays a fixed amount per hour (migration 20270217090000).
+      'ROUND(OT_WEIGHTED_HOURS * (OT_RATE_BASE / OT_HOURS_PER_MONTH) + OT_DAY_PAY_DAYS * (OT_RATE_BASE / OT_DAYS_PER_MONTH) + OT_FIXED_PAY, 0)',
     displayOrder: 9,
   },
   {

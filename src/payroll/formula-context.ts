@@ -296,6 +296,8 @@ export function buildBaseContext(
     OT_HOURS: attendance.overtimeHours,
     OT_WEIGHTED_HOURS: attendance.overtimeWeightedHours,
     OT_DAY_PAY_DAYS: attendance.overtimeDayPayDays,
+    // Overtime paid at a rule set's fixed amount per hour (already in money).
+    OT_FIXED_PAY: attendance.overtimeFixedPay ?? 0,
     // The company's overtime rate basis (Payroll Settings > Overtime). Which components make up OT_RATE_BASE is passed
     // as OT_RATE_FROM__<code> = 1 flags; resolveGroup adds up their full-month amounts.
     ...Object.fromEntries(
