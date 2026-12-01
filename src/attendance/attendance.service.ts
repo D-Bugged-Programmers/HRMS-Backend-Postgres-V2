@@ -1694,6 +1694,22 @@ export class AttendanceService {
     );
   }
 
+  // The earliest date HR may add or change punches for (manual punch, bulk punch, Excel upload) under the company's
+  // attendance rule, or null when there is no limit for this person - no rule, or the actor is an Admin (who can still
+  // correct an older day). 0 = today only.
+  private async manualPunchWindowStart(organizationId: string, actorRole: Role | string | undefined): Promise<string | null> {
+    if (actorRole === Role.ADMIN) return null;
+    const days = (await this.getAttendanceRules(organizationId)).manualPunchWindowDays;
+    if (days == null) return null;
+    return addDaysStr(todayInOrgTz(await this.getOrgTimezone(organizationId)), -days);
+  }
+
+  private manualPunchWindowMessage(start: string, days: number | null): string {
+    return days === 0
+      ? 'Manual punches can be added for today only. Ask an Admin to correct an earlier date.'
+      : `Manual punches can be added for the last ${days} day(s) only (from ${dmyText(start)}). Ask an Admin to correct an earlier date.`;
+  }
+
   async manualPunch(
     dto: ManualPunchDto,
     organizationId: string,
@@ -1753,6 +1769,14 @@ export class AttendanceService {
     if (!isEmployedOn(user.exitDate, attendanceDate)) {
       throw new BadRequestException(
         `The date ${dmyText(attendanceDate)} is after this employee's last working day (${dmyText(user.exitDate!)}).`,
+      );
+    }
+    // The company's manual punch window (attendance rules): HR may only go back so many days; an Admin is not limited.
+    const actor = await this.scopedPrisma.user.findFirst({ where: { id: actorId, organizationId }, select: { role: true } });
+    const windowStart = await this.manualPunchWindowStart(organizationId, actor?.role);
+    if (windowStart && attendanceDate < windowStart) {
+      throw new BadRequestException(
+        this.manualPunchWindowMessage(windowStart, (await this.getAttendanceRules(organizationId)).manualPunchWindowDays),
       );
     }
     await assertPayrollPeriodUnlocked(
@@ -5105,6 +5129,9 @@ export class AttendanceService {
     // silently deduped, so the uploader corrects the source file instead of
     // getting a mismatched count.
     const seenKeys = new Map<string, number>();
+    // The company's manual punch window applies to uploads too (an Admin is not limited).
+    const windowStart = await this.manualPunchWindowStart(organizationId, actor.role);
+    const windowDays = windowStart ? (await this.getAttendanceRules(organizationId)).manualPunchWindowDays : null;
 
     const failed: { row: number; error: string }[] = [];
     rows.forEach((row, i) => {
@@ -5144,6 +5171,10 @@ export class AttendanceService {
           row: rowNum,
           error: `Date ${date} is in the future — attendance can only be imported for today or earlier`,
         });
+        return;
+      }
+      if (windowStart && date < windowStart) {
+        failed.push({ row: rowNum, error: this.manualPunchWindowMessage(windowStart, windowDays) });
         return;
       }
       if (dateMs < MIN_DATE_MS) {

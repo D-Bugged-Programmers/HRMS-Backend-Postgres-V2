@@ -18,6 +18,9 @@ export interface AttendanceRules {
   // Present. Null = no cut-off.
   lateArrivalCutoffMinutes: number | null;
   lateArrivalOutcome: LateArrivalOutcome;
+  // HR may add / change punches (manual punch, bulk punch, Excel upload) only for today and this many days back. Admin is
+  // not limited, so an older day can still be corrected. Null = no limit.
+  manualPunchWindowDays: number | null;
   // Tell HR / Admin and the manager when someone reaches this many late marks in a month. Null = off.
   tardinessAlertLateMarks: number | null;
   // Tell HR / Admin and the manager when someone is absent this many working days in a row with no leave. Null = off.
@@ -30,6 +33,7 @@ export const DEFAULT_ATTENDANCE_RULES: AttendanceRules = {
   latePenalty: null,
   lateArrivalCutoffMinutes: null,
   lateArrivalOutcome: 'HALF_DAY',
+  manualPunchWindowDays: null,
   tardinessAlertLateMarks: null,
   absenceAlertConsecutiveDays: null,
 };
@@ -49,6 +53,7 @@ export function resolveAttendanceRules(prefs: unknown): AttendanceRules {
     latePenalty: lp && free !== null && perMark !== null && perMark > 0 ? { freePerMonth: free, daysPerMark: perMark } : null,
     lateArrivalCutoffMinutes: num(r.lateArrivalCutoffMinutes),
     lateArrivalOutcome: r.lateArrivalOutcome === 'ABSENT' ? 'ABSENT' : d.lateArrivalOutcome,
+    manualPunchWindowDays: num(r.manualPunchWindowDays),
     tardinessAlertLateMarks: num(r.tardinessAlertLateMarks),
     absenceAlertConsecutiveDays: num(r.absenceAlertConsecutiveDays),
   };
@@ -85,6 +90,7 @@ export function attendanceRulesProblem(v: unknown): string | null {
   }
   const problem =
     intIn('lateArrivalCutoffMinutes', 1, 720) ??
+    intIn('manualPunchWindowDays', 0, 365) ??
     intIn('tardinessAlertLateMarks', 1, 31) ??
     intIn('absenceAlertConsecutiveDays', 1, 31);
   if (problem) return problem;
