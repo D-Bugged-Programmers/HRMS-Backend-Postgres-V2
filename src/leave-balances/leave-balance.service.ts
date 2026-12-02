@@ -321,6 +321,32 @@ export class LeaveBalanceService {
     return { removed: toRemove.length, keptInUse: ineligible.length - toRemove.length, added };
   }
 
+  /**
+   * "Re-check balances" (Admin / HR): brings this year's balances in line with the leave types as they are now, for every
+   * active type - who gets a balance (recheckEligibility: missing balances created, unused ones of people who no longer
+   * qualify removed) and how much each person is credited (reconcileUpfrontCredit: the quota / joining-date share).
+   * Leave taken, pending, encashed and HR adjustments are never touched.
+   */
+  async recheckAll(organizationId: string) {
+    const types = await this.scopedPrisma.leaveType.findMany({ where: { organizationId, isActive: true } });
+    const out = { added: 0, removed: 0, keptInUse: 0, creditsFixed: 0, types: [] as { code: string; added: number; removed: number; creditsFixed: number }[] };
+    for (const t of types) {
+      const eligibility = await this.recheckEligibility(t, organizationId);
+      const credits = await this.scopedPrisma.$transaction(
+        (tx) => this.reconcileUpfrontCredit(tx, t, organizationId),
+        { timeout: 60000 },
+      );
+      out.added += eligibility.added;
+      out.removed += eligibility.removed;
+      out.keptInUse += eligibility.keptInUse;
+      out.creditsFixed += credits.rowsUpdated;
+      if (eligibility.added || eligibility.removed || credits.rowsUpdated) {
+        out.types.push({ code: t.code, added: eligibility.added, removed: eligibility.removed, creditsFixed: credits.rowsUpdated });
+      }
+    }
+    return out;
+  }
+
   /** One employee's details changed (department, category, gender, location, grade, confirmation...): recheck every leave type for them. */
   async recheckEmployeeEligibility(employeeId: string, organizationId: string) {
     const types = await this.scopedPrisma.leaveType.findMany({ where: { organizationId, isActive: true } });

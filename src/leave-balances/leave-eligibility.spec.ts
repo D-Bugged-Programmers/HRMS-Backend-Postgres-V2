@@ -1,4 +1,4 @@
-import { isEligible, monthsOfService } from './leave-eligibility';
+import { isEligible, monthsOfService, notEligibleReason } from './leave-eligibility';
 
 describe('monthsOfService', () => {
   it('is 0 the day someone joins', () => {
@@ -109,5 +109,27 @@ describe('isEligible', () => {
       applicableDepartments: null as unknown as string[],
     };
     expect(isEligible(type, baseEmployee, asOf)).toBe(true);
+  });
+});
+
+describe('notEligibleReason', () => {
+  const asOf = new Date(Date.UTC(2026, 11, 1));
+  const type = {
+    applicableDepartments: [], applicableEmployeeTypes: [], applicableGenders: [], applicableWorkLocations: [], applicableGrades: [],
+    minServiceMonths: 0, maxServiceMonths: null as number | null, rules: {},
+  };
+  const person = { departmentId: 'd1', employeeType: 'permanent', joiningDate: new Date(Date.UTC(2026, 10, 24)), gender: 'MALE' as string | null };
+
+  it('is null for someone who qualifies, and agrees with isEligible', () => {
+    expect(notEligibleReason(type, person, asOf)).toBeNull();
+    expect(isEligible(type, person, asOf)).toBe(true);
+  });
+
+  it('names the first rule that excludes them, in plain words', () => {
+    expect(notEligibleReason({ ...type, minServiceMonths: 6 }, person, asOf)).toBe('Needs 6 months of service (has 0)');
+    expect(notEligibleReason({ ...type, applicableEmployeeTypes: ['probation'] as never }, person, asOf)).toMatch(/Applies only to probation employees \(this person is permanent\)/);
+    expect(notEligibleReason({ ...type, applicableGenders: ['FEMALE'] as never }, person, asOf)).toMatch(/Applies only to female employees/);
+    expect(notEligibleReason({ ...type, rules: { creditOnConfirmation: true } }, { ...person, employmentStatus: 'PROBATION' }, asOf)).toBe('Credited only after confirmation');
+    expect(isEligible({ ...type, minServiceMonths: 6 }, person, asOf)).toBe(false);
   });
 });

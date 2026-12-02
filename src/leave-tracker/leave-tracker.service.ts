@@ -525,6 +525,12 @@ export class LeaveTrackerService {
         employeeType: true,
         gender: true,
         joiningDate: true,
+        // Also read by isEligible(): without them a leave type credited only after confirmation, or one limited to a work
+        // location or grade, was treated as open to everyone and its balances were created for people who do not qualify.
+        employmentStatus: true,
+        confirmationDate: true,
+        workLocationId: true,
+        gradeLevel: true,
         // An inactive employee earns no leave: no balance row is created for them here (existing rows still show).
         isActive: true,
         exitDate: true,
