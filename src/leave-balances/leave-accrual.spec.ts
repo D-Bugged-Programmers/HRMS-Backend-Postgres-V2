@@ -75,8 +75,8 @@ describe('accrualSchedule - full-year employee', () => {
       ).map((c) => c.days),
     ).toEqual([9, 9]);
   });
-  it('the extended 15-month year earns 15/12 of the quota: 22.5 monthly', () => {
-    expect(annualEntitlement(rule(), ext2026, '2020-01-01')).toBe(22.5);
+  it('the extended 15-month year still earns just the yearly quota: 18, not 22.5', () => {
+    expect(annualEntitlement(rule(), ext2026, '2020-01-01')).toBe(18);
   });
   it('credits always add up to the entitlement even when a period does not divide evenly', () => {
     // 20 days / 12 months = 1.6667 a month
@@ -366,5 +366,33 @@ describe('planAccrual - leave type edited after it accrued', () => {
       null,
     );
     expect(plan).toEqual({ fixes: [], credits: [] });
+  });
+});
+
+describe('accrualSchedule in the longer year of a leave-year change', () => {
+  const total = (c: { days: number }[]) => Math.round(c.reduce((n, x) => n + x.days, 0) * 100) / 100;
+  const starts = (c: { period: { start: string } }[]) => c.map((x) => x.period.start);
+
+  it('counts from the leave year that is set (1 Apr 2026 - 31 Mar 2027) and adds up to the yearly quota', () => {
+    // January 2026 - March 2027 is the transition year; it is credited as April 2026 - March 2027: 12 credits, 18 days.
+    const monthly = accrualSchedule(rule(), ext2026, '2020-01-01');
+    expect(monthly).toHaveLength(12);
+    expect(monthly[0].period.start).toBe('2026-04-01');
+    expect(total(monthly)).toBe(18);
+    const quarterly = accrualSchedule(rule({ annualQuota: 6, accrualFrequency: AccrualFrequency.QUARTERLY }), ext2026, '2020-01-01');
+    expect(starts(quarterly)).toEqual(['2026-04-01', '2026-07-01', '2026-10-01', '2027-01-01']);
+    expect(total(quarterly)).toBe(6);
+  });
+
+  it('lines two-monthly and half-yearly cycles up with April, not January', () => {
+    expect(starts(accrualSchedule(rule({ accrualFrequency: AccrualFrequency.BI_MONTHLY }), ext2026, '2020-01-01'))).toEqual([
+      '2026-04-01', '2026-06-01', '2026-08-01', '2026-10-01', '2026-12-01', '2027-02-01',
+    ]);
+    expect(starts(accrualSchedule(rule({ accrualFrequency: AccrualFrequency.HALF_YEARLY }), ext2026, '2020-01-01'))).toEqual(['2026-04-01', '2026-10-01']);
+  });
+
+  it('keeps a 12-month year, and an explicit days-per-credit, as set', () => {
+    expect(total(accrualSchedule(rule(), y2027, '2020-01-01'))).toBe(18);
+    expect(total(accrualSchedule(rule({ accrualAmountPerCycle: 2 }), ext2026, '2020-01-01'))).toBe(24);
   });
 });

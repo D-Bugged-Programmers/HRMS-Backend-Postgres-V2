@@ -110,6 +110,21 @@ export function monthsBeforeFirstCountedMonth(
   return Math.min(bounds.months, Math.max(0, monthsIn));
 }
 
+/**
+ * The 12 months a leave year's credit is worked out over. An ordinary leave year is its own window. The one extended year of
+ * a switch from January-December (e.g. 1 Jan 2026 - 31 Mar 2027) is credited as the leave year that is set: its last 12
+ * months (1 Apr 2026 - 31 Mar 2027). Quotas, quarterly / monthly cycles and the joining-month proration all count from there,
+ * so "15 days a year" is 15 and a quarter is Apr-Jun, not a January-based cycle of a 15-month year.
+ */
+export function creditWindow(bounds: LeaveYearBounds): LeaveYearBounds {
+  if (bounds.months <= 12) return bounds;
+  const endYear = Number(bounds.end.slice(0, 4));
+  const endMonth = Number(bounds.end.slice(5, 7));
+  // First day of the month 11 months before the end month.
+  const d = new Date(Date.UTC(endYear, endMonth - 1 - 11, 1));
+  return { start: d.toISOString().slice(0, 10), end: bounds.end, months: 12 };
+}
+
 /** Whether a date string lies inside the bounds (inclusive). */
 export function inBounds(dateStr: string, bounds: LeaveYearBounds): boolean {
   return dateStr >= bounds.start && dateStr <= bounds.end;

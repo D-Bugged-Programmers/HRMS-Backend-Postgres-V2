@@ -4,6 +4,7 @@ import {
   computeCarriedInExpiry,
   computeCarryOut,
   computeUpfrontCredit,
+  computeUpfrontCreditInYear,
   firstCountedMonthIndex,
   forfeitedCarryIn,
   isCarriedInExpired,
@@ -316,5 +317,27 @@ describe('recalcClosing with a stray negative counter', () => {
   it('a negative availed or encashed never adds days to the balance', () => {
     expect(recalcClosing({ ...row, availed: -2 })).toBe(4.5);
     expect(recalcClosing({ ...row, encashed: -1 })).toBe(4.5);
+  });
+});
+
+describe('computeUpfrontCreditInYear - the longer year of a leave-year change', () => {
+  // January-December changed to April-March: the year in progress runs Jan 2026 - Mar 2027, 15 months.
+  const extended = { start: '2026-01-01', end: '2027-03-31', months: 15 };
+  const normal = { start: '2027-04-01', end: '2028-03-31', months: 12 };
+  const el = { allocationType: AllocationType.FIXED_ANNUAL, annualQuota: 15, prorateOnJoining: true };
+
+  it('gives exactly the quota to someone employed throughout, not 15/12 of it', () => {
+    expect(computeUpfrontCreditInYear(el, '2025-03-10', extended)).toBe(15);
+    expect(computeUpfrontCreditInYear({ ...el, prorateOnJoining: false }, '2025-03-10', extended)).toBe(15);
+  });
+
+  it('caps a joiner inside the longer year at the quota and still prorates later joiners', () => {
+    expect(computeUpfrontCreditInYear(el, '2026-02-03', extended)).toBe(15); // joined before the April start: the full year
+    expect(computeUpfrontCreditInYear(el, '2026-10-01', extended)).toBe(7.5); // Oct-Mar: 6 months
+  });
+
+  it('leaves an ordinary 12-month year as before', () => {
+    expect(computeUpfrontCreditInYear(el, '2020-01-01', normal)).toBe(15);
+    expect(computeUpfrontCreditInYear(el, '2027-10-01', normal)).toBe(7.5);
   });
 });

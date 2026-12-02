@@ -1,5 +1,5 @@
 import { AllocationType, LeaveAccrualMode } from '@prisma/client';
-import { LeaveYearBounds, monthsBeforeFirstCountedMonth } from './leave-year';
+import { creditWindow, LeaveYearBounds, monthsBeforeFirstCountedMonth } from './leave-year';
 
 /**
  * Pure balance-math formulas for leave. No DB access: orchestration (persisting rows, looking up prior-year
@@ -52,8 +52,8 @@ export function isPeriodicForYear(
 /**
  * The upfront credit for a leave year of any length (12 months, or the extended 15 months of a transition):
  * `quota x monthsCounted / 12`, where the months counted run from the joining date's first counted month (the 15th rule)
- * for someone who joined inside the year, and from the year's start for everyone else. A type that does not prorate gets
- * exactly its quota. For a 12-month year
+ * for someone who joined inside the year, and from the year's start for everyone else - but never more than the quota, so
+ * the longer year of a leave-year change does not credit extra days. A type that does not prorate gets exactly its quota. For a 12-month year
  * this is exactly computeUpfrontCredit.
  */
 export function computeUpfrontCreditInYear(
@@ -71,6 +71,8 @@ export function computeUpfrontCreditInYear(
   // A type that is not prorated is a fixed number of days per leave year: exactly its quota, even in the longer year of
   // a leave-year change (only prorated types are scaled to the months counted).
   if (!shouldProrateOnJoining(leaveType)) return leaveType.annualQuota;
+  // Credited over the 12 months of the leave year that is set (the last 12 of a longer transition year).
+  bounds = creditWindow(bounds);
   const joinedInside =
     joiningDateStr >= bounds.start && joiningDateStr <= bounds.end;
   const counted =
@@ -83,7 +85,9 @@ export function computeUpfrontCreditInYear(
               : monthsBeforeFirstCountedMonth(joiningDateStr, bounds)),
         )
       : bounds.months;
-  return Math.round(((leaveType.annualQuota * counted) / 12) * 100) / 100;
+  // Never more than the quota: "15 days a year" stays 15 in the longer year of a leave-year change (Jan 2026 - Mar 2027 is
+  // 15 months, but not 18.75 days). Someone who joined inside it still gets their prorated share, capped the same way.
+  return Math.min(leaveType.annualQuota, Math.round(((leaveType.annualQuota * counted) / 12) * 100) / 100);
 }
 
 // The days credited to a balance row when it is created for `balanceYear`:

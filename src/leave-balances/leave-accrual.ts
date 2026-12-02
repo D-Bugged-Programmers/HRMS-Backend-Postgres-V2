@@ -5,7 +5,7 @@
 //   periods round, and the figure for a period never depends on whether earlier periods happened to be credited by this run
 //   or a previous one.
 import { AccrualFrequency } from '@prisma/client';
-import { LeaveYearBounds, monthsBeforeFirstCountedMonth } from './leave-year';
+import { creditWindow, LeaveYearBounds, monthsBeforeFirstCountedMonth } from './leave-year';
 
 export interface AccrualRule {
   annualQuota: number;
@@ -122,9 +122,11 @@ export interface AccrualCredit {
  */
 export function accrualSchedule(
   rule: AccrualRule,
-  bounds: LeaveYearBounds,
+  yearBounds: LeaveYearBounds,
   joiningDateStr: string,
 ): AccrualCredit[] {
+  // The credit cycles count from the start of the leave year that is set: the last 12 months of a longer transition year.
+  const bounds = creditWindow(yearBounds);
   if (rule.basis === 'JOINING_ANNIVERSARY') {
     return anniversarySchedule(rule, bounds, joiningDateStr);
   }
@@ -146,6 +148,9 @@ export function accrualSchedule(
         ? (rule.accrualAmountPerCycle * counted) / nominal
         : (rule.annualQuota * counted) / 12;
     cumulativeExact += exact;
+    // A quota spread over the year never adds up to more than the quota, even in the longer year of a leave-year change
+    // (a 15-month year has five quarters, but "6 days a year" stays 6). An explicit days-per-credit is used as set.
+    if (!(rule.accrualAmountPerCycle > 0)) cumulativeExact = Math.min(cumulativeExact, rule.annualQuota);
     const target = round2(cumulativeExact);
     const days = round2(target - creditedSoFar);
     creditedSoFar = target;
