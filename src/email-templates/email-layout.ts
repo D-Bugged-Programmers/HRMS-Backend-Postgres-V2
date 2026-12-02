@@ -3,13 +3,21 @@
 //   (eyebrow, title, info card, status badge, CTA button, notice) the default templates are composed from.
 // Responsibilities: Pure string builders only — no DB access, no business logic. Design tokens mirror the
 //   frontend (frontend/src/index.css + tailwind.config.js): Plus Jakarta Sans headings / Inter body, primary
-//   #0646b8, ink neutrals, 8px buttons, 16px cards, emerald/rose/amber/sky status hues.
+//   #007f73 (teal, see common/brand-defaults.ts), ink neutrals, 8px buttons, 16px cards, emerald/rose/amber/sky status hues.
 // Important: Templates are stored in the DB as {{placeholder}} strings and rendered by renderTemplate(), so the
 //   components here can't branch on a variable's value at build time. Two marker conventions are resolved AFTER
 //   rendering by finalizeEmailHtml(): <span data-status> (colours the pill from the rendered word) and
 //   <!--opt-->…<!--/opt--> (drops an optional row/note whose value rendered empty).
 // Important: All layout is tables + inline CSS (Gmail/Outlook/Apple Mail/Yahoo safe). The <style> block only adds
 //   progressive enhancement (web-font import, mobile stacking) — the email is fully usable if it's stripped.
+
+import {
+  DEFAULT_BRAND_DEEP,
+  DEFAULT_BRAND_PRIMARY,
+  DEFAULT_BRAND_SOFT,
+  LEGACY_BRAND_BLUE,
+  LEGACY_BRAND_INDIGO,
+} from '../common/brand-defaults';
 
 export const EMAIL_SHELL_MARKER = '<!--hrms-email-shell-->';
 
@@ -23,18 +31,21 @@ const T = {
   body: '#232733',
   mutedFg: '#586074',
   faint: '#98a1b3',
-  primary: '#0646b8',
-  primarySoft: '#ebf2ff',
-  primaryDeep: '#0e2754',
+  primary: DEFAULT_BRAND_PRIMARY,
+  primarySoft: DEFAULT_BRAND_SOFT,
+  primaryDeep: DEFAULT_BRAND_DEEP,
 } as const;
 
 // The old default (indigo). Templates saved before the colour change still carry these literals; they are converted to the company's palette.
-const LEGACY = { primary: '#5546e0', primarySoft: '#eef1ff', primaryDeep: '#392e9c' } as const;
+const LEGACY = { primary: LEGACY_BRAND_INDIGO.primary, primarySoft: LEGACY_BRAND_INDIGO.soft, primaryDeep: LEGACY_BRAND_INDIGO.deep } as const;
+// The previous default (blue). Stored templates and orgs that still carry it follow the current default.
+const LEGACY_BLUE = { primary: LEGACY_BRAND_BLUE.primary, primarySoft: LEGACY_BRAND_BLUE.soft, primaryDeep: LEGACY_BRAND_BLUE.deep } as const;
 
 // ---------------------------------------------------------------- brand colour
 
-export const DEFAULT_PRIMARY = '#0646b8';
-export const LEGACY_DEFAULT_PRIMARY = '#5546e0';
+export const DEFAULT_PRIMARY = DEFAULT_BRAND_PRIMARY;
+export const LEGACY_DEFAULT_PRIMARY = LEGACY_BRAND_INDIGO.primary;
+export const LEGACY_BLUE_PRIMARY = LEGACY_BRAND_BLUE.primary;
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 export interface BrandPalette {
@@ -91,7 +102,7 @@ export function deriveBrandPalette(
   if (!isValidHexColor(input)) return DEFAULT_PALETTE;
   const primary = input.toLowerCase();
   // The old default colour (a company that never picked its own) follows the new default.
-  if (primary === DEFAULT_PRIMARY || primary === LEGACY_DEFAULT_PRIMARY) return DEFAULT_PALETTE;
+  if (primary === DEFAULT_PRIMARY || primary === LEGACY_DEFAULT_PRIMARY || primary === LEGACY_BLUE_PRIMARY) return DEFAULT_PALETTE;
   const rgb = rgbOf(primary);
   const soft = toHex(rgb.map((c) => c + (255 - c) * 0.92));
   const deep = toHex(rgb.map((c) => c * 0.7));
@@ -107,12 +118,12 @@ export function deriveBrandPalette(
 function applyBrandPalette(html: string, p: BrandPalette): string {
   return html
     .replace(
-      new RegExp(`(background:#(?:${LEGACY.primary.slice(1)}|${T.primary.slice(1)});">\\s*<a [^>]*?color:)#ffffff`, 'gi'),
+      new RegExp(`(background:#(?:${LEGACY.primary.slice(1)}|${LEGACY_BLUE.primary.slice(1)}|${T.primary.slice(1)});">\\s*<a [^>]*?color:)#ffffff`, 'gi'),
       `$1${p.onPrimary}`,
     )
-    .replace(new RegExp(`${LEGACY.primary}|${T.primary}`, 'gi'), p.primary)
-    .replace(new RegExp(`${LEGACY.primarySoft}|${T.primarySoft}`, 'gi'), p.primarySoft)
-    .replace(new RegExp(`${LEGACY.primaryDeep}|${T.primaryDeep}`, 'gi'), p.primaryDeep);
+    .replace(new RegExp(`${LEGACY.primary}|${LEGACY_BLUE.primary}|${T.primary}`, 'gi'), p.primary)
+    .replace(new RegExp(`${LEGACY.primarySoft}|${LEGACY_BLUE.primarySoft}|${T.primarySoft}`, 'gi'), p.primarySoft)
+    .replace(new RegExp(`${LEGACY.primaryDeep}|${LEGACY_BLUE.primaryDeep}|${T.primaryDeep}`, 'gi'), p.primaryDeep);
 }
 
 const FONT_BODY =

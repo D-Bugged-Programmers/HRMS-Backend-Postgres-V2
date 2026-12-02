@@ -11,6 +11,7 @@ import {
   orderedSteps,
   paragraph,
 } from './email-layout';
+import { DEFAULT_BRAND_PRIMARY } from '../common/brand-defaults';
 
 export interface FounderWelcomeInput {
   name: string;
@@ -54,7 +55,7 @@ export function founderWelcomeHtml(i: FounderWelcomeInput): string {
       ]),
       verify
         ? mutedText(
-            `Already confirmed? <a href="${escapeHtml(i.loginUrl)}" style="color:#0646b8;text-decoration:underline;">Log in</a>.`,
+            `Already confirmed? <a href="${escapeHtml(i.loginUrl)}" style="color:${DEFAULT_BRAND_PRIMARY};text-decoration:underline;">Log in</a>.`,
           )
         : '',
       notice(

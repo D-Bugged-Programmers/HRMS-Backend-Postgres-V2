@@ -34,6 +34,7 @@ import { readStoredFile } from '../files/file-storage.config';
 import { attachWatermark } from '../common/pdf-watermark';
 import { decryptPersonalData } from '../common/personal-data-crypto';
 import { FONTS_DIR, ROBOTO_FILES } from '../common/fonts-dir';
+import { DEFAULT_BRAND_PRIMARY } from '../common/brand-defaults';
 
 /**
  * Pure port of the original release's payslipPdfController module — THE universal
@@ -591,7 +592,7 @@ export class PayslipPdfService {
     const money = (n: number | null | undefined) =>
       `${currencySymbol}${currencySymbol === 'Rs.' ? ' ' : ''}${Number(n || 0).toLocaleString('en-IN')}`;
 
-    const primary = safeHex(template.primaryColor, '#0646b8');
+    const primary = safeHex(template.primaryColor, DEFAULT_BRAND_PRIMARY);
     const secondary = safeHex(template.secondaryColor, '#14161d');
     const headerColor = safeHex(template.headerColor, primary);
     const fonts = FONT_MAP[template.fontFamily] ?? FONT_MAP.HELVETICA;

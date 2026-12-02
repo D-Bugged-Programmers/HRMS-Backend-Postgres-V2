@@ -23,6 +23,7 @@ import { PayslipPdfService } from '../payroll/payslip-pdf.service';
 import { wrapAll } from '../common/pagination';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { signFileToken, resolveIncomingFileValue } from '../files/file-token';
+import { DEFAULT_BRAND_PRIMARY } from '../common/brand-defaults';
 
 // Defaults for whatever the "draft" preview body leaves unset — mirrors the
 // Prisma column defaults so the rendered preview always has every field the
@@ -43,9 +44,9 @@ const DRAFT_DEFAULTS: PayrollTemplate = {
   companyEmail: null,
   companyWebsite: null,
   companyContactNumber: null,
-  primaryColor: '#0646b8',
+  primaryColor: DEFAULT_BRAND_PRIMARY,
   secondaryColor: '#14161d',
-  accentColor: '#0646b8',
+  accentColor: DEFAULT_BRAND_PRIMARY,
   footerText: null,
   signatoryName: null,
   signatoryDesignation: null,

@@ -199,7 +199,7 @@ model Organization {
   faviconUrl      String?
   reportLogoUrl   String?
   emailLogoUrl    String?
-  primaryColor    String  @default("#0646b8")
+  primaryColor    String  @default("#007f73")
   secondaryColor  String  @default("#14161d")
   // The two fonts of the app (see organizations/brand-fonts.ts): headings and body text.
   headingFont     String  @default("Merriweather")
@@ -1979,7 +1979,7 @@ model PayrollTemplate {
   companyWebsite       String?
   companyContactNumber String?
 
-  primaryColor   String @default("#0646b8")
+  primaryColor   String @default("#007f73")
   secondaryColor String @default("#14161d")
   accentColor    String @default("#10b981")
 
