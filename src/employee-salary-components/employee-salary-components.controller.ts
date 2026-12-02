@@ -24,6 +24,7 @@ import { auditSensitive } from '../common/sensitive-audit';
 import { SetComponentValueDto } from './dto/set-component-value.dto';
 import { BulkSetStructureDto } from './dto/bulk-set-structure.dto';
 import { EditRevisionDto } from './dto/edit-revision.dto';
+import { MoveRevisionsDto } from './dto/move-revisions.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { SelfOrRoles } from '../common/decorators/self-or-roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -59,6 +60,32 @@ export class EmployeeSalaryComponentsController {
   listBelowHalfBasic(@CurrentUser() caller: Caller) {
     return this.employeeSalaryComponentsService.listBelowHalfBasic(
       caller.organizationId,
+    );
+  }
+
+  // Dates in a month (after the 1st) on which employees' salary revisions start, with how many people each affects: a
+  // revision starting mid-month splits that month's pay between the old and the new structure.
+  @Get('revisions/mid-month')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  listMidMonthRevisions(
+    @Query('month') month: string,
+    @CurrentUser() caller: Caller,
+  ) {
+    return this.employeeSalaryComponentsService.listMidMonthRevisions(
+      month,
+      caller.organizationId,
+    );
+  }
+
+  // Moves every employee's revision that starts on one date to another date (same checks as editing one revision).
+  @Post('revisions/move')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  moveRevisions(@Body() dto: MoveRevisionsDto, @CurrentUser() caller: Caller) {
+    return this.employeeSalaryComponentsService.moveRevisions(
+      dto,
+      caller,
     );
   }
 

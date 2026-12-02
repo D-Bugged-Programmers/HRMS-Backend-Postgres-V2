@@ -16,6 +16,7 @@ import {
   NotificationCategory,
   PayrollRunStatus,
   Prisma,
+  Role,
   SalaryComponent,
 } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
@@ -23,7 +24,9 @@ import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { SetComponentValueDto } from './dto/set-component-value.dto';
 import { BulkSetStructureDto } from './dto/bulk-set-structure.dto';
 import { EditRevisionDto } from './dto/edit-revision.dto';
+import { MoveRevisionsDto } from './dto/move-revisions.dto';
 import {
+  dayAfter,
   dayBefore,
   localDateStr,
   resolveCurrentRows,
@@ -535,6 +538,13 @@ export class EmployeeSalaryComponentsService {
   }
 
   // Basic + DA against the recurring monthly pay (yearly variable pay, one-month entries and overtime are not part of it).
+  // The employee's gross monthly pay as of a date: every enabled, monthly, fixed earning (employer contributions, one-off
+  // months and overtime excluded). 0 when they have no monthly pay. Used where a payout is "on gross salary" (leave encashment).
+  async getCurrentMonthlyGross(employeeId: string, asOf: string, organizationId: string): Promise<number> {
+    const figures = await this.basicShareFigures(employeeId, asOf, organizationId);
+    return figures?.gross ?? 0;
+  }
+
   // null when there is no monthly pay at all.
   private async basicShareFigures(
     employeeId: string,
@@ -759,6 +769,85 @@ export class EmployeeSalaryComponentsService {
     // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
     await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId }, undefined).catch(() => 0);
     return { effectiveFrom: newFrom, updated: rows.length };
+  }
+
+  // Distinct start dates, after the 1st of `month` (YYYY-MM), of revisions that replaced an earlier salary, with the
+  // number of employees each affects. A first-ever salary starting on a joining date is not a revision.
+  async listMidMonthRevisions(month: string, organizationId: string) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month ?? '')) {
+      throw new BadRequestException('month must be YYYY-MM.');
+    }
+    const rows = await this.scopedPrisma.employeeSalaryComponent.findMany({
+      where: {
+        organizationId,
+        effectiveFrom: { gt: `${month}-01`, lte: `${month}-31` },
+        employee: { isActive: true },
+      },
+      select: { employeeId: true, componentCode: true, effectiveFrom: true },
+    });
+    const prior = await this.scopedPrisma.employeeSalaryComponent.findMany({
+      where: {
+        organizationId,
+        effectiveTo: { gte: `${month}-01`, lt: `${month}-31` },
+        employeeId: { in: [...new Set(rows.map((r) => r.employeeId))] },
+      },
+      select: { employeeId: true, componentCode: true, effectiveTo: true },
+    });
+    const replaced = new Set(
+      prior.map(
+        (p) =>
+          `${p.employeeId}|${p.componentCode}|${dayAfter(p.effectiveTo as string)}`,
+      ),
+    );
+    const byDate = new Map<string, Set<string>>();
+    for (const r of rows) {
+      if (!replaced.has(`${r.employeeId}|${r.componentCode}|${r.effectiveFrom}`)) continue;
+      byDate.set(r.effectiveFrom, (byDate.get(r.effectiveFrom) ?? new Set()).add(r.employeeId));
+    }
+    return [...byDate.entries()]
+      .map(([date, ids]) => ({ date, employees: ids.size }))
+      .sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+
+  // Moves every employee's revision starting on dto.effectiveFrom to dto.newEffectiveFrom, one employee at a time
+  // through editRevision (so every check applies: order of revisions, joining date, locked/paid payroll, audit,
+  // open payroll marked stale). Employees that cannot be moved are listed with the reason; the rest are done.
+  async moveRevisions(
+    dto: MoveRevisionsDto,
+    caller: { id: string; role: Role; organizationId: string },
+  ) {
+    if (dto.newEffectiveFrom === dto.effectiveFrom) {
+      throw new BadRequestException('Pick a different date to move to.');
+    }
+    const organizationId = caller.organizationId;
+    const rows = await this.scopedPrisma.employeeSalaryComponent.findMany({
+      where: { organizationId, effectiveFrom: dto.effectiveFrom },
+      select: { employeeId: true },
+      distinct: ['employeeId'],
+    });
+    const moved: string[] = [];
+    const failed: { employeeId: string; reason: string }[] = [];
+    for (const { employeeId } of rows) {
+      if (employeeId === caller.id && caller.role !== Role.ADMIN) {
+        failed.push({ employeeId, reason: 'You cannot change your own salary structure.' });
+        continue;
+      }
+      try {
+        await this.editRevision(
+          employeeId,
+          { effectiveFrom: dto.effectiveFrom, newEffectiveFrom: dto.newEffectiveFrom },
+          caller.id,
+          organizationId,
+        );
+        moved.push(employeeId);
+      } catch (err) {
+        failed.push({
+          employeeId,
+          reason: err instanceof Error ? err.message : 'Could not be moved.',
+        });
+      }
+    }
+    return { moved: moved.length, failed };
   }
 
   // Removes one revision (every component row that starts on `effectiveFrom`). The revision before it is reopened
