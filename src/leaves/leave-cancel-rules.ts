@@ -1,11 +1,11 @@
 // Purpose: When an employee may cancel their own leave, and when they must ask instead.
-// Important: a pending or returned leave can always be cancelled by its owner (nothing has happened yet). An approved
-//   leave can be cancelled by the owner only until the leave starts - plus the company's grace window
-//   (Organization Settings > Policies > "Employee can cancel approved leave for N days after it starts", default 0).
-//   After that, while the leave is still running (up to its last day), the employee sends a cancellation request that a
-//   manager, HR or Admin decides; a leave already taken in full is not cancelled by the employee at all. The company can
-//   also limit the direct cancel to N days after approval (Policies > leaveCancelAfterApprovalDays). Only an Admin cancels
-//   their OWN leave at any time; HR follows the same rules as everyone else for their own leave. The server enforces this; clients only use the flags to show the right button.
+// Important: a pending or returned leave can always be cancelled by its owner (nothing has happened yet). An APPROVED
+//   leave is never cancelled by its owner directly: the owner sends a cancellation request, at any time up to the leave's
+//   last day, and a manager, HR or Admin decides it (the leave stays approved until then). A leave already taken in full is
+//   not cancelled by the employee at all. Only an Admin cancels their OWN leave directly (nobody above them could decide a
+//   request); HR follows the same rules as everyone else for their own leave. The company's older "grace days" and "days
+//   after approval" settings no longer open a direct cancel of approved leave; the parameters stay so callers are unchanged.
+//   The server enforces this; clients only use the flags to show the right button.
 import { LeaveStatus } from '@prisma/client';
 
 export const MAX_CANCEL_WINDOW_DAYS = 90;
@@ -47,21 +47,18 @@ export function leaveTaken(leave: CancelSubject, today: string): boolean {
   return today > leave.endDate;
 }
 
-/** Whether the owner may cancel this leave directly today. */
+/** Whether the owner may cancel this leave directly: only while nobody has approved it yet. */
 export function ownerCanCancel(
   leave: CancelSubject,
-  today: string,
-  windowDays: number,
-  afterApprovalDays: number | null = null,
+  _today: string,
+  _windowDays: number,
+  _afterApprovalDays: number | null = null,
 ): boolean {
   if (leave.status === LeaveStatus.PENDING || leave.status === LeaveStatus.RETURNED) {
     return true;
   }
-  if (leave.status !== LeaveStatus.APPROVED) return false;
-  // Only within the company's "days after approval" window, when it has set one.
-  if (afterApprovalDays !== null && leave.approvedOn && today > addDays(leave.approvedOn, afterApprovalDays)) return false;
-  // Earlier than the start date plus the grace days.
-  return today < addDays(leave.startDate, windowDays);
+  // An approved leave was signed off by an approver, so undoing it needs an approver's decision too (a request).
+  return false;
 }
 
 /**

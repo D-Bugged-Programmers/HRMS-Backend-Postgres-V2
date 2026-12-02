@@ -1518,7 +1518,7 @@ export class LeavesService {
       const { windowDays, afterApprovalDays } = cancelPolicyOf(org?.policies);
       if (!ownerCanCancel({ ...leave, approvedOn: approvedOnOf(leave, tz) }, today, windowDays, afterApprovalDays)) {
         throw new BadRequestException(
-          'This leave can no longer be cancelled directly: it has started, or the days allowed after approval have passed. Send a cancellation request to your manager or HR instead.',
+          'An approved leave is cancelled by sending a cancellation request; your manager or HR decides it. Send a cancellation request instead.',
         );
       }
     }
@@ -2763,15 +2763,9 @@ export class LeavesService {
     });
     const tz = org?.timezone ?? 'Asia/Kolkata';
     const today = todayInOrgTz(tz);
-    const { windowDays, afterApprovalDays } = cancelPolicyOf(org?.policies);
     // An Admin cancels their own leave directly: a request would wait for an approver who is not there.
     if (actor.role === Role.ADMIN) {
       return this.performCancel(id, leave, actor, organizationId, false);
-    }
-    if (ownerCanCancel({ ...leave, approvedOn: approvedOnOf(leave, tz) }, today, windowDays, afterApprovalDays)) {
-      throw new BadRequestException(
-        'You can still cancel this leave directly - no request is needed.',
-      );
     }
     if (leaveTaken(leave, today)) {
       throw new BadRequestException(

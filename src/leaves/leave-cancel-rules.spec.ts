@@ -21,15 +21,11 @@ describe('leave cancel rules', () => {
     expect(leaveCancelWindowDaysOf(5)).toBe(5);
   });
 
-  it('lets the owner cancel an approved leave only before it starts when the window is 0', () => {
-    expect(ownerCanCancel(approved, '2026-11-09', 0)).toBe(true);
-    expect(ownerCanCancel(approved, '2026-11-10', 0)).toBe(false);
-    expect(ownerCanCancel(approved, '2026-12-01', 0)).toBe(false);
-  });
-
-  it('extends that by the grace days', () => {
-    expect(ownerCanCancel(approved, '2026-11-12', 3)).toBe(true);
-    expect(ownerCanCancel(approved, '2026-11-13', 3)).toBe(false);
+  it('never lets the owner cancel an approved leave directly, before or after it starts', () => {
+    expect(ownerCanCancel(approved, '2026-11-01', 0)).toBe(false);
+    expect(ownerCanCancel(approved, '2026-11-09', 0)).toBe(false);
+    expect(ownerCanCancel(approved, '2026-11-12', 3)).toBe(false);
+    expect(ownerCanCancel({ ...approved, approvedOn: '2026-11-01' }, '2026-11-02', 0, 5)).toBe(false);
   });
 
   it('always lets the owner cancel a pending or returned leave', () => {
@@ -44,7 +40,8 @@ describe('leave cancel rules', () => {
     expect(ownerCancelOptions({ ...approved, cancelRequestedAt: new Date() }, '2026-11-20', 0)).toEqual({ canCancel: false, canRequestCancel: false });
     // An Admin/HR owner cancels directly even after the leave has started - no request that would sit pending.
     expect(ownerCancelOptions(approved, '2026-11-20', 0, true)).toEqual({ canCancel: true, canRequestCancel: false });
-    expect(ownerCancelOptions(approved, '2026-11-01', 0)).toEqual({ canCancel: true, canRequestCancel: false });
+    // Before the leave starts too: an approved leave is cancelled by a request an approver decides.
+    expect(ownerCancelOptions(approved, '2026-11-01', 0)).toEqual({ canCancel: false, canRequestCancel: true });
   });
 
   it('offers no cancellation request for a leave already taken in full (its last day has passed)', () => {
@@ -77,11 +74,8 @@ describe('adminCanCancelOthers', () => {
     expect(leaveCancelAfterApprovalDaysOf('')).toBeNull();
     expect(leaveCancelAfterApprovalDaysOf(2)).toBe(2);
     expect(leaveCancelAfterApprovalDaysOf(-1)).toBeNull();
-    expect(ownerCanCancel(l, '2026-11-03', 0, 2)).toBe(true); // approved 1 Nov, 2 days allowed: 3 Nov is the last day
-    expect(ownerCanCancel(l, '2026-11-04', 0, 2)).toBe(false); // too late, even though the leave has not started
-    expect(ownerCanCancel(l, '2026-11-04', 0, null)).toBe(true); // no limit set
-    expect(ownerCanCancel({ ...approved, approvedOn: null }, '2026-11-09', 0, 0)).toBe(true); // approval day unknown
-    // Past the approval window but before it starts: no direct cancel, so a cancellation request is offered instead.
+    expect(ownerCanCancel(l, '2026-11-03', 0, 2)).toBe(false); // approved leave always needs a request, inside the window too
+    // A cancellation request is offered whatever the company's days-after-approval setting says.
     expect(ownerCancelOptions(l, '2026-11-05', 0, false, 2)).toEqual({ canCancel: false, canRequestCancel: true });
   });
 });
