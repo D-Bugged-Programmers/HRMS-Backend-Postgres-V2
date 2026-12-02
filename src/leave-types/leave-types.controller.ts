@@ -17,6 +17,7 @@ import { Role, User } from '@prisma/client';
 import { LeaveTypesService } from './leave-types.service';
 import { CreateLeaveTypeDto } from './dto/create-leave-type.dto';
 import { UpdateLeaveTypeDto } from './dto/update-leave-type.dto';
+import { CheckLeaveTypeEmployeeDto } from './dto/check-leave-type-employee.dto';
 import { RunAccrualDto } from './dto/run-accrual.dto';
 import { RunCarryForwardDto } from './dto/run-carry-forward.dto';
 import { ListLeaveTypesQueryDto } from './dto/list-leave-types-query.dto';
@@ -41,6 +42,14 @@ export class LeaveTypesController {
       caller.id,
       caller.organizationId,
     );
+  }
+
+  // "Check an employee" in the Leave Type form: whether one person gets the leave type as typed into the form, and why not.
+  @Post('check-employee')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  checkEmployee(@Body() dto: CheckLeaveTypeEmployeeDto, @CurrentUser() caller: Caller) {
+    return this.leaveTypesService.checkEmployee(dto, caller.organizationId);
   }
 
   @Post('run-accrual')

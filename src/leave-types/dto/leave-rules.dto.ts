@@ -139,6 +139,20 @@ export class LeaveRulesDto {
   @IsBoolean()
   creditOnConfirmation?: boolean;
 
+  // Only HR and Admin can record this leave (for example Sabbatical or a special grant): an employee cannot apply for it
+  // themselves, and it is left out of the list of leave types they can apply for.
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  hrOnly?: boolean;
+
+  // Fills the end date by itself from the days granted when an employee picks the start date (event-based leave counted
+  // in calendar days, e.g. Maternity: the statutory 182 days). The employee can still change it.
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  autoEndDate?: boolean;
+
   // On duty (Out-door Duty, training, client visit...): an approved request counts the day as Present and paid, not as
   // leave taken. Usually with an unlimited allocation and a notice period.
   @ApiPropertyOptional({ default: false })

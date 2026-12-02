@@ -1932,6 +1932,17 @@ export class LeavesService {
     });
     if (!leaveType) throw new NotFoundException('Leave type not found.');
 
+    // A leave type set to "only HR can record this" cannot be applied for by an employee. HR and Admin can (for anyone,
+    // through Record leave, and for themselves), and so can the import.
+    if (
+      !opts?.importing &&
+      (leaveType.rules as { hrOnly?: boolean } | null)?.hrOnly === true &&
+      actor.role !== Role.ADMIN &&
+      actor.role !== Role.HR
+    ) {
+      throw new ForbiddenException(`${leaveType.name} can only be recorded by HR. Please ask HR to add it for you.`);
+    }
+
     // The applicableDepartments/applicableEmployeeTypes/applicableGenders/
     // service-tenure rules that drive GET /leave-types/eligible/me and the
     // balance list must also gate application itself — otherwise an

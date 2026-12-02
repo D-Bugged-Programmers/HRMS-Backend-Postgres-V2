@@ -44,6 +44,8 @@ export interface LeaveRules {
   maxDaysPerMonth?: number | null; // days of this type in any calendar month
   noOtherLeaveSameMonth?: boolean; // no other leave type in a month this type is taken in
   creditOnConfirmation?: boolean; // credited only after confirmation (see leave-eligibility.ts)
+  hrOnly?: boolean; // only HR / Admin can record it: employees cannot apply for it themselves
+  autoEndDate?: boolean; // the apply form fills the end date from the days granted (event-based, calendar days)
 }
 
 /**

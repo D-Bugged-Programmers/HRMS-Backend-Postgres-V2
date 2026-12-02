@@ -31,6 +31,9 @@ import {
 } from '@prisma/client';
 import { LeaveAccrualService } from '../leave-balances/leave-accrual.service';
 import { getLeaveYearConfig } from '../leave-balances/leave-year-config';
+import { notEligibleReason } from '../leave-balances/leave-eligibility';
+import { computeUpfrontCreditInYear } from '../leave-balances/leave-balance-math';
+import type { CheckLeaveTypeEmployeeDto } from './dto/check-leave-type-employee.dto';
 import { RunAccrualDto } from './dto/run-accrual.dto';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
@@ -738,6 +741,54 @@ export class LeaveTypesService {
       }),
     ]);
     return { message: 'Leave type deleted' };
+  }
+
+  // Does this person get the leave type as it is typed into the form (saved or not)? Same rules as the real thing
+  // (notEligibleReason / computeUpfrontCreditInYear), so HR sees before saving who is covered and what they would get.
+  async checkEmployee(dto: CheckLeaveTypeEmployeeDto, organizationId: string) {
+    const employee = await this.scopedPrisma.user.findFirst({
+      where: { id: dto.employeeId, organizationId },
+      include: { department: { select: { workLocationId: true } } },
+    });
+    if (!employee) throw new NotFoundException('Employee not found.');
+    const t = dto.leaveType as Record<string, unknown>;
+    const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+    const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+    const maxService = typeof t.maxServiceMonths === 'number' && Number.isFinite(t.maxServiceMonths) ? t.maxServiceMonths : null;
+    const rules = t.rules && typeof t.rules === 'object' ? t.rules : {};
+    const allocationType = String(t.allocationType ?? 'FIXED_ANNUAL') as AllocationType;
+    const lt = {
+      applicableDepartments: list(t.applicableDepartments),
+      applicableEmployeeTypes: list(t.applicableEmployeeTypes),
+      applicableGenders: list(t.applicableGenders),
+      applicableWorkLocations: list(t.applicableWorkLocations),
+      applicableGrades: list(t.applicableGrades),
+      minServiceMonths: num(t.minServiceMonths, 0),
+      maxServiceMonths: maxService,
+      rules,
+    };
+    const reason = notEligibleReason(lt, employee);
+    if (reason) return { eligible: false, reason, credit: null };
+
+    const quota = num(t.annualQuota, 0);
+    if (allocationType === 'EVENT_BASED') {
+      return { eligible: true, reason: null, credit: { kind: 'EVENT', text: `Granted by HR when an event happens, up to ${quota} days each time.` } };
+    }
+    if (allocationType === 'UNLIMITED' || allocationType === 'NONE') {
+      return { eligible: true, reason: null, credit: { kind: 'NONE', text: allocationType === 'UNLIMITED' ? 'No balance to track: unlimited.' : 'No balance of its own.' } };
+    }
+    if (t.accrualMode === 'PERIODIC') {
+      return { eligible: true, reason: null, credit: { kind: 'PERIODIC', text: 'Days are added a little at a time through the year.' } };
+    }
+    const org = await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } });
+    const cfg = await getLeaveYearConfig(this.scopedPrisma, organizationId);
+    const year = currentLeaveYear(todayInOrgTz(org?.timezone ?? 'Asia/Kolkata'), cfg);
+    const days = computeUpfrontCreditInYear(
+      { allocationType, annualQuota: quota, prorateOnJoining: t.prorateOnJoining !== false, rules },
+      employee.joiningDate.toISOString().slice(0, 10),
+      leaveYearBounds(year, cfg),
+    );
+    return { eligible: true, reason: null, credit: { kind: 'UPFRONT', days, text: `${days} ${days === 1 ? 'day' : 'days'} this leave year.` } };
   }
 
   getEligibleForMe(employeeId: string, organizationId: string) {
