@@ -160,6 +160,12 @@ describe('Policies: Work From Home days per month and negative balance mode', ()
       /negativeLeaveBalanceMode must be one of/,
     );
   });
+
+  it('the leave encashment basis is Basic or Gross', () => {
+    expect(policies({ leaveEncashmentBasis: 'BASIC' })).not.toThrow();
+    expect(policies({ leaveEncashmentBasis: 'GROSS' })).not.toThrow();
+    expect(policies({ leaveEncashmentBasis: 'CTC' })).toThrow(/leaveEncashmentBasis must be BASIC or GROSS/);
+  });
 });
 
 describe('brand fonts', () => {

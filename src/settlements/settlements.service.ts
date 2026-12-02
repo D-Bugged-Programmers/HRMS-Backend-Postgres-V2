@@ -379,10 +379,16 @@ export class SettlementsService {
     // Company-wide "Allow Leave Encashment" switch (Organization Settings -> Policies). While it is off, no leave is paid
     // out here - it overrides every leave type's own setting, the same as for encashment requests. The unused days are
     // still counted (`leaveDaysNotPaid`) so a heads-up can tell HR what is not being paid.
-    const { allowLeaveEncashment } = await getOrgLeaveSwitches(
+    const { allowLeaveEncashment, leaveEncashmentBasis } = await getOrgLeaveSwitches(
       this.scopedPrisma,
       organizationId,
     );
+    // Leave is paid on Basic, or on gross monthly pay when the company's leave policy says so.
+    const encashmentGrossMonthly =
+      leaveEncashmentBasis === 'GROSS'
+        ? await this.employeeSalaryComponentsService.getCurrentMonthlyGross(dto.employeeId, dto.lastWorkingDay, organizationId)
+        : 0;
+    const encashmentRatePerDay = dailyRateFromMonthly(encashmentGrossMonthly > 0 ? encashmentGrossMonthly : basicMonthly);
     let leaveDaysNotPaid = 0;
     const leaveEncashmentDetail: {
       leaveTypeId: string;
@@ -452,7 +458,7 @@ export class SettlementsService {
         }
       }
     });
-    const leaveEncashmentAmount = Math.round(leaveDaysEncashed * ratePerDay);
+    const leaveEncashmentAmount = Math.round(leaveDaysEncashed * encashmentRatePerDay);
     // The part of the encashment exempt from tax on leaving (s.10(10AA)); only the rest is taxed in the settlement.
     const daMonthly =
       await this.employeeSalaryComponentsService.getCurrentMonthlyValue(

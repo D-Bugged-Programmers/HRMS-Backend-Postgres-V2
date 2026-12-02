@@ -17,11 +17,17 @@ export const NEGATIVE_BALANCE_MODES = [
 ] as const;
 export type NegativeBalanceMode = (typeof NEGATIVE_BALANCE_MODES)[number];
 
+// What a day of encashed leave is paid on: the employee's Basic (the default, as it always was) or their gross monthly pay
+// (every fixed monthly earning). A company's leave policy decides which.
+export const LEAVE_ENCASHMENT_BASES = ['BASIC', 'GROSS'] as const;
+export type LeaveEncashmentBasis = (typeof LEAVE_ENCASHMENT_BASES)[number];
+
 export interface OrgLeaveSwitches {
   allowCarryForward: boolean;
   allowLeaveEncashment: boolean;
   allowNegativeLeaveBalance: boolean;
   negativeLeaveBalanceMode: NegativeBalanceMode;
+  leaveEncashmentBasis: LeaveEncashmentBasis;
 }
 
 export function readOrgLeaveSwitches(policies: unknown): OrgLeaveSwitches {
@@ -37,6 +43,7 @@ export function readOrgLeaveSwitches(policies: unknown): OrgLeaveSwitches {
     ).includes(p.negativeLeaveBalanceMode)
       ? (p.negativeLeaveBalanceMode as NegativeBalanceMode)
       : 'MARK_AS_LOP',
+    leaveEncashmentBasis: p.leaveEncashmentBasis === 'GROSS' ? 'GROSS' : 'BASIC',
   };
 }
 

@@ -373,6 +373,9 @@ function validatePolicies(p: Record<string, unknown>) {
       `policies.negativeLeaveBalanceMode must be one of ${NEGATIVE_BALANCE_MODES.join(', ')}.`,
     );
   }
+  if (p.leaveEncashmentBasis !== undefined && p.leaveEncashmentBasis !== 'BASIC' && p.leaveEncashmentBasis !== 'GROSS') {
+    bad('policies.leaveEncashmentBasis must be BASIC or GROSS.');
+  }
 }
 
 function validateAttendancePrefs(p: Record<string, unknown>) {

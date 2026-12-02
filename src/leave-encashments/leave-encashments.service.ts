@@ -280,7 +280,14 @@ export class LeaveEncashmentsService {
             localDateStr(org?.timezone ?? 'Asia/Kolkata', now),
             organizationId,
           );
-        const ratePerDay = dailyRateFromMonthly(currentBasic);
+        // Paid on Basic, or on gross monthly pay when the company's leave policy says so (Policies > Leave encashment).
+        const { leaveEncashmentBasis } = await getOrgLeaveSwitches(this.scopedPrisma, organizationId);
+        const asOf = localDateStr(org?.timezone ?? 'Asia/Kolkata', now);
+        const grossMonthly =
+          leaveEncashmentBasis === 'GROSS'
+            ? await this.employeeSalaryComponentsService.getCurrentMonthlyGross(actor.id, asOf, organizationId)
+            : 0;
+        const ratePerDay = dailyRateFromMonthly(grossMonthly > 0 ? grossMonthly : currentBasic);
         const settings =
           await this.payrollSettingsService.getOrCreate(organizationId);
         const financialYear = getFinancialYear(
