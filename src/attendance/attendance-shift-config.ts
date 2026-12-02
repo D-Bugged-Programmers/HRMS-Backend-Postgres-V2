@@ -239,6 +239,24 @@ export function personalWeeklyOffs(person: { weeklyOffsOverride?: unknown } | nu
   return Array.isArray(v) && v.length > 0 && v.every(isWeeklyOffEntry) ? (v as WeeklyOffEntry[]) : null;
 }
 
+// The company's day rules (Attendance rules): late-in / early-out grace and the minimum hours for Present / Half Day. Each one
+// that is set replaces the work schedule's own value for everyone on a fixed shift (a flexible shift is judged on its own
+// hours); one that is blank leaves the schedule's value. Applied here, per person, and NOT in resolveShiftConfig, because that
+// one also supplies the company defaults that are copied into departments. A Half Day minimum that would not be below the
+// Present minimum is ignored, so a rule can never make Half Day harder than Present.
+export function applyDayRules(config: ShiftConfig, orgPrefs: OrganizationAttendancePrefs | null | undefined): ShiftConfig {
+  if (config.flexible) return config;
+  const rules = resolveAttendanceRules(orgPrefs);
+  const next: ShiftConfig = {
+    ...config,
+    ...(rules.lateInMinutes !== null ? { lateInThresholdMinutes: rules.lateInMinutes } : {}),
+    ...(rules.earlyOutMinutes !== null ? { earlyOutThresholdMinutes: rules.earlyOutMinutes } : {}),
+    ...(rules.minHoursForPresent !== null ? { minHoursForPresent: rules.minHoursForPresent } : {}),
+    ...(rules.minHoursForHalfDay !== null ? { minHoursForHalfDay: rules.minHoursForHalfDay } : {}),
+  };
+  return next.minHoursForHalfDay < next.minHoursForPresent ? next : { ...next, minHoursForHalfDay: config.minHoursForHalfDay, minHoursForPresent: config.minHoursForPresent };
+}
+
 // resolveShiftConfig for a particular person: the department's (or company) shift, with this person's own weekly offs on top
 // when they have them. Use this wherever a person's working days matter (attendance, leave days, payroll, the tracker).
 export function resolveShiftConfigFor(
@@ -247,7 +265,7 @@ export function resolveShiftConfigFor(
   orgPrefs: OrganizationAttendancePrefs | null | undefined,
   timezone?: string,
 ): ShiftConfig {
-  const base = resolveShiftConfig(department, orgPrefs, timezone);
+  const base = applyDayRules(resolveShiftConfig(department, orgPrefs, timezone), orgPrefs);
   const own = personalWeeklyOffs(person);
   return own ? { ...base, weeklyOffs: own } : base;
 }

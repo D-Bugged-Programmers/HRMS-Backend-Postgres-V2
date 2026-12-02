@@ -7,6 +7,12 @@
 export type LateArrivalOutcome = 'HALF_DAY' | 'ABSENT';
 
 export interface AttendanceRules {
+  // Company-wide day rules. When set, each applies to everyone on a fixed shift in place of their work schedule's own value
+  // (late-in / early-out grace in minutes; hours after the break for Present / Half Day). Null = use the schedule's own.
+  lateInMinutes: number | null;
+  earlyOutMinutes: number | null;
+  minHoursForPresent: number | null;
+  minHoursForHalfDay: number | null;
   // Employees may ask to correct a day's punches (regularization). Off = only HR / Admin record corrections.
   regularizationEnabled: boolean;
   // 1 = one approval (manager or HR). 2 = the manager approves first, then HR / Admin give the final approval.
@@ -38,6 +44,10 @@ export interface AttendanceRules {
 }
 
 export const DEFAULT_ATTENDANCE_RULES: AttendanceRules = {
+  lateInMinutes: null,
+  earlyOutMinutes: null,
+  minHoursForPresent: null,
+  minHoursForHalfDay: null,
   regularizationEnabled: true,
   regularizationApprovalLevels: 1,
   latePenalty: null,
@@ -64,6 +74,10 @@ export function resolveAttendanceRules(prefs: unknown): AttendanceRules {
     regularizationEnabled: r.regularizationEnabled !== false,
     regularizationApprovalLevels: r.regularizationApprovalLevels === 2 ? 2 : 1,
     latePenalty: lp && free !== null && perMark !== null && perMark > 0 ? { freePerMonth: free, daysPerMark: perMark } : null,
+    lateInMinutes: num(r.lateInMinutes),
+    earlyOutMinutes: num(r.earlyOutMinutes),
+    minHoursForPresent: num(r.minHoursForPresent),
+    minHoursForHalfDay: num(r.minHoursForHalfDay),
     lateArrivalCutoffMinutes: num(r.lateArrivalCutoffMinutes),
     lateArrivalOutcome: r.lateArrivalOutcome === 'ABSENT' ? 'ABSENT' : d.lateArrivalOutcome,
     lateWithinCutoffPresent: r.lateWithinCutoffPresent === true,
@@ -104,7 +118,16 @@ export function attendanceRulesProblem(v: unknown): string | null {
     if (!(typeof lp.daysPerMark === 'number' && lp.daysPerMark > 0 && lp.daysPerMark <= 1 && Math.round(lp.daysPerMark * 4) === lp.daysPerMark * 4))
       return 'Days deducted per late mark must be 0.25, 0.5, 0.75 or 1.';
   }
+  const hoursIn = (k: string) => {
+    const x = r[k];
+    if (x === undefined || x === null) return null;
+    return typeof x === 'number' && Number.isFinite(x) && x >= 0.5 && x <= 24 ? null : `${k === 'minHoursForPresent' ? 'Minimum hours for Present' : 'Minimum hours for Half Day'} must be from 0.5 to 24.`;
+  };
   const problem =
+    intIn('lateInMinutes', 0, 240) ??
+    intIn('earlyOutMinutes', 0, 240) ??
+    hoursIn('minHoursForPresent') ??
+    hoursIn('minHoursForHalfDay') ??
     intIn('lateArrivalCutoffMinutes', 1, 720) ??
     intIn('manualPunchWindowDays', 0, 365) ??
     intIn('tardinessAlertLateMarks', 1, 31) ??
@@ -112,6 +135,8 @@ export function attendanceRulesProblem(v: unknown): string | null {
   if (problem) return problem;
   if (r.lateArrivalOutcome !== undefined && r.lateArrivalOutcome !== 'HALF_DAY' && r.lateArrivalOutcome !== 'ABSENT')
     return 'lateArrivalOutcome must be HALF_DAY or ABSENT.';
+  if (typeof r.minHoursForPresent === 'number' && typeof r.minHoursForHalfDay === 'number' && r.minHoursForHalfDay >= r.minHoursForPresent)
+    return 'Minimum hours for Half Day must be less than the minimum hours for Present.';
   if (r.lateWithinCutoffPresent !== undefined && typeof r.lateWithinCutoffPresent !== 'boolean') return 'lateWithinCutoffPresent must be true or false.';
   if (r.halfDayDeduction !== undefined && typeof r.halfDayDeduction !== 'boolean') return 'halfDayDeduction must be true or false.';
   if (r.halfDayLeaveCover !== undefined && r.halfDayLeaveCover !== null) {
