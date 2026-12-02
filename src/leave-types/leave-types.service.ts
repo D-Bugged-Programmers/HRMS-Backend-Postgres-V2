@@ -886,7 +886,7 @@ export class LeaveTypesService {
       );
     if (disabledByOrg) {
       throw new BadRequestException(
-        'Carry forward is turned off for the whole organization (Organization Settings → Policies).',
+        'Carry forward is turned off for the whole organization (Organization Settings → Leave).',
       );
     }
     await this.auditLogService.log({

@@ -1,6 +1,7 @@
 // Purpose: Exposes fixed payroll reports (salary register, bank transfer, income tax, PF, ESI, PT, CTC, Form16, audit) as file exports.
 // Responsibilities: Validates each query DTO and delegates report generation/export to PayrollReportsService.
 // Important: Entire controller is gated to ADMIN/HR and throttled as an expensive operation.
+import { RequiresStatutory, StatutoryEnabledGuard } from '../statutory-config/statutory-enabled.guard';
 import {
   Controller,
   Get,
@@ -52,7 +53,7 @@ function named<T extends { filename: string }>(
 @ApiBearerAuth('access-token')
 @Controller('reports/payroll')
 @Roles(Role.ADMIN, Role.HR)
-@UseGuards(RolesGuard)
+@UseGuards(RolesGuard, StatutoryEnabledGuard)
 @UseInterceptors(ExportAuditInterceptor)
 @Throttle({ default: { limit: EXPENSIVE_OP_THROTTLE_LIMIT, ttl: 60_000 } })
 export class PayrollReportsController {
@@ -141,6 +142,7 @@ export class PayrollReportsController {
   }
 
   @Get('pf')
+  @RequiresStatutory('pfEnabled')
   async pf(
     @Query() query: PayrollReportQueryDto,
     @CurrentUser() caller: Caller,
@@ -157,6 +159,7 @@ export class PayrollReportsController {
   }
 
   @Get('esi')
+  @RequiresStatutory('esiEnabled')
   async esi(
     @Query() query: PayrollReportQueryDto,
     @CurrentUser() caller: Caller,
@@ -173,6 +176,7 @@ export class PayrollReportsController {
   }
 
   @Get('nps')
+  @RequiresStatutory('npsEnabled')
   async nps(
     @Query() query: PayrollReportQueryDto,
     @CurrentUser() caller: Caller,
@@ -189,6 +193,7 @@ export class PayrollReportsController {
   }
 
   @Get('pt')
+  @RequiresStatutory('ptEnabled')
   async pt(
     @Query() query: PayrollReportQueryDto,
     @CurrentUser() caller: Caller,
@@ -221,6 +226,7 @@ export class PayrollReportsController {
   }
 
   @Get('bonus')
+  @RequiresStatutory('bonusEnabled')
   async bonus(
     @Query() query: PayrollReportQueryDto,
     @CurrentUser() caller: Caller,

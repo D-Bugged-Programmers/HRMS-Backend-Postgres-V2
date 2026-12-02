@@ -65,6 +65,13 @@ export class WorkSchedulesController {
     return this.workSchedulesService.delete(id, caller.organizationId, caller);
   }
 
+  @Post(':id/default')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  makeDefault(@Param('id') id: string, @CurrentUser() caller: Caller) {
+    return this.workSchedulesService.makeDefault(id, caller.organizationId, caller);
+  }
+
   @Post(':id/assign')
   @Roles(Role.ADMIN, Role.HR)
   @UseGuards(RolesGuard)

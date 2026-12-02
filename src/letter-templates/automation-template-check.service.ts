@@ -11,6 +11,7 @@ import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { NotificationsService } from '../notifications/notifications.service';
 import { keepModuleEnabled } from '../module-access/module-gate';
 import { AUTOMATION_TEMPLATES, findTemplateGaps } from './automation-templates';
+import { eventLetterMode, type EventLetterKey } from '../letters/auto-letter';
 
 const WEEK_MS = 6 * 24 * 60 * 60 * 1000;
 
@@ -34,7 +35,10 @@ export class AutomationTemplateCheckService {
         select: { occasionKey: true, isActive: true },
       }),
     ]);
-    return findTemplateGaps(letters, emails);
+    // A letter the company switched off is not waited for, so its template is not a gap.
+    const org = await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { policies: true } });
+    const required = AUTOMATION_TEMPLATES.filter((t) => t.kind !== 'letter' || eventLetterMode(org?.policies, t.key as EventLetterKey) !== 'off');
+    return findTemplateGaps(letters, emails, required);
   }
 
   @Cron('30 9 * * 1')

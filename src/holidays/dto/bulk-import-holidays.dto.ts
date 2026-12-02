@@ -36,6 +36,11 @@ export class BulkImportHolidayRowDto {
   @IsOptional()
   type?: unknown;
 
+  // A department id; left out for a company-wide holiday.
+  @ApiProperty({ required: false })
+  @IsOptional()
+  department?: unknown;
+
   @ApiProperty({ required: false })
   @IsOptional()
   rowNum?: unknown;

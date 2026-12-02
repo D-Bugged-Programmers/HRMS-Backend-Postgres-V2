@@ -78,7 +78,7 @@ describe('form130Issues', () => {
   it('a missing company TAN or PAN blocks the certificate, naming where to add it', () => {
     const noTan = form130Issues({ ...employer, tan: ' ' }, 'ABCDE1234F');
     expect(noTan.blockers).toHaveLength(1);
-    expect(noTan.blockers[0]).toMatch(/TAN is not set.*Registration Details/);
+    expect(noTan.blockers[0]).toMatch(/TAN is not set.*Organization Settings > Company/);
     const none = form130Issues(null, 'ABCDE1234F');
     expect(none.blockers).toHaveLength(2);
     expect(none.blockers.join(' ')).toMatch(/PAN is not set/);

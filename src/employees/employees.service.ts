@@ -21,7 +21,7 @@ import { summarizeDocumentReview, type DocumentReview } from './document-review'
 import { featureEnabledFor, sisterCompaniesOn } from '../module-access/module-gate';
 import { FieldTrackingService } from '../field-tracking/field-tracking.service';
 import { LettersService } from '../letters/letters.service';
-import { sendLetterQuietly, handleEventLetter, handleHiringLetters } from '../letters/auto-letter';
+import { handleEventLetter, handleHiringLetters } from '../letters/auto-letter';
 import { normalizeWeeklyOffsOverride } from './weekly-off-override';
 import { assertEmployeeRoom } from '../module-access/module-gate';
 import { buildOrgChart } from './org-chart';
@@ -2075,7 +2075,12 @@ export class EmployeesService {
           : clean.employmentStatus === 'EXTENDED_PROBATION'
             ? 'probationExtensionLetter'
             : null;
-      if (letter) await sendLetterQuietly(this.lettersService, this.logger, id, letter, actor as never, organizationId);
+      if (letter) {
+        await handleEventLetter(
+          { letters: this.lettersService, logger: this.logger, prisma: this.scopedPrisma },
+          { employeeId: id, key: letter, actorId: actor.id, organizationId },
+        );
+      }
     }
 
     return toSafe(await this.findByIdOrThrow(id, organizationId));

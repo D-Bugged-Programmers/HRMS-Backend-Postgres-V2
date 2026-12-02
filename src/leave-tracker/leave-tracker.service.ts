@@ -1,3 +1,4 @@
+import { disabledModulesOf } from '../module-access/module-gate';
 // Purpose: Read-only, server-side pivot of Attendance/Leave/Holiday into a month-grid + balance-strip view,
 // replacing a manually-maintained Excel "Leave Tracker" (person x day grid + leave/WFH balance summary).
 // Responsibilities: Resolves ADMIN/HR/MANAGER department scoping, derives one status code per (employee, day)
@@ -297,6 +298,8 @@ export class LeaveTrackerService {
     // give back the exact minute (8.33h -> 8h 20m vs the real 8h 19m).
     const minutes: Record<string, Record<number, number>> = {};
     const today = todayInOrgTz(org?.timezone ?? 'Asia/Kolkata');
+    // Work From Home switched off for the company: those days read as their own status.
+    const wfhHidden = (await disabledModulesOf(organizationId)).has('module.feature_wfh');
     for (const row of attendanceRows) {
       if (!onBooks(row.employeeId, row.date)) continue;
       // A future day can't be Absent yet: an empty Absent row dated ahead is only a placeholder (an approved Work From
@@ -337,7 +340,7 @@ export class LeaveTrackerService {
         // A punch-in with no punch-out yet (stored as PRESENT): shown as Checked in until the punch-out, as in the
         // attendance calendar and the mobile app.
         code = 'IN_PROGRESS';
-      } else if (showsAsWfh(row)) {
+      } else if (!wfhHidden && showsAsWfh(row)) {
         code = 'WFH';
       } else {
         code = row.status;

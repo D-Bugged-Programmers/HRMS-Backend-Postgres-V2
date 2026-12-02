@@ -5,6 +5,7 @@
 // bare string and permanently corrupt the org's config). Normalizes numeric-string inputs to numbers.
 // Important: validation only looks at the keys actually present in the incoming body — legacy stored data
 // is never re-validated on an unrelated save.
+import { EVENT_LETTER_KEYS } from '../letters/auto-letter';
 import { attendanceRulesProblem } from '../attendance/attendance-rules';
 import { isValidIndianMobile } from '../common/indian-mobile';
 import { BadRequestException } from '@nestjs/common';
@@ -342,12 +343,13 @@ function validatePolicies(p: Record<string, unknown>) {
   if (p.allowNoEmail === true && p.loginMethod === 'EMAIL') {
     bad('People without an email cannot sign in with an email. Choose "Email or employee ID" or "Employee ID only", or switch "People may have no email" off.');
   }
+  if (p.eventLettersEnabled !== undefined && typeof p.eventLettersEnabled !== 'boolean') bad('policies.eventLettersEnabled must be true or false.');
   if (p.eventLetters !== undefined) {
     const e = p.eventLetters;
     if (!e || typeof e !== 'object' || Array.isArray(e)) bad('policies.eventLetters must be an object.');
     else {
       for (const [k, v] of Object.entries(e as Record<string, unknown>)) {
-        if (!['promotionLetter', 'incrementLetter', 'transferLetter', 'offerLetter', 'appointmentLetter'].includes(k)) bad(`policies.eventLetters.${k} is not a letter that follows an event.`);
+        if (!(EVENT_LETTER_KEYS as string[]).includes(k)) bad(`policies.eventLetters.${k} is not a letter that follows an event.`);
         else if (!['off', 'review', 'send'].includes(v as string)) bad(`policies.eventLetters.${k} must be off, review or send.`);
       }
     }

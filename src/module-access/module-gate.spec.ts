@@ -25,7 +25,7 @@ describe('module gate for background jobs', () => {
   });
 
   it('maps every approval-queue request type to a module', () => {
-    expect(REQUEST_TYPE_MODULE.WFH).toBe('module.attendance');
+    expect(REQUEST_TYPE_MODULE.WFH).toBe('module.feature_wfh');
     expect(REQUEST_TYPE_MODULE.COMP_OFF).toBe('module.leave');
     expect(REQUEST_TYPE_MODULE.LOAN).toBe('module.loans_reimbursements');
     expect(REQUEST_TYPE_MODULE.RESIGNATION).toBe('module.offboarding');

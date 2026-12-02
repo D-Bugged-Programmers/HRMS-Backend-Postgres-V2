@@ -1,6 +1,8 @@
 // Purpose: ESIC monthly contribution upload sheet and Professional Tax return working papers for a month.
 // Important: ADMIN/HR only, export-audited and throttled. The ESIC sheet is refused while members have blocking
 //   problems (e.g. no ESIC number) unless the caller explicitly leaves them out.
+import { statutorySwitchesToday } from '../statutory-config/statutory-switches';
+import { RequiresStatutory, StatutoryEnabledGuard } from '../statutory-config/statutory-enabled.guard';
 import { EcrService } from './ecr.service';
 import { buildStatutoryDues } from './statutory-dues';
 import {
@@ -94,7 +96,7 @@ export class BonusQueryDto {
 @ApiBearerAuth('access-token')
 @Controller('reports/payroll')
 @Roles(Role.ADMIN, Role.HR)
-@UseGuards(RolesGuard)
+@UseGuards(RolesGuard, StatutoryEnabledGuard)
 @Throttle({ default: { limit: EXPENSIVE_OP_THROTTLE_LIMIT, ttl: 60_000 } })
 export class StatutoryReturnsController {
   constructor(
@@ -115,24 +117,31 @@ export class StatutoryReturnsController {
       this.service.pt(q.month, q.year, c.organizationId, q.companyId),
       this.service.lwf(q.month, q.year, c.organizationId, q.companyId),
     ]);
+    const on = await statutorySwitchesToday(this.scopedPrisma, c.organizationId);
+    const onByKey: Record<string, boolean> = { PF: on.pfEnabled, ESI: on.esiEnabled, PT: on.ptEnabled, LWF: on.lwfEnabled };
+    const built = buildStatutoryDues({
+      pf: { members: pf.members, ready: pf.ready, challan: pf.challan },
+      esi,
+      pt,
+      lwf,
+    });
+    const dues = built.dues.filter((d) => onByKey[d.key] !== false);
     return {
       month: q.month,
       year: q.year,
-      ...buildStatutoryDues({
-        pf: { members: pf.members, ready: pf.ready, challan: pf.challan },
-        esi,
-        pt,
-        lwf,
-      }),
+      dues,
+      total: Math.round(dues.reduce((sum, d) => sum + d.amount, 0) * 100) / 100,
     };
   }
 
   @Get('esic-return/preview')
+  @RequiresStatutory('esiEnabled')
   esicPreview(@Query() q: ReturnQueryDto, @CurrentUser() c: Caller) {
     return this.service.esic(q.month, q.year, c.organizationId, q.companyId);
   }
 
   @Get('esic-return')
+  @RequiresStatutory('esiEnabled')
   @UseInterceptors(ExportAuditInterceptor)
   async esicDownload(
     @Query() q: ReturnQueryDto,
@@ -180,6 +189,7 @@ export class StatutoryReturnsController {
   }
 
   @Get('pt-return/preview')
+  @RequiresStatutory('ptEnabled')
   ptPreview(@Query() q: ReturnQueryDto, @CurrentUser() c: Caller) {
     return this.service
       .pt(q.month, q.year, c.organizationId, q.companyId)
@@ -190,6 +200,7 @@ export class StatutoryReturnsController {
   }
 
   @Get('pt-return')
+  @RequiresStatutory('ptEnabled')
   @UseInterceptors(ExportAuditInterceptor)
   async ptMembers(
     @Query() q: ReturnQueryDto,
@@ -209,6 +220,7 @@ export class StatutoryReturnsController {
   }
 
   @Get('pt-return/summary')
+  @RequiresStatutory('ptEnabled')
   @UseInterceptors(ExportAuditInterceptor)
   async ptSummary(
     @Query() q: ReturnQueryDto,
@@ -229,6 +241,7 @@ export class StatutoryReturnsController {
 
   // Annual statutory bonus payable for a financial year (HR/Admin).
   @Get('statutory-bonus')
+  @RequiresStatutory('bonusEnabled')
   statutoryBonus(@Query() q: BonusQueryDto, @CurrentUser() c: Caller) {
     return this.service.statutoryBonus(
       q.financialYear,
@@ -238,6 +251,7 @@ export class StatutoryReturnsController {
   }
 
   @Get('lwf-return/preview')
+  @RequiresStatutory('lwfEnabled')
   lwfPreview(@Query() q: ReturnQueryDto, @CurrentUser() c: Caller) {
     return this.service
       .lwf(q.month, q.year, c.organizationId, q.companyId)
@@ -248,6 +262,7 @@ export class StatutoryReturnsController {
   }
 
   @Get('lwf-return')
+  @RequiresStatutory('lwfEnabled')
   @UseInterceptors(ExportAuditInterceptor)
   async lwfDownload(
     @Query() q: ReturnQueryDto,

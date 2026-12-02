@@ -32,6 +32,7 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { EmailService } from '../notifications/email.service';
 import { EmailTemplatesService } from '../email-templates/email-templates.service';
 import { cascadeOrgAttendanceDefaults } from '../departments/org-attendance-sync';
+import { DEFAULT_SCHEDULE_KEYS, defaultScheduleIdOf, prefsFromSchedule } from '../work-schedules/company-default';
 import type { OrganizationAttendancePrefs } from '../attendance/attendance-shift-config';
 import { frontendUrl } from '../common/frontend-url';
 import {
@@ -167,6 +168,8 @@ const SECTION_FIELDS: Record<string, string[]> = {
   // 'attendancePayroll' section/tab).
   // The two regularization caps live in General Settings too (blank = no limit).
   policies: [
+    // The company's Work From Home switch (Attendance tab).
+    'enableWFH',
     'policies',
     'orgPayrollAttendancePrefs',
     'regularizationMonthlyLimit',
@@ -742,6 +745,13 @@ export class OrganizationSettingsService {
         string,
         unknown
       >;
+      // With a company default schedule chosen, its timing is edited on Work Schedules: a save here cannot change it.
+      const kept = (existingOrg.attendancePayrollPrefs ?? {}) as Record<string, unknown>;
+      if (defaultScheduleIdOf(kept)) {
+        for (const key of DEFAULT_SCHEDULE_KEYS) if (key in kept) effectivePrefs[key] = kept[key];
+      } else {
+        delete effectivePrefs.defaultScheduleId;
+      }
       const derived = ATTENDANCE_PREFS_KEYS.reduce(
         (acc, key) => {
           if (key in effectivePrefs) acc[key] = effectivePrefs[key];
@@ -772,6 +782,7 @@ export class OrganizationSettingsService {
       organizationId,
       details: { section, fields: Object.keys(data) },
     });
+    if ('enableWFH' in data) this.moduleAccess.forget?.(organizationId);
 
     if (section === 'policies' && data.attendancePayrollPrefs) {
       // Departments default their thresholds / min hours / break time from the org: those still on the old
@@ -876,7 +887,7 @@ export class OrganizationSettingsService {
     if (rawBreak === undefined || rawBreak === null || rawBreak === '') return;
     const breakMinutes = Number(rawBreak);
     if (!Number.isFinite(breakMinutes) || breakMinutes < 0) return;
-    await this.prisma.workSchedule.create({
+    const created = await this.prisma.workSchedule.create({
       data: {
         organizationId,
         name: 'Default schedule',
@@ -886,6 +897,16 @@ export class OrganizationSettingsService {
         // Whole minutes (the column is an integer, while the setting allows e.g. 1.5).
         breakMinutes: Math.round(breakMinutes),
         alternateWeeklyOffs,
+      },
+    });
+    // The first schedule is the company default.
+    const org = await this.prisma.organization.findUnique({ where: { id: organizationId }, select: { attendancePayrollPrefs: true, orgPayrollAttendancePrefs: true } });
+    const own = prefsFromSchedule(created);
+    await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: {
+        attendancePayrollPrefs: { ...((org?.attendancePayrollPrefs ?? {}) as object), ...own },
+        orgPayrollAttendancePrefs: { ...((org?.orgPayrollAttendancePrefs ?? {}) as object), ...own },
       },
     });
   }

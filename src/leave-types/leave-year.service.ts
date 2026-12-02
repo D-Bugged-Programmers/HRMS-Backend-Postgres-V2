@@ -77,7 +77,17 @@ export class LeaveYearService {
       startMonth: cfg.startMonth,
       anchorYear: cfg.anchorYear,
       current: this.describe(key, cfg),
+      // No leave data yet: the year can still be set freely (see transition()).
+      fresh: await this.hasNoLeaveData(organizationId),
     };
+  }
+
+  private async hasNoLeaveData(organizationId: string) {
+    const [balances, leaves] = await Promise.all([
+      this.scopedPrisma.leaveBalance.count({ where: { organizationId } }),
+      this.scopedPrisma.leave.count({ where: { organizationId } }),
+    ]);
+    return balances === 0 && leaves === 0;
   }
 
   // The whole transition, or (dryRun) what it would do.
@@ -103,11 +113,7 @@ export class LeaveYearService {
     const today = todayInOrgTz(org.timezone ?? 'Asia/Kolkata');
     const todayYear = Number(today.slice(0, 4));
 
-    const [anyBalance, anyLeave] = await Promise.all([
-      this.scopedPrisma.leaveBalance.count({ where: { organizationId } }),
-      this.scopedPrisma.leave.count({ where: { organizationId } }),
-    ]);
-    const fresh = anyBalance === 0 && anyLeave === 0;
+    const fresh = await this.hasNoLeaveData(organizationId);
     if (!fresh && oldCfg.startMonth !== 1) {
       throw new BadRequestException(
         'The leave year has already been moved off the calendar year, and a second change would overlap the existing balance years. Contact support to change it again.',

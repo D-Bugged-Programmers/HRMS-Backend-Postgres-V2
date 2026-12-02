@@ -45,7 +45,7 @@ export const REQUEST_TYPE_MODULE: Record<string, string> = {
   COMP_OFF: 'module.leave',
   ENCASHMENT: 'module.leave',
   REGULARIZATION: 'module.attendance',
-  WFH: 'module.attendance',
+  WFH: 'module.feature_wfh',
   OVERTIME: 'module.attendance',
   REIMBURSEMENT: 'module.loans_reimbursements',
   LOAN: 'module.loans_reimbursements',

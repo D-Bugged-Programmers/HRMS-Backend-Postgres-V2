@@ -92,14 +92,14 @@ export function form130Issues(
   const pan = (employer?.pan ?? '').trim().toUpperCase();
   if (!tan) {
     blockers.push(
-      "The company's TAN is not set. Add it in Organization Settings > Registration Details before issuing the certificate.",
+      "The company's TAN is not set. Add it in Organization Settings > Company before issuing the certificate.",
     );
   } else if (!TAN_PATTERN.test(tan)) {
     warnings.push(`The company's TAN (${tan}) does not look like a valid TAN.`);
   }
   if (!pan) {
     blockers.push(
-      "The company's PAN is not set. Add it in Organization Settings > Registration Details before issuing the certificate.",
+      "The company's PAN is not set. Add it in Organization Settings > Company before issuing the certificate.",
     );
   } else if (!PAN_PATTERN.test(pan)) {
     warnings.push(`The company's PAN (${pan}) does not look like a valid PAN.`);

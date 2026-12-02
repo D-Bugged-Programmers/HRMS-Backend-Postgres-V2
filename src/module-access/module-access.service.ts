@@ -79,6 +79,29 @@ export class ModuleAccessService implements OnModuleInit {
     return keys.length > 0 ? new Set(keys) : null;
   }
 
+  // Companies whose Control Panel switch (not their own) has Work From Home off, as last read by disabledFor.
+  private readonly wfhSwitchedOff = new Set<string>();
+
+  /** Whether the Control Panel allows Work From Home, so Organization Settings may offer the company its own switch. */
+  async wfhAllowedByPlatform(organizationId: string): Promise<boolean> {
+    await this.disabledFor(organizationId);
+    return !this.wfhSwitchedOff.has(organizationId);
+  }
+
+  /** Called after a company saves its settings, so its own switches apply at once. */
+  forget(organizationId: string): void {
+    this.cache.delete(organizationId);
+  }
+
+  private async companyWfhOff(organizationId: string): Promise<boolean> {
+    try {
+      const org = await this.prisma.organization.findUnique({ where: { id: organizationId }, select: { enableWFH: true } });
+      return org?.enableWFH === false;
+    } catch {
+      return false;
+    }
+  }
+
   /** Flag keys (module.*) that are switched off for this organization. */
   async disabledFor(organizationId: string): Promise<Set<string>> {
     const hit = this.cache.get(organizationId);
@@ -94,6 +117,9 @@ export class ModuleAccessService implements OnModuleInit {
       // take a module away, never add one the plan does not include.
       const inPlan = await this.planModulesFor(organizationId);
       if (inPlan) for (const f of flags) if (!inPlan.has(f.key) && !(f.key in ACCOUNT_LABELS) && !(f.key in ORG_ITEM_LABELS) && !(f.key in SCREEN_SWITCH_LABELS)) disabled.add(f.key);
+      // Work From Home is also off when the company's own switch (Organization Settings > Attendance) is off, or with Attendance.
+      this.wfhSwitchedOff[disabled.has('module.feature_wfh') ? 'add' : 'delete'](organizationId);
+      if (disabled.has('module.attendance') || (await this.companyWfhOff(organizationId))) disabled.add('module.feature_wfh');
       this.cache.set(organizationId, { at: Date.now(), disabled });
       return disabled;
     } catch (e) {

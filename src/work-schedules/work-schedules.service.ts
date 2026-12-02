@@ -25,6 +25,10 @@ import {
 import { UpdateWorkScheduleDto } from './dto/update-work-schedule.dto';
 import { AssignWorkScheduleDto } from './dto/assign-work-schedule.dto';
 import { wrapAll } from '../common/pagination';
+import { PrismaService } from '../prisma/prisma.service';
+import { cascadeOrgAttendanceDefaults } from '../departments/org-attendance-sync';
+import type { OrganizationAttendancePrefs } from '../attendance/attendance-shift-config';
+import { defaultScheduleIdOf, prefsFromSchedule } from './company-default';
 
 type Actor = { id: string };
 
@@ -151,7 +155,36 @@ export class WorkSchedulesService {
     @Inject(PRISMA_CLIENT) private readonly scopedPrisma: ExtendedPrismaClient,
     private readonly auditLogService: AuditLogService,
     private readonly attendanceService: AttendanceService,
+    private readonly prisma: PrismaService,
   ) {}
+
+  private async defaultId(organizationId: string): Promise<string | null> {
+    const org = await this.prisma.organization.findUnique({ where: { id: organizationId }, select: { attendancePayrollPrefs: true } });
+    return defaultScheduleIdOf(org?.attendancePayrollPrefs);
+  }
+
+  // Marks the schedule as the company default (and re-applies it after an edit): its timing becomes the organization's.
+  async makeDefault(id: string, organizationId: string, actor: Actor) {
+    const schedule = await this.findOrThrow(id, organizationId);
+    if (schedule.isFlexible) throw new BadRequestException('A flexible shift cannot be the company default: pick one with fixed times.');
+    if (!schedule.isActive) throw new BadRequestException('Activate the schedule before making it the company default.');
+    const org = await this.prisma.organization.findUnique({ where: { id: organizationId }, select: { attendancePayrollPrefs: true, orgPayrollAttendancePrefs: true } });
+    const own = prefsFromSchedule(schedule);
+    const before = (org?.attendancePayrollPrefs ?? {}) as Record<string, unknown>;
+    const after = { ...before, ...own };
+    await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: {
+        attendancePayrollPrefs: after as unknown as Prisma.InputJsonValue,
+        orgPayrollAttendancePrefs: { ...((org?.orgPayrollAttendancePrefs ?? {}) as Record<string, unknown>), ...own } as unknown as Prisma.InputJsonValue,
+      },
+    });
+    await cascadeOrgAttendanceDefaults(this.prisma, organizationId, before as OrganizationAttendancePrefs, after as unknown as OrganizationAttendancePrefs);
+    const everyone = await this.scopedPrisma.user.findMany({ where: { organizationId, isActive: true }, select: { id: true } });
+    if (everyone.length) void this.attendanceService.rederiveCurrentMonth(organizationId, [], actor.id, everyone.map((u) => u.id));
+    await this.auditLogService.log({ actorId: actor.id, action: 'WORK_SCHEDULE_UPDATED', module: AuditModule.ORGANIZATION, organizationId, targetId: id, details: { name: schedule.name, companyDefault: true } });
+    return { success: true };
+  }
 
   async findAll(organizationId: string) {
     const data = await this.scopedPrisma.workSchedule.findMany({
@@ -163,7 +196,8 @@ export class WorkSchedulesService {
       },
       orderBy: { name: 'asc' },
     });
-    return wrapAll(data);
+    const defaultId = await this.defaultId(organizationId);
+    return wrapAll(data.map((s) => ({ ...s, isDefault: s.id === defaultId })));
   }
 
   private async findOrThrow(id: string, organizationId: string) {
@@ -241,6 +275,10 @@ export class WorkSchedulesService {
     actor: Actor,
   ) {
     const existing = await this.findOrThrow(id, organizationId);
+    const isDefault = (await this.defaultId(organizationId)) === id;
+    if (isDefault && (dto.isActive === false || dto.isFlexible === true)) {
+      throw new ConflictException('This is the company default schedule: make another schedule the default first.');
+    }
 
     // Validate against the *final* merged shape (existing fields the
     // caller didn't touch, layered under whatever they did send) — a
@@ -392,11 +430,16 @@ export class WorkSchedulesService {
       details: { name: updated.name },
     });
 
+    if (isDefault) await this.makeDefault(id, organizationId, actor);
+
     return updated;
   }
 
   async delete(id: string, organizationId: string, actor: Actor) {
     const schedule = await this.findOrThrow(id, organizationId);
+    if ((await this.defaultId(organizationId)) === id) {
+      throw new ConflictException('This is the company default schedule: make another schedule the default first.');
+    }
 
     // Blocked while any department is still assigned to it — like every
     // other master-data delete in the app, instead of silently unlinking

@@ -10,7 +10,7 @@ import { statutorySwitchesToday } from '../statutory-config/statutory-switches';
 import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
 import { profileScore, withAccountFields, withRootGender } from './profile-score';
 import { LettersService } from '../letters/letters.service';
-import { sendLetterQuietly } from '../letters/auto-letter';
+import { handleEventLetter, sendLetterQuietly } from '../letters/auto-letter';
 import { todayInOrgTz } from '../common/org-date';
 import {
   BadRequestException,
@@ -1023,22 +1023,25 @@ export class EmployeeProfileService {
       },
     });
 
-    // The outcome letter goes out with the decision (confirmation letter, or the extension notice) unless the caller asked to
-    // skip it, so HR does not have to generate it. Quiet on failure - the decision stands and HR can still send it from the
-    // Letters tab; `letterSent` tells the caller which happened (null when it was not asked for).
+    // The outcome letter (confirmation letter, or the extension notice). sendLetter true/false is HR's choice for this decision;
+    // left out, the company's Off / Review / Send setting decides. Quiet on failure - the decision stands; `letterSent` tells
+    // the caller what happened (null when nothing was to be emailed).
+    const letterKey = dto.decision === 'confirmed' ? 'confirmationLetter' : 'probationExtensionLetter';
     const letterSent =
-      dto.sendLetter === false
-        ? null
-        : await sendLetterQuietly(
-            this.lettersService,
-            this.logger,
-            id,
-            dto.decision === 'confirmed' ? 'confirmationLetter' : 'probationExtensionLetter',
-            actor as never,
-            organizationId,
-          );
+      dto.sendLetter === undefined
+        ? await handleEventLetter(
+            { letters: this.lettersService, logger: this.logger, prisma: this.scopedPrisma },
+            { employeeId: id, key: letterKey, actorId: actor.id, organizationId },
+          )
+        : dto.sendLetter
+          ? await sendLetterQuietly(this.lettersService, this.logger, id, letterKey, actor as never, organizationId)
+          : null;
 
-    return { ...toSafe(await this.findEmployeeOrThrow(id, organizationId)), letterSent };
+    return {
+      ...toSafe(await this.findEmployeeOrThrow(id, organizationId)),
+      letterSent: letterSent === 'portal' ? null : letterSent,
+      letterInPortal: letterSent === 'portal',
+    };
   }
 
   // -- Documents --

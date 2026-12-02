@@ -17,6 +17,8 @@ import { resolveAttendanceRules } from './attendance-rules';
 export type WeeklyOffEntry = number | { day: number; occurrences: number[] };
 
 export interface ShiftConfig {
+  // The company's rules for a day with half-day leave; present only when one is set (see halfLeaveDayOutcome).
+  halfLeave?: { lateInMinutes: number | null; earlyOutMinutes: number | null; minHours: number | null };
   shiftStartTime: string;
   shiftEndTime: string;
   lateInThresholdMinutes: number;
@@ -254,7 +256,9 @@ export function applyDayRules(config: ShiftConfig, orgPrefs: OrganizationAttenda
     ...(rules.minHoursForPresent !== null ? { minHoursForPresent: rules.minHoursForPresent } : {}),
     ...(rules.minHoursForHalfDay !== null ? { minHoursForHalfDay: rules.minHoursForHalfDay } : {}),
   };
-  return next.minHoursForHalfDay < next.minHoursForPresent ? next : { ...next, minHoursForHalfDay: config.minHoursForHalfDay, minHoursForPresent: config.minHoursForPresent };
+  const day = next.minHoursForHalfDay < next.minHoursForPresent ? next : { ...next, minHoursForHalfDay: config.minHoursForHalfDay, minHoursForPresent: config.minHoursForPresent };
+  const halfLeave = { lateInMinutes: rules.halfDayLateInMinutes, earlyOutMinutes: rules.halfDayEarlyOutMinutes, minHours: rules.halfDayMinHours };
+  return Object.values(halfLeave).some((v) => v !== null) ? { ...day, halfLeave } : day;
 }
 
 // resolveShiftConfig for a particular person: the department's (or company) shift, with this person's own weekly offs on top
@@ -370,4 +374,33 @@ export function dayStatusFor(
     status = config.lateArrivalOutcome === 'ABSENT' ? 'ABSENT' : 'HALF_DAY';
   }
   return status;
+}
+
+/**
+ * A day with an approved half-day leave and punches: the person is expected for the other half only, taken from the middle
+ * of the shift (leave in the first half = start at the middle; in the second half = end at the middle). Each of the
+ * company's half-day values replaces the ordinary result; a blank one leaves it as it was.
+ *   - late-in / early-out grace: measured from that half's start / end (needs to know which half the leave is).
+ *   - minimum hours: a day short of full Present is Half Day from this many hours on the clock, else Absent.
+ */
+export function halfLeaveDayOutcome<T extends { status: string; isLate: boolean; isEarlyOut: boolean }>(
+  p: { inTime: Date; outTime: Date | null; workDurationMinutes: number; shiftStart: Date; shiftEnd: Date },
+  config: ShiftConfig,
+  session: 'FIRST_HALF' | 'SECOND_HALF' | null | undefined,
+  base: T,
+): T | (T & { status: 'HALF_DAY' | 'ABSENT' }) {
+  const rules = config.halfLeave;
+  if (!rules || config.flexible) return base;
+  const out = { ...base };
+  const middle = (p.shiftStart.getTime() + p.shiftEnd.getTime()) / 2;
+  const from = session === 'FIRST_HALF' ? middle : p.shiftStart.getTime();
+  const to = session === 'SECOND_HALF' ? middle : p.shiftEnd.getTime();
+  if (session && rules.lateInMinutes !== null) out.isLate = p.inTime.getTime() - from > rules.lateInMinutes * 60000;
+  // No punch-out yet: only the arrival can be judged.
+  if (!p.outTime) return out;
+  if (session && rules.earlyOutMinutes !== null) out.isEarlyOut = to - p.outTime.getTime() > rules.earlyOutMinutes * 60000;
+  if (rules.minHours !== null && out.status !== 'PRESENT') {
+    out.status = p.workDurationMinutes >= Math.round(rules.minHours * 60) ? 'HALF_DAY' : 'ABSENT';
+  }
+  return out;
 }

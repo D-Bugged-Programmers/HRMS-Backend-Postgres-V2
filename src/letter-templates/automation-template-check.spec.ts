@@ -7,6 +7,7 @@ function build(o: { letters: Row[]; recent?: Row[] }) {
   const prisma: Row = {
     letterTemplate: { findMany: async () => o.letters },
     emailTemplate: { findMany: async () => [] },
+    organization: { findFirst: async () => ({ policies: {} }) },
     user: { findMany: async () => [{ id: 'hr1' }, { id: 'ad1' }] },
     notification: { findMany: async () => o.recent ?? [] },
   };

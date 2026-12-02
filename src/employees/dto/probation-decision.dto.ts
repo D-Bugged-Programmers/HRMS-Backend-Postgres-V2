@@ -36,7 +36,7 @@ export class ProbationDecisionDto {
 
   @ApiPropertyOptional({
     description:
-      'Email the confirmation / probation-extension letter with the decision. Defaults to true; send false to skip it.',
+      'Email the confirmation / probation-extension letter with the decision: true sends, false skips; left out, the company\'s letter setting decides.',
   })
   @IsOptional()
   @IsBoolean()

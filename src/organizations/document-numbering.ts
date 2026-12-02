@@ -134,11 +134,17 @@ export function previewDocumentNumber(
   );
 }
 
-// Every letter and certificate is numbered from this ONE sequence, so each carries the same style of reference and no two share a
-// number (separate counters per letter type would repeat 00001 under the same format). A company can still change its format
-// by saving a documentNumbering.letter entry; without one, this default applies.
+// Each letter type is numbered from its own entry (Organization Settings > Document Numbering). A type with no entry shares
+// this one sequence; a company can change its format by saving a documentNumbering.letter entry, else this default applies.
 export const LETTER_DOC_TYPE = 'letter';
 export const LETTER_NUMBER_FORMAT = 'REF/{YYYY}/{00001}';
+
+/** The numbering entry a letter template takes its number from: its own (variants "key#n" use the base key), else the shared one. */
+export function letterDocType(numbering: unknown, templateKey: string): string {
+  const key = templateKey.split('#')[0];
+  const entry = (numbering as Record<string, { format?: unknown }> | null | undefined)?.[key];
+  return typeof entry?.format === 'string' && entry.format.trim() ? key : LETTER_DOC_TYPE;
+}
 
 function defaultEntry(docType: string): DocumentNumberingEntry {
   if (docType === LETTER_DOC_TYPE) {

@@ -33,8 +33,8 @@ describe('findSettingsClashes', () => {
     expect(keys({ processingDate: '2026-11-26', paymentDate: '2026-11-05' })).toEqual(['pay-before-processing']);
   });
 
-  it('flags salary paid on the same day payroll is processed, but not a payment day after it', () => {
-    expect(keys({ processingDate: '2026-11-26', paymentDate: '2026-11-26' })).toEqual(['pay-same-as-processing']);
+  it('allows salary paid on the day payroll is processed, or after it', () => {
+    expect(keys({ processingDate: '2026-11-26', paymentDate: '2026-11-26' })).toEqual([]);
     expect(keys({ processingDate: '2026-11-26', paymentDate: '2026-11-27' })).toEqual([]);
   });
 

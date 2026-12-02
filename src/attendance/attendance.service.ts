@@ -100,6 +100,7 @@ import {
   type ShiftConfig,
   statusForWorkedMinutes,
   dayStatusFor,
+  halfLeaveDayOutcome,
 } from './attendance-shift-config';
 import { IngestPunchDto } from './dto/ingest-punch.dto';
 import { ManualPunchDto } from './dto/manual-punch.dto';
@@ -979,6 +980,21 @@ export class AttendanceService {
         // the shift end; the cut-off itself). A flexible shift has no start to be late for. See dayStatusFor.
         status = AttendanceStatus[dayStatusFor({ inTime, outTime, workDurationMinutes, shiftStart, shiftEnd }, shiftConfig)];
       }
+
+      // A day with half-day leave is judged on the half the person works, when the company has set values for it.
+      if (shiftConfig.halfLeave) {
+        const session = await this.halfLeaveSessionOn(db, organizationId, employeeId, dateStr, params.approvedLeave);
+        if (session !== undefined) {
+          const judged = halfLeaveDayOutcome(
+            { inTime, outTime: hasDanglingPunchIn ? null : outTime, workDurationMinutes, shiftStart, shiftEnd },
+            shiftConfig,
+            session,
+            { status: status as string, isLate, isEarlyOut },
+          );
+          status = judged.status as AttendanceStatus;
+          ({ isLate, isEarlyOut } = judged);
+        }
+      }
     } else {
       const approvedLeave =
         ('approvedLeave' in params
@@ -1039,6 +1055,25 @@ export class AttendanceService {
     }
 
     return { status, workDurationMinutes, isLate, isEarlyOut };
+  }
+
+  // Which half of a day is on approved leave: undefined when the day has no single half-day leave (none, or both halves),
+  // null when the leave does not say which half.
+  private async halfLeaveSessionOn(
+    db: Db,
+    organizationId: string,
+    employeeId: string,
+    date: string,
+    prefetched?: Leave | null,
+  ): Promise<'FIRST_HALF' | 'SECOND_HALF' | null | undefined> {
+    const leaves =
+      prefetched !== undefined
+        ? prefetched ? [prefetched] : []
+        : await db.leave.findMany({
+            where: { organizationId, employeeId, status: LeaveStatus.APPROVED, startDate: { lte: date }, endDate: { gte: date } },
+            take: 2,
+          });
+    return leaves.length === 1 && leaves[0].isHalfDay ? leaves[0].halfDaySession : undefined;
   }
 
   // Present / Half-day / Absent from the worked span, using the employee's shift thresholds (break is unpaid) — so a
@@ -4789,18 +4824,17 @@ export class AttendanceService {
       shiftConfig.shiftEndTime,
       tz,
     );
-    return {
-      inTime,
-      outTime,
-      workDurationMinutes,
-      status: AttendanceStatus[dayStatusFor({ inTime, outTime, workDurationMinutes, shiftStart, shiftEnd }, shiftConfig)],
-      isLate:
-        inTime.getTime() - shiftStart.getTime() >
-        shiftConfig.lateInThresholdMinutes * 60000,
-      isEarlyOut:
-        shiftEnd.getTime() - outTime.getTime() >
-        shiftConfig.earlyOutThresholdMinutes * 60000,
+    const times = { inTime, outTime, workDurationMinutes, shiftStart, shiftEnd };
+    const judged = {
+      status: dayStatusFor(times, shiftConfig) as string,
+      isLate: inTime.getTime() - shiftStart.getTime() > shiftConfig.lateInThresholdMinutes * 60000,
+      isEarlyOut: shiftEnd.getTime() - outTime.getTime() > shiftConfig.earlyOutThresholdMinutes * 60000,
     };
+    const session = shiftConfig.halfLeave
+      ? await this.halfLeaveSessionOn(this.scopedPrisma as unknown as Db, organizationId, row.employeeId, row.date)
+      : undefined;
+    const day = session === undefined ? judged : halfLeaveDayOutcome(times, shiftConfig, session, judged);
+    return { inTime, outTime, workDurationMinutes, ...day, status: day.status as AttendanceStatus };
   }
 
   // Ported against reportingManagerId rather than Department.departmentHeadId
@@ -6419,7 +6453,7 @@ export class AttendanceService {
   @Cron('10 * * * *')
   async handleOverdueWorkArrangements() {
     const all = await this.scopedPrisma.organization.findMany({
-      where: { isActive: true, wfhOverdueAction: { in: ['ESCALATE', 'EXPIRE'] } },
+      where: { isActive: true, enableWFH: true, wfhOverdueAction: { in: ['ESCALATE', 'EXPIRE'] } },
       select: { id: true, timezone: true, wfhOverdueAction: true },
     });
     const organizations = await keepModuleEnabled(all, 'module.attendance');
@@ -6548,6 +6582,7 @@ export class AttendanceService {
       select: {
         id: true,
         wfhAutoApproveIfNoAction: true,
+        enableWFH: true,
         wfhAutoApproveHours: true,
         regularizationAutoApproveIfNoAction: true,
         regularizationAutoApproveHours: true,
@@ -6557,7 +6592,7 @@ export class AttendanceService {
     const organizations = await keepModuleEnabled(allOrganizations, 'module.attendance');
     for (const org of organizations) {
       try {
-        if (org.wfhAutoApproveIfNoAction) {
+        if (org.wfhAutoApproveIfNoAction && org.enableWFH !== false) {
           await this.autoApprovePendingWfhForOrg(
             org.id,
             org.wfhAutoApproveHours,

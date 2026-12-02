@@ -9,6 +9,7 @@
 // history row), refresh-token revocation and case-completion write happen in one transaction so the account
 // is never left active with a "completed" case, or vice versa. assetsReturned/complete() are blocked while
 // the employee still holds ALLOCATED assets unless HR records an explicit assetOverrideNote.
+import { EVENT_LETTER_LABELS, eventLetterMode } from '../letters/auto-letter';
 import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
 import {
   PERSONAL_EMAIL_REQUIRED_MESSAGE,
@@ -1103,7 +1104,17 @@ export class OffboardingService {
   private async sendExitLetters(caseId: string, employeeId: string, actor: Actor, organizationId: string) {
     const sent: string[] = [];
     const failed: string[] = [];
-    for (const key of ['relievingLetter', 'experienceCertificate']) {
+    const org = await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { policies: true } });
+    const keys = ['relievingLetter', 'experienceCertificate'] as const;
+    const review = keys.filter((k) => eventLetterMode(org?.policies, k) === 'review');
+    if (review.length > 0) {
+      const names = review.map((k) => EVENT_LETTER_LABELS[k].toLowerCase()).join(' and ');
+      const who = await this.scopedPrisma.user.findFirst({ where: { id: employeeId, organizationId }, select: { name: true } });
+      await this.notifyHr(organizationId, [actor.id], `Exit letters ready to review: ${who?.name ?? 'employee'}`, `Review the ${names} and send from their Letters tab.`);
+    }
+    const toSend = keys.filter((k) => eventLetterMode(org?.policies, k) === 'send');
+    if (toSend.length === 0) return;
+    for (const key of toSend) {
       try {
         await this.lettersService.send(employeeId, key, actor, organizationId);
         sent.push(key);

@@ -1,6 +1,7 @@
 // Purpose: The EPFO ECR upload file for a month — a JSON pre-upload check and the .txt download.
 // Important: ADMIN/HR only, audited as an export. A file with blocking issues (e.g. a member without a UAN) is
 //   refused unless the caller explicitly asks to leave those members out.
+import { RequiresStatutory, StatutoryEnabledGuard } from '../statutory-config/statutory-enabled.guard';
 import { previousMonthPeriod } from './report-period';
 import {
   BadRequestException,
@@ -66,12 +67,13 @@ export class EcrQueryDto {
 @ApiBearerAuth('access-token')
 @Controller('reports/payroll/pf-ecr')
 @Roles(Role.ADMIN, Role.HR)
-@UseGuards(RolesGuard)
+@UseGuards(RolesGuard, StatutoryEnabledGuard)
 @Throttle({ default: { limit: EXPENSIVE_OP_THROTTLE_LIMIT, ttl: 60_000 } })
 export class EcrController {
   constructor(private readonly ecrService: EcrService) {}
 
   @Get('preview')
+  @RequiresStatutory('pfEnabled')
   async preview(@Query() q: EcrQueryDto, @CurrentUser() c: Caller) {
     const r = await this.ecrService.build(q.month, q.year, c.organizationId, {
       skipInvalid: true,
@@ -92,6 +94,7 @@ export class EcrController {
   }
 
   @Get()
+  @RequiresStatutory('pfEnabled')
   @UseInterceptors(ExportAuditInterceptor)
   async download(
     @Query() q: EcrQueryDto,

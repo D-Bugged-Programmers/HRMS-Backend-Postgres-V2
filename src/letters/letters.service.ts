@@ -35,7 +35,7 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { readStoredFile, writeStoredFile } from '../files/file-storage.config';
 import { NotificationsService } from '../notifications/notifications.service';
 import { sanitizeRichText } from '../letter-templates/rich-text-sanitizer';
-import { issueDocumentNumber, LETTER_DOC_TYPE } from '../organizations/document-numbering';
+import { issueDocumentNumber, letterDocType } from '../organizations/document-numbering';
 import { formatDateDisplay } from '../payroll/format-date';
 import { amountInWords } from '../payroll/number-to-words';
 import { todayInOrgTz } from '../common/org-date';
@@ -720,6 +720,7 @@ export class LettersService {
         policies: true,
         timezone: true,
         watermarkLogo: true,
+        documentNumbering: true,
       },
     });
     if (!organization) throw new NotFoundException('Organization not found.');
@@ -1630,7 +1631,7 @@ export class LettersService {
     const documentNumber =
       issued?.documentNumber ??
       (await this.scopedPrisma.$transaction((tx) =>
-        issueDocumentNumber(tx, organizationId, LETTER_DOC_TYPE, letterNumberDate(issueDay), employee.employeeId, employee.name),
+        issueDocumentNumber(tx, organizationId, letterDocType(organization.documentNumbering, key), letterNumberDate(issueDay), employee.employeeId, employee.name),
       ));
     if (!issued) {
       await this.scopedPrisma.issuedLetter.createMany({
@@ -1854,6 +1855,21 @@ export class LettersService {
     });
 
     return { message: `${template.name} emailed to ${recipient}.` };
+  }
+
+  // An automatic letter for someone with no email at all is switched on in their My Letters instead. Not for someone who has
+  // left or is leaving: HR hands theirs over. Returns whether it was switched on.
+  async showWithoutEmail(employeeId: string, key: string, actor: Actor, organizationId: string): Promise<boolean> {
+    const template = await this.letterTemplatesService.findActiveByKey(baseKeyOf(key), organizationId);
+    const employee = await this.scopedPrisma.user.findFirst({
+      where: { id: employeeId, organizationId },
+      select: { email: true, isActive: true, exitDate: true, personalData: true },
+    });
+    if (!template || !employee) return false;
+    const { leaving, recipient } = letterRecipientOf(employee);
+    if (leaving || recipient) return false;
+    await this.writeAccess(employeeId, key, true, actor, organizationId, template.name, true, !!template.requiresApproval);
+    return true;
   }
 
   private async latestOffboardingCase(

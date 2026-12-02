@@ -90,6 +90,7 @@ import { PlatformBrandModule } from './platform-brand/platform-brand.module';
 import { AccountManagementModule } from './account-management/account-management.module';
 import { MyRequestsModule } from './my-requests/my-requests.module';
 import { ModuleGuard } from './module-access/module.guard';
+import { WfhHiddenInterceptor } from './module-access/wfh-hidden.interceptor';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
 @Module({
@@ -228,6 +229,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
     { provide: APP_GUARD, useClass: PasswordRotationGuard },
     // Refuses routes of a module the company's Super Admin switched off (module.* flags in the Control Center).
     { provide: APP_GUARD, useClass: ModuleGuard },
+    { provide: APP_INTERCEPTOR, useClass: WfhHiddenInterceptor },
     // Every error response (HttpException or not) comes out in one
     // consistent {statusCode, message, error, path, timestamp} shape —
     // see the filter for why message/error are preserved as Nest

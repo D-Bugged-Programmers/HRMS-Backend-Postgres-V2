@@ -20,7 +20,7 @@ export const KIND_MODULE: Record<RequestKind, string> = {
   reimbursement: 'module.loans_reimbursements',
   loan: 'module.loans_reimbursements',
   regularization: 'module.attendance',
-  wfh: 'module.attendance',
+  wfh: 'module.feature_wfh',
   overtime: 'module.attendance',
 };
 

@@ -55,4 +55,11 @@ describe('hiring letters when someone is added', () => {
     const { notices } = await run({ eventLetters: { offerLetter: 'send', appointmentLetter: 'off' } }, false);
     expect(notices).toHaveLength(2);
   });
+
+  it('puts the letter in My Letters when the person has no email', async () => {
+    const discard = jest.fn();
+    const letters = { send: async () => { throw new Error('no email'); }, prepareNextIssue: async (_e: string, k: string) => k, discardEmptyIssue: discard, showWithoutEmail: async () => true };
+    expect(await sendLetterQuietly(letters as never, logger, 'e1', 'confirmationLetter', actor, 'org')).toBe('portal');
+    expect(discard).not.toHaveBeenCalled();
+  });
 });

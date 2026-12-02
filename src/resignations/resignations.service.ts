@@ -9,7 +9,7 @@
 // move it, and a date before the notice period ends (an early release) needs a note explaining why.
 import { inReviewerScope, reviewerScope } from '../common/dept-scope';
 import { LettersService } from '../letters/letters.service';
-import { sendLetterQuietly } from '../letters/auto-letter';
+import { handleEventLetter } from '../letters/auto-letter';
 import { assertAccountCanLeave } from '../common/account-guard';
 import { findResignationApprovers } from './resignation-approvers';
 import { channelAllowed } from '../notifications/notification-preferences';
@@ -907,8 +907,11 @@ export class ResignationsService {
       ...(earlyRelease ? { earlyRelease: true, noticeEndsOn } : {}),
     });
     // The acceptance letter goes out with the approval (to the personal email once an exit is under way), so HR does not
-    // have to generate it. Quiet on failure - the approval stands, and HR can still send it from the Letters tab.
-    await sendLetterQuietly(this.lettersService, this.logger, record.employeeId, 'resignationAcceptance', actor, organizationId);
+    // have to generate it - unless the company set it to Review or Off. Quiet on failure - the approval stands.
+    await handleEventLetter(
+      { letters: this.lettersService, logger: this.logger, prisma: this.scopedPrisma },
+      { employeeId: record.employeeId, key: 'resignationAcceptance', actorId: actor.id, organizationId },
+    );
     return this.scopedPrisma.resignation.findFirstOrThrow({
       where: { id, organizationId },
     });

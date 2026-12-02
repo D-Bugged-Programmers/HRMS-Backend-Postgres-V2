@@ -13,6 +13,12 @@ export interface AttendanceRules {
   earlyOutMinutes: number | null;
   minHoursForPresent: number | null;
   minHoursForHalfDay: number | null;
+  // A day with an approved half-day leave, judged on the half the person works (fixed shifts). Grace is measured from that
+  // half's start / end (middle of the shift); minHours = hours needed for the half to count, below it the day is Absent.
+  // Null = the day is judged as any other day.
+  halfDayLateInMinutes: number | null;
+  halfDayEarlyOutMinutes: number | null;
+  halfDayMinHours: number | null;
   // Employees may ask to correct a day's punches (regularization). Off = only HR / Admin record corrections.
   regularizationEnabled: boolean;
   // 1 = one approval (manager or HR). 2 = the manager approves first, then HR / Admin give the final approval.
@@ -48,6 +54,9 @@ export const DEFAULT_ATTENDANCE_RULES: AttendanceRules = {
   earlyOutMinutes: null,
   minHoursForPresent: null,
   minHoursForHalfDay: null,
+  halfDayLateInMinutes: null,
+  halfDayEarlyOutMinutes: null,
+  halfDayMinHours: null,
   regularizationEnabled: true,
   regularizationApprovalLevels: 1,
   latePenalty: null,
@@ -78,6 +87,9 @@ export function resolveAttendanceRules(prefs: unknown): AttendanceRules {
     earlyOutMinutes: num(r.earlyOutMinutes),
     minHoursForPresent: num(r.minHoursForPresent),
     minHoursForHalfDay: num(r.minHoursForHalfDay),
+    halfDayLateInMinutes: num(r.halfDayLateInMinutes),
+    halfDayEarlyOutMinutes: num(r.halfDayEarlyOutMinutes),
+    halfDayMinHours: num(r.halfDayMinHours),
     lateArrivalCutoffMinutes: num(r.lateArrivalCutoffMinutes),
     lateArrivalOutcome: r.lateArrivalOutcome === 'ABSENT' ? 'ABSENT' : d.lateArrivalOutcome,
     lateWithinCutoffPresent: r.lateWithinCutoffPresent === true,
@@ -121,13 +133,17 @@ export function attendanceRulesProblem(v: unknown): string | null {
   const hoursIn = (k: string) => {
     const x = r[k];
     if (x === undefined || x === null) return null;
-    return typeof x === 'number' && Number.isFinite(x) && x >= 0.5 && x <= 24 ? null : `${k === 'minHoursForPresent' ? 'Minimum hours for Present' : 'Minimum hours for Half Day'} must be from 0.5 to 24.`;
+    const name = k === 'minHoursForPresent' ? 'Minimum hours for Present' : k === 'halfDayMinHours' ? 'Minimum hours on a half-day leave day' : 'Minimum hours for Half Day';
+    return typeof x === 'number' && Number.isFinite(x) && x >= 0.5 && x <= 24 ? null : `${name} must be from 0.5 to 24.`;
   };
   const problem =
     intIn('lateInMinutes', 0, 240) ??
     intIn('earlyOutMinutes', 0, 240) ??
     hoursIn('minHoursForPresent') ??
     hoursIn('minHoursForHalfDay') ??
+    intIn('halfDayLateInMinutes', 0, 240) ??
+    intIn('halfDayEarlyOutMinutes', 0, 240) ??
+    hoursIn('halfDayMinHours') ??
     intIn('lateArrivalCutoffMinutes', 1, 720) ??
     intIn('manualPunchWindowDays', 0, 365) ??
     intIn('tardinessAlertLateMarks', 1, 31) ??

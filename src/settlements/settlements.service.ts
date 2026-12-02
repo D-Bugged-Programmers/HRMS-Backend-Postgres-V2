@@ -701,7 +701,7 @@ export class SettlementsService {
     if (leaveDaysNotPaid > 0) {
       const days = Math.round(leaveDaysNotPaid * 100) / 100;
       warnings.push(
-        `Leave encashment is turned off for the organization, so ${days} unused leave day(s) (about Rs ${Math.round(leaveDaysNotPaid * ratePerDay).toLocaleString('en-IN')}) are not paid in this settlement. Turn it on in Organization Settings > Policies and recalculate if they should be paid.`,
+        `Leave encashment is turned off for the organization, so ${days} unused leave day(s) (about Rs ${Math.round(leaveDaysNotPaid * ratePerDay).toLocaleString('en-IN')}) are not paid in this settlement. Turn it on in Organization Settings > Leave and recalculate if they should be paid.`,
       );
     }
     const [pendingLeaveCount, pendingClaimCount] = await Promise.all([

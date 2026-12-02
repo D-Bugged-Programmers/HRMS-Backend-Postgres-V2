@@ -23,6 +23,7 @@ import { LeaveBalanceService } from '../leave-balances/leave-balance.service';
 import { isEligible } from '../leave-balances/leave-eligibility';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { checkGrantRequest } from './leave-grant-rules';
+import { isKeyAllowedForOrg, signFileToken } from '../files/file-token';
 import {
   CreateLeaveGrantDto,
   QueryLeaveGrantsDto,
@@ -47,7 +48,7 @@ export class LeaveGrantsService {
     const isHr = caller.role === Role.ADMIN || caller.role === Role.HR;
     // Everyone else sees only their own grants.
     const employeeId = isHr ? query.employeeId : caller.id;
-    return this.scopedPrisma.leaveGrant.findMany({
+    const grants = await this.scopedPrisma.leaveGrant.findMany({
       where: {
         organizationId,
         ...(employeeId && { employeeId }),
@@ -61,6 +62,17 @@ export class LeaveGrantsService {
         reversedBy: { select: { id: true, name: true } },
       },
     });
+    // HR / Admin get a signed link to an uploaded supporting document. A typed reference ("certificate no. 12") has
+    // none, and employees get none: documentRef is free text they can set on a request.
+    return grants.map((g) => ({
+      ...g,
+      documentUrl:
+        isHr &&
+        g.documentRef?.startsWith(`${organizationId}/documents/`) &&
+        isKeyAllowedForOrg(organizationId, g.documentRef)
+          ? `/files/${signFileToken(organizationId, g.documentRef)}`
+          : null,
+    }));
   }
 
   async grant(

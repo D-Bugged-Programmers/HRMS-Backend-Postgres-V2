@@ -1,6 +1,6 @@
 // Purpose: Manages the org's holiday calendar — CRUD, national-holiday seeding (available but not wired
 // into registration — see AuthService.register()), and spreadsheet bulk import.
-// Responsibilities: Owns duplicate detection (same name+date) and bulkImport()'s per-row fail-but-continue
+// Responsibilities: Owns duplicate detection (one holiday per date) and bulkImport()'s per-row fail-but-continue
 // validation; seedDefaults() pre-populates the current year's 3 fixed National Holidays but is not called
 // automatically — the Holiday Calendar starts empty for a new org, same as any other admin-managed list.
 // Important: bulkImport() mirrors the old bulkImportHolidays' behavior exactly — invalid or duplicate rows
@@ -267,7 +267,7 @@ export class HolidaysService {
 
   // Copies one year's holidays into another on the same day and month (e.g. 26-01-2026 -> 26-01-2027), for HR to adjust: fixed-date
   // holidays are right, movable festivals need their new dates. Skips a day that has passed, 29 February in a non-leap year, and
-  // anything already there with the same name and date.
+  // any date that already has a holiday.
   async copyYear(fromYear: number, toYear: number, organizationId: string, actorId?: string) {
     if (!Number.isInteger(fromYear) || !Number.isInteger(toYear) || fromYear === toYear) {
       throw new BadRequestException('Pick two different years.');
@@ -281,7 +281,7 @@ export class HolidaysService {
     for (const h of source) {
       // The same day one holiday year later (a holiday year can run across two calendar years, so shift by the year difference).
       const date = sameDayInYear(h.date, Number(h.date.slice(0, 4)) + (toYear - fromYear));
-      const exists = date && (await this.scopedPrisma.holiday.findFirst({ where: { organizationId, date, name: h.name } }));
+      const exists = date && (await this.holidayOnDate(organizationId, date, h.departmentId));
       if (!date || date < today || exists) { skipped++; continue; }
       await this.scopedPrisma.holiday.create({
         data: { organizationId, name: h.name, date, departmentId: h.departmentId, year: Number(date.slice(0, 4)), isOptional: h.isOptional, type: h.type, state: h.state, description: h.description, isActive: h.isActive },
@@ -306,7 +306,7 @@ export class HolidaysService {
     // A holiday may be added for a date that has passed: the attendance already written for that day is recalculated
     // below (a locked or paid payroll month is left as it is, with a warning).
     await this.assertDepartmentInOrg(dto.department, organizationId);
-    await this.assertNoDuplicate(organizationId, dto.date, name);
+    await this.assertDateFree(organizationId, dto.date, dto.department);
 
     const holiday = await this.scopedPrisma.holiday.create({
       data: {
@@ -375,7 +375,11 @@ export class HolidaysService {
     await this.assertDepartmentInOrg(dto.department, organizationId);
     const nextName = (dto.name ?? existing.name).trim();
     const nextDate = dto.date ?? existing.date;
-    await this.assertNoDuplicate(organizationId, nextDate, nextName, id);
+    const nextDepartment = dto.department === undefined ? existing.departmentId : dto.department || null;
+    // Only when it moves: holidays that already share a date stay editable.
+    if (nextDate !== existing.date || nextDepartment !== existing.departmentId) {
+      await this.assertDateFree(organizationId, nextDate, nextDepartment, id);
+    }
 
     await this.scopedPrisma.holiday.updateMany({
       where: { id, organizationId },
@@ -470,13 +474,11 @@ export class HolidaysService {
       type: HolidayType;
       description: string;
       isOptional: boolean;
-      departmentId: null;
+      departmentId: string | null;
       // false for a date that has already passed: kept as a reference record only (see below).
       isActive: boolean;
       isReference: boolean;
     }[] = [];
-    const seenInBatch = new Set<string>();
-
     const years = [
       ...new Set(
         dto.rows
@@ -491,11 +493,17 @@ export class HolidaysService {
     const existing = years.length
       ? await this.scopedPrisma.holiday.findMany({
           where: { organizationId, year: { in: years } },
-          select: { name: true, date: true },
+          select: { date: true, departmentId: true },
         })
       : [];
-    const existingKeys = new Set(
-      existing.map((h) => `${h.date}|${h.name.trim().toLowerCase()}`),
+    // Who already has a holiday on each date ('' = company-wide).
+    const takenDates = new Map<string, Set<string>>();
+    const take = (date: string, department: string) => takenDates.set(date, (takenDates.get(date) ?? new Set<string>()).add(department));
+    existing.forEach((h) => take(h.date, h.departmentId ?? ''));
+    const departmentIds = new Set(
+      dto.rows.some((r) => asString(r.department).trim())
+        ? (await this.scopedPrisma.department.findMany({ where: { organizationId }, select: { id: true } })).map((d) => d.id)
+        : [],
     );
     const today = todayInOrgTz(await this.getOrgTimezone(organizationId));
 
@@ -539,17 +547,22 @@ export class HolidaysService {
         ? (typeRaw.toUpperCase() as HolidayType)
         : HolidayType.COMPANY;
 
-      const key = `${date}|${name.toLowerCase()}`;
-      if (existingKeys.has(key) || seenInBatch.has(key)) {
+      const department = asString(row.department).trim();
+      if (department && !departmentIds.has(department)) {
+        failed.push({ row: rowNum, name, date, error: 'Department not found' });
+        return;
+      }
+      const taken = takenDates.get(date);
+      if (taken && (!department || taken.has('') || taken.has(department))) {
         failed.push({
           row: rowNum,
           name,
           date,
-          error: 'Duplicate holiday (same name and date already exist)',
+          error: 'There is already a holiday on this date',
         });
         return;
       }
-      seenInBatch.add(key);
+      take(date, department);
       toCreate.push({
         organizationId,
         name,
@@ -558,7 +571,7 @@ export class HolidaysService {
         type,
         description,
         isOptional: type === HolidayType.OPTIONAL,
-        departmentId: null,
+        departmentId: department || null,
         isActive: !isPast,
         isReference: isPast,
       });
@@ -608,24 +621,24 @@ export class HolidaysService {
     if (!dept) throw new BadRequestException('The selected department was not found.');
   }
 
-  private async assertNoDuplicate(
-    organizationId: string,
-    date: string,
-    name: string,
-    excludeId?: string,
-  ) {
-    const duplicate = await this.scopedPrisma.holiday.findFirst({
+  // One holiday per date for the same people: a company-wide holiday takes the date for everyone; a department's
+  // holiday takes it for that department (two different departments may still use the same date).
+  private holidayOnDate(organizationId: string, date: string, departmentId?: string | null, excludeId?: string) {
+    return this.scopedPrisma.holiday.findFirst({
       where: {
         organizationId,
         date,
-        name,
+        ...(departmentId && { OR: [{ departmentId: null }, { departmentId }] }),
         ...(excludeId && { id: { not: excludeId } }),
       },
     });
-    if (duplicate) {
-      throw new ConflictException(
-        'A holiday with this name and date already exists.',
-      );
+  }
+
+  private async assertDateFree(organizationId: string, date: string, departmentId?: string | null, excludeId?: string) {
+    const taken = await this.holidayOnDate(organizationId, date, departmentId, excludeId);
+    if (taken) {
+      const [y, m, d] = date.split('-');
+      throw new ConflictException(`${d}-${m}-${y} already has a holiday: "${taken.name}". Only one holiday can be added on a date.`);
     }
   }
 

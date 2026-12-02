@@ -1052,7 +1052,7 @@ export class DashboardService {
       wants('REGULARIZATION', 'module.attendance')
         ? this.scopedPrisma.attendance.findMany({ where: regWhere, include: { employee: employeeSelect }, orderBy: { updatedAt: 'desc' }, take: want })
         : [],
-      wants('WFH', 'module.attendance')
+      wants('WFH', 'module.feature_wfh')
         ? this.scopedPrisma.attendance.findMany({ where: wfhWhere, include: { employee: employeeSelect }, orderBy: { workArrangementReviewedAt: 'desc' }, take: want * 4 })
         : [],
       wants('OVERTIME', 'module.attendance')
@@ -1071,10 +1071,10 @@ export class DashboardService {
       wants('OVERTIME', 'module.attendance') ? this.scopedPrisma.overtimeRecord.count({ where: otWhere }) : 0,
       wants('COMP_OFF', 'module.leave') ? this.scopedPrisma.compOff.count({ where: coWhere }) : 0,
       wants('REIMBURSEMENT', 'module.loans_reimbursements') ? this.scopedPrisma.reimbursement.count({ where: reWhere }) : 0,
-      wants('WFH', 'module.attendance')
+      wants('WFH', 'module.feature_wfh')
         ? this.scopedPrisma.attendance.groupBy({ by: ['wfhRequestId'], where: { ...wfhWhere, wfhRequestId: { not: null } } })
         : [],
-      wants('WFH', 'module.attendance') ? this.scopedPrisma.attendance.count({ where: { ...wfhWhere, wfhRequestId: null } }) : 0,
+      wants('WFH', 'module.feature_wfh') ? this.scopedPrisma.attendance.count({ where: { ...wfhWhere, wfhRequestId: null } }) : 0,
     ]);
     const total = nLeave + nReg + nOt + nCo + nRe + wfhGroups.length + wfhSingles;
 
