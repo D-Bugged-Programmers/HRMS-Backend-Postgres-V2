@@ -1587,6 +1587,9 @@ export class LeavesService {
     organizationId: string,
     onBehalf: boolean,
     reason = '',
+    // True when an approver is accepting a cancellation request: the leave is then cancelled only while that request is
+    // still waiting, so a request that was declined (or already accepted) moments earlier cannot be acted on again.
+    fromRequest = false,
   ) {
     const cancellableStatuses: LeaveStatus[] = [
       LeaveStatus.PENDING,
@@ -1628,7 +1631,12 @@ export class LeavesService {
       // decrementing `availed`/comp-off a second time for a single
       // cancellation.
       const { count } = await tx.leave.updateMany({
-        where: { id, organizationId, status: { in: cancellableStatuses } },
+        where: {
+          id,
+          organizationId,
+          status: { in: cancellableStatuses },
+          ...(fromRequest ? { cancelRequestedAt: { not: null } } : {}),
+        },
         data: {
           status: LeaveStatus.CANCELLED,
           cancelledById: actor.id,
@@ -1640,7 +1648,9 @@ export class LeavesService {
       });
       if (count === 0) {
         throw new ConflictException(
-          'This leave request was already cancelled or reviewed.',
+          fromRequest
+            ? 'This cancellation request was already decided.'
+            : 'This leave request was already cancelled or reviewed.',
         );
       }
       // `leave` is the pre-transaction snapshot — releaseHold only needs
@@ -2836,14 +2846,25 @@ export class LeavesService {
         organizationId,
         true,
         leave.cancelRequestReason ?? '',
+        true,
       );
       await this.notifyCancelDecision(leave, 'APPROVED', comments, organizationId);
       return cancelled;
     }
-    await this.scopedPrisma.leave.updateMany({
-      where: { id, organizationId, status: LeaveStatus.APPROVED },
+    // Only the decision that finds the request still waiting counts: a second approver (or a stale screen) after the
+    // request was already cancelled or declined is told so, and nothing is recorded or sent twice.
+    const declined = await this.scopedPrisma.leave.updateMany({
+      where: {
+        id,
+        organizationId,
+        status: LeaveStatus.APPROVED,
+        cancelRequestedAt: { not: null },
+      },
       data: { cancelRequestedAt: null, cancelRequestDeclinedComments: comments },
     });
+    if (declined.count === 0) {
+      throw new ConflictException('This cancellation request was already decided.');
+    }
     await this.auditLogService.log({
       actorId: actor.id,
       action: 'LEAVE_CANCEL_DECLINED',
