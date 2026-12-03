@@ -463,6 +463,7 @@ describe('Payroll correctness fixes (e2e)', () => {
           endDate: '2026-07-08',
           isHalfDay: true,
           halfDaySession: 'FIRST_HALF',
+          remarks: 'Half day for a personal errand',
         });
       expect(applied.status).toBe(201);
       const reviewed = await patch(

@@ -181,6 +181,11 @@ describe('Statutory rules end-to-end: PF 50% wages, ESI period, state PT, bonus 
       ...pf,
       applyFiftyPercentRule: true,
     });
+    // These checks are about the contribution period, so every earning here counts towards the ESI wages.
+    await app.get(PrismaService).salaryComponent.updateMany({
+      where: { code: { in: ['HRA', 'SPECIAL_ALLOWANCE'] } },
+      data: { excludedFromEsiWages: false },
+    });
     // ESI: ceiling above gross (41,000) in October, below it from November.
     const esi = { employeeRate: 0.75, employerRate: 3.25 };
     await version('esi', `${YEAR}-01-01`, { ...esi, wageCeiling: 45000 });

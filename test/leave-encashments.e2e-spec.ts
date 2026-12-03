@@ -150,6 +150,11 @@ describe('Leave Encashments (e2e)', () => {
         departmentId,
       });
     deptEmployeeId = (deptEmpCreate.body as EmployeeCreateBody).employee.id;
+    // A manager sees the people who report to them.
+    await prisma.user.update({
+      where: { id: deptEmployeeId },
+      data: { reportingManagerId: managerId },
+    });
     const deptEmpLogin = await request(app.getHttpServer())
       .post('/auth/login')
       .send({

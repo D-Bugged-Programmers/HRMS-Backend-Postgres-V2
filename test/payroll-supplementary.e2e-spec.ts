@@ -175,13 +175,13 @@ describe('Payroll - supplementary (off-cycle) runs (e2e)', () => {
     expect(first.runLabel).toBe('Diwali bonus');
     expect(first.status).toBe('CALCULATED');
     expect(first.grossSalary).toBe(1000000);
-    // Regular pay 42,000 x 10 remaining months = 4,20,000 -> no tax. With the bonus: 14,20,000 - 75,000 = 13,45,000:
-    // 20,000 + 40,000 + 15% of 1,45,000 = 81,750, + 4% cess = 85,020.
+    // Regular pay counts for all 12 months (those before the first run included) = 5,04,000 -> no tax. With the bonus:
+    // 15,04,000 - 75,000 = 14,29,000: 20,000 + 40,000 + 15% of 2,29,000 = 94,350, + 4% cess = 98,124 -> 98,120.
     expect(first.deductions).toEqual([
-      expect.objectContaining({ code: 'INCOME_TAX', amount: 85020 }),
+      expect.objectContaining({ code: 'INCOME_TAX', amount: 98120 }),
     ]);
-    expect(first.totalDeductions).toBe(85020);
-    expect(first.netPay).toBe(1000000 - 85020);
+    expect(first.totalDeductions).toBe(98120);
+    expect(first.netPay).toBe(1000000 - 98120);
     // No PF/ESI/PT on a supplementary payment and no attendance proration.
     expect(first.earnings).toEqual([
       expect.objectContaining({ code: 'SUPPLEMENTARY', amount: 1000000 }),
@@ -195,7 +195,7 @@ describe('Payroll - supplementary (off-cycle) runs (e2e)', () => {
     }).expect(201);
     const second = res.body as RunBody;
     expect(second.runSequence).toBe(2);
-    // Annual tax on 15,20,000 - 75,000 = 14,45,000 is 1,00,620; minus 85,020 already withheld = 15,600.
+    // Annual tax on 16,04,000 - 75,000 = 15,29,000 is 1,13,720; minus 98,120 already withheld = 15,600.
     expect(second.totalDeductions).toBe(15600);
   });
 

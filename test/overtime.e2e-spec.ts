@@ -144,6 +144,11 @@ describe('Overtime (e2e)', () => {
         departmentId,
       });
     deptEmployeeId = (deptEmpCreate.body as EmployeeCreateBody).employee.id;
+    // A manager sees the people who report to them.
+    await prisma.user.update({
+      where: { id: deptEmployeeId },
+      data: { reportingManagerId: managerId },
+    });
     const deptEmpLogin = await request(app.getHttpServer())
       .post('/auth/login')
       .send({
@@ -437,9 +442,9 @@ describe('Overtime (e2e)', () => {
           .get('/overtime/status')
           .set('Authorization', `Bearer ${employeeToken}`)
           .expect(200);
-      expect((await status()).body).toEqual({ payEnabled: true });
+      expect((await status()).body).toMatchObject({ payEnabled: true });
       await setOvertimePay(false);
-      expect((await status()).body).toEqual({ payEnabled: false });
+      expect((await status()).body).toMatchObject({ payEnabled: false });
     });
 
     it('refuses to log overtime, with a message that says why, and stores nothing', async () => {

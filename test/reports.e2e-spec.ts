@@ -146,6 +146,11 @@ describe('Reports (e2e)', () => {
       });
     const empBody = empCreate.body as EmployeeCreateBody;
     employeeId = empBody.employee.id;
+    // A manager can pull the history of the people who report to them.
+    await app.get(PrismaService).user.update({
+      where: { id: employeeId },
+      data: { reportingManagerId: (managerCreate.body as EmployeeCreateBody).employee.id },
+    });
     const empLogin = await request(app.getHttpServer())
       .post('/auth/login')
       .send({
@@ -186,6 +191,7 @@ describe('Reports (e2e)', () => {
         leaveType: leaveTypeId,
         startDate: offsetDate(mondayOffset(10) + 0),
         endDate: offsetDate(mondayOffset(10) + 1),
+        remarks: 'Family function',
       })
       .expect(201);
     const leaveId = (leave.body as { id: string }).id;
@@ -396,6 +402,8 @@ describe('Reports (e2e)', () => {
       },
     });
 
+    // The report covers the current month unless asked; the rows above can fall in the previous one.
+    const range = { from: offsetDate(-30), to: offsetDate(0) };
     const reports = app.get(ReportsService);
     const manager = await prisma.user.findFirstOrThrow({
       where: { id: mgrId },
@@ -404,7 +412,7 @@ describe('Reports (e2e)', () => {
     expect(manager.departmentId).toBeNull();
 
     const attendance = await reports.attendanceReport(
-      {} as never,
+      range as never,
       manager,
       organizationId,
     );
@@ -413,7 +421,7 @@ describe('Reports (e2e)', () => {
     );
 
     const deptSummary = await reports.departmentLeaveSummaryReport(
-      {} as never,
+      range as never,
       manager,
       organizationId,
     );
@@ -425,7 +433,7 @@ describe('Reports (e2e)', () => {
       omit: { password: true },
     });
     const hrAttendance = await reports.attendanceReport(
-      {} as never,
+      range as never,
       hr,
       organizationId,
     );

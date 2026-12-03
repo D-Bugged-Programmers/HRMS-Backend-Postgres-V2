@@ -1647,7 +1647,8 @@ describe('Payroll (e2e)', () => {
         .expect(201);
       await request(app.getHttpServer())
         .post(`/payroll/${runId}/approve`)
-        .set('Authorization', `Bearer ${adminToken}`)
+        // Maker-checker: not the person who calculated or verified it.
+        .set('Authorization', `Bearer ${hrToken}`)
         .expect(201);
     }
 
@@ -1784,7 +1785,9 @@ describe('Payroll (e2e)', () => {
         const aprilAgain = await calculateOne(loanEmpId, 4);
         expect(amountOf(aprilAgain.deductions, 'LOAN_EMI')).toBe(1000);
 
-        for (const run of [april, may]) {
+        for (const [run, month] of [[april, 4], [may, 5]] as const) {
+          // Recalculate first: an open month is marked out of date when something that feeds it has changed.
+          await calculateOne(loanEmpId, month);
           await verifyAndApprove(run.id);
           await request(app.getHttpServer())
             .post(`/payroll/${run.id}/lock`)

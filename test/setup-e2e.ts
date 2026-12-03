@@ -2,6 +2,7 @@ import * as dotenv from 'dotenv';
 import * as path from 'path';
 import { disablePasswordRotationGuard } from './password-rotation-guard.testing';
 import { fillRequiredEmployeeFields } from './employee-required-fields.testing';
+import { preApproveSignups } from './preapproved-signup.testing';
 
 // Same file each spec loads itself; loaded first here so the check below sees the real target database.
 dotenv.config({ path: path.join(__dirname, '../.env.test'), override: true });
@@ -23,3 +24,6 @@ disablePasswordRotationGuard();
 
 // POST /employees requires department/designation/category/work location - see employee-required-fields.testing.ts.
 fillRequiredEmployeeFields();
+
+// The specs sign in right after registering their organisation.
+preApproveSignups();

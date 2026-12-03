@@ -94,6 +94,11 @@ describe('Custom Report Builder (e2e)', () => {
         role: 'MANAGER',
         departmentId,
       });
+    // A manager sees the people who report to them.
+    await app.get(PrismaService).user.update({
+      where: { email: 'cr-e2e-emp@example.test' },
+      data: { reportingManagerId: (managerCreate.body as { employee: { id: string } }).employee.id },
+    });
     const managerLogin = await request(app.getHttpServer())
       .post('/auth/login')
       .send({

@@ -138,6 +138,15 @@ describe('Payroll Reports (e2e)', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ month: MONTH, year: YEAR, employeeId })
       .expect(201);
+    // Statutory reports are only offered for modules that are switched on.
+    await prisma.statutoryConfigVersion.updateMany({
+      where: { organizationId: admin.organizationId },
+      data: { isEnabled: true },
+    });
+    await prisma.payrollSettings.updateMany({
+      where: { organizationId: admin.organizationId },
+      data: { pfEnabled: true, esiEnabled: true, ptEnabled: true, bonusEnabled: true },
+    });
   });
 
   afterAll(async () => {
@@ -274,7 +283,8 @@ describe('Payroll Reports (e2e)', () => {
       .query({ format: 'csv' })
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
-    expect(res.text).toContain('PAYROLL_CALCULATED');
+    // Codes are written as words in exports.
+    expect(res.text).toMatch(/payroll.calculated/i);
   });
 
   it('rejects a malformed financialYear', async () => {

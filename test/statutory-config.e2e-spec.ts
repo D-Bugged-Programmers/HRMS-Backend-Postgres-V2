@@ -183,7 +183,19 @@ describe('Statutory Config (e2e)', () => {
     );
   });
 
-  it('rejects deleting a past/current version', async () => {
+  it('rejects deleting a past/current version once payroll has run on it', async () => {
+    // Until payroll has run, a past version can still be removed; after that it is permanent history.
+    const admin = await app.get(PrismaService).user.findFirstOrThrow({ where: { role: 'ADMIN' } });
+    await app.get(PrismaService).payrollRun.create({
+      data: {
+        organizationId: admin.organizationId,
+        employeeId: admin.id,
+        month: Number(offsetDate(0).slice(5, 7)),
+        year: Number(offsetDate(0).slice(0, 4)),
+        status: 'CALCULATED',
+      },
+    });
+
     const history = await request(app.getHttpServer())
       .get('/statutory-config/pf')
       .set('Authorization', `Bearer ${adminToken}`)

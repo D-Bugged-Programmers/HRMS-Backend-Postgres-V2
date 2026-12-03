@@ -330,7 +330,8 @@ describe('Payroll input integrity (e2e)', () => {
   describe('F2 - cancelling a leave puts the days back as they were', () => {
     const rowOn = (date: string) =>
       prisma.attendance.findFirst({ where: { employeeId, date } });
-    const cancel = (leaveId: string) => patch(`/leaves/${leaveId}/cancel`);
+    const cancel = (leaveId: string) =>
+      patch(`/leaves/${leaveId}/cancel`).send({ reason: 'Plans changed' });
 
     it('a worked day returns to PRESENT and the deduction goes away on recalculation', async () => {
       await calculate(8).expect(201);
@@ -474,7 +475,9 @@ describe('Payroll input integrity (e2e)', () => {
         employeeId,
       );
 
-      await patch(`/leaves/${leave.id}/cancel`).expect(200);
+      await patch(`/leaves/${leave.id}/cancel`)
+        .send({ reason: 'Plans changed' })
+        .expect(200);
       const cancelled = await prisma.leave.findUniqueOrThrow({
         where: { id: leave.id },
       });
