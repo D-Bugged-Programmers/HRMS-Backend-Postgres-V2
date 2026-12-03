@@ -126,6 +126,19 @@ export class PayrollController {
     );
   }
 
+  // The company's share for each salary revision. HR and Admin may ask for anyone; everyone else gets their own.
+  @Get('employer-cost/history')
+  employerCostHistory(
+    @Query('employeeId') employeeId: string | undefined,
+    @CurrentUser() caller: Caller,
+  ) {
+    const others = caller.role === Role.ADMIN || caller.role === Role.HR;
+    return this.payrollService.employerCostByRevision(
+      caller.organizationId,
+      (others && employeeId) || caller.id,
+    );
+  }
+
   // The same for the caller's own structure - any authenticated employee, since it is their own CTC.
   @Get('employer-cost/me')
   async employerCostMine(@CurrentUser() caller: Caller) {
@@ -141,6 +154,8 @@ export class PayrollController {
       lines: mine?.lines ?? [],
       employeeMonthly: employeeLines.reduce((s, l) => s + l.amount, 0),
       employeeLines,
+      // PF / ESI the company has on that are nil for the caller: shown as "Not applicable".
+      notApplicableLines: mine?.notApplicableLines ?? [],
     };
   }
 

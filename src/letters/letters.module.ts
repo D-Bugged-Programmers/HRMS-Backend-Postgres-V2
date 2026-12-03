@@ -12,6 +12,8 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { EmailTemplatesModule } from '../email-templates/email-templates.module';
 
 import { CompanyBrandsModule } from '../company-brands/company-brands.module';
+import { PayrollSettingsModule } from '../payroll-settings/payroll-settings.module';
+import { StatutoryConfigModule } from '../statutory-config/statutory-config.module';
 
 @Module({
   imports: [
@@ -21,6 +23,9 @@ import { CompanyBrandsModule } from '../company-brands/company-brands.module';
     NotificationsModule,
     EmailTemplatesModule,
     CompanyBrandsModule,
+    // The company's PF / ESI share is part of the CTC a letter states.
+    PayrollSettingsModule,
+    StatutoryConfigModule,
   ],
   controllers: [LettersController, LettersOverviewController],
   providers: [LettersService, LetterPdfService],

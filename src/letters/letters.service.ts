@@ -28,7 +28,15 @@ import {
   User,
   EmploymentStatus,
   NotificationCategory,
+  SalaryComponent,
+  StatutoryModule,
 } from '@prisma/client';
+import { PayrollSettingsService } from '../payroll-settings/payroll-settings.service';
+import { StatutoryConfigService } from '../statutory-config/statutory-config.service';
+import { applyStatutoryOverrides, type EffectiveConfigsByModule } from '../payroll/statutory-overlay';
+import { employerLinesForStructure, type SavedStructureRow } from '../payroll/structure-preview';
+import { hasDisability, npsProfileOf } from '../payroll/formula-context';
+import { annualisedCtc } from '../reports/payroll-reports.service';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -220,7 +228,42 @@ export class LettersService {
     private readonly emailTemplatesService: EmailTemplatesService,
     private readonly brandingLookup: BrandingLookupService,
     private readonly notificationsService: NotificationsService,
+    private readonly payrollSettingsService: PayrollSettingsService,
+    private readonly statutoryConfigService: StatutoryConfigService,
   ) {}
+
+  // What the company pays on top each month for these salary lines, by the rules in force today: part of the CTC, the
+  // same as on the Salary details screen.
+  private async employerMonthly(
+    organizationId: string,
+    employeeId: string,
+    components: SalaryComponent[],
+    rows: SavedStructureRow[],
+  ): Promise<number> {
+    const [settingsRow, user, org] = await Promise.all([
+      this.payrollSettingsService.getOrCreate(organizationId),
+      this.scopedPrisma.user.findFirst({
+        where: { id: employeeId, organizationId },
+        select: { personalData: true },
+      }),
+      this.scopedPrisma.organization.findFirst({
+        where: { id: organizationId },
+        select: { timezone: true },
+      }),
+    ]);
+    const today = todayInOrgTz(org?.timezone ?? 'Asia/Kolkata');
+    const configs: EffectiveConfigsByModule = {};
+    for (const statutoryModule of Object.values(StatutoryModule)) {
+      const { version } = await this.statutoryConfigService.getEffective(statutoryModule, today, organizationId);
+      if (version) configs[statutoryModule] = { config: version.config, isEnabled: version.isEnabled };
+    }
+    return employerLinesForStructure({
+      components,
+      settings: applyStatutoryOverrides(settingsRow, configs),
+      rows,
+      profile: { disabled: hasDisability(user?.personalData), nps: npsProfileOf(user?.personalData) },
+    }).reduce((s, l) => s + l.amount, 0);
+  }
 
   // Event letters are held back on the person's own view (and for an EMPLOYEE looking at anyone).
   private isEventGated(actor: Actor, employeeId: string): boolean {
@@ -879,7 +922,13 @@ export class LettersService {
           variables.effectiveFrom = formatDateDisplay(effective);
           variables.month = MONTHS[effective.getUTCMonth()];
           variables.year = String(effective.getUTCFullYear());
-          variables.annualCTC = money(summary.annualCTC);
+          const employerMonthly = await this.employerMonthly(
+            organizationId,
+            employeeId,
+            withCityHra(components, cityClass),
+            current,
+          );
+          variables.annualCTC = money(summary.annualCTC + employerMonthly * 12);
           variables.fixedCTC = money(summary.fixedAnnual);
           variables.variablePay = money(
             summary.variableAnnual + summary.oneTimeAnnual,
@@ -908,7 +957,8 @@ export class LettersService {
         variables.year = String(run.year);
         variables.grossSalary = money(run.grossSalary);
         variables.netPay = money(run.netPay);
-        variables.annualCTC = money(run.ctcMonthly * 12);
+        // A part-month payslip (absence, joining) holds only the days paid: scale it to the full month.
+        variables.annualCTC = money(annualisedCtc(run.ctcMonthly, run.attendanceSummary, 'Regular'));
         break;
       }
       case LetterDataProfile.SETTLEMENT: {

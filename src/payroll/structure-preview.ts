@@ -131,7 +131,7 @@ function wholeHraStep(hraPercent: number): number {
 }
 
 // A month of full attendance with no Labour Welfare Fund instalment - what a package is worked out on.
-function fullMonthBase(settings: OverlaidSettings, profile?: { state?: string | null; gender?: string | null }): Record<string, number> {
+function fullMonthBase(settings: OverlaidSettings, profile?: { state?: string | null; gender?: string | null }, month: number = PREVIEW_MONTH): Record<string, number> {
   const attendance = computeAttendanceSummary(
     [],
     [],
@@ -142,7 +142,7 @@ function fullMonthBase(settings: OverlaidSettings, profile?: { state?: string | 
   attendance.payableDays = attendance.totalDaysInMonth;
   attendance.presentDays = attendance.totalDaysInMonth;
   attendance.workingDays = attendance.totalDaysInMonth;
-  return buildBaseContext(attendance, settings, PREVIEW_MONTH, {
+  return buildBaseContext(attendance, settings, month, {
     state: profile?.state ?? null,
     gender: profile?.gender ?? null,
     lwfExempt: true,
@@ -322,6 +322,7 @@ export function employerLinesForStructure(args: {
 }
 
 /** The employee's own PF and ESI for a saved structure, line by line: what is deducted from their pay each month. */
+// `annual` is given only where a year is not twelve of the monthly amount (Professional Tax charges more in February).
 export function employeeContributionLinesForStructure(args: {
   components: SalaryComponent[];
   settings: OverlaidSettings;
@@ -329,7 +330,19 @@ export function employeeContributionLinesForStructure(args: {
   /** Where the employee works and their gender: Professional Tax follows the state's ladder. */
   profile?: { state?: string | null; gender?: string | null; disabled?: boolean; nps?: { enrolled: boolean; employeeRate: number | null } };
 }): { code: string; name: string; amount: number }[] {
-  return evaluateSavedStructure(args)?.employeeLines ?? [];
+  const lines: { code: string; name: string; amount: number; annual?: number }[] = evaluateSavedStructure(args)?.employeeLines ?? [];
+  const february = evaluateSavedStructure(args, 2)?.employeeLines ?? [];
+  const ptCodes = new Set(args.components.filter((c) => c.statutoryKey === StatutoryKey.PT).map((c) => c.code));
+  return lines.map((l) => {
+    const inFebruary = february.find((f) => f.code === l.code)?.amount ?? 0;
+    return ptCodes.has(l.code) && inFebruary !== l.amount ? { ...l, annual: l.amount * 11 + inFebruary } : l;
+  });
+}
+
+/** The PF / ESI lines of the schemes the company has switched on: only these can read "not applicable" for a person. */
+export function statutoryCodesOn(settings: Pick<OverlaidSettings, 'pfEnabled' | 'esiEnabled'>): { employee: string[]; employer: string[] } {
+  const on = [...(settings.pfEnabled ? ['PF'] : []), ...(settings.esiEnabled ? ['ESI'] : [])];
+  return { employee: on, employer: on.map((code) => `${code}_EMPLOYER`) };
 }
 
 function evaluateSavedStructure(args: {
@@ -337,7 +350,7 @@ function evaluateSavedStructure(args: {
   settings: OverlaidSettings;
   rows: SavedStructureRow[];
   profile?: { state?: string | null; gender?: string | null; disabled?: boolean; nps?: { enrolled: boolean; employeeRate: number | null } };
-}) {
+}, month?: number) {
   const components = args.components.filter((c) => c.isActive);
   if (!args.rows.some((r) => r.isEnabled !== false)) return null;
   const overrides = new Map<string, EmployeeSalaryComponent>();
@@ -359,7 +372,7 @@ function evaluateSavedStructure(args: {
     components,
     args.settings,
     overrides,
-    fullMonthBase(args.settings, args.profile),
+    fullMonthBase(args.settings, args.profile, month),
     args.profile?.disabled === true,
     args.profile?.nps,
   );

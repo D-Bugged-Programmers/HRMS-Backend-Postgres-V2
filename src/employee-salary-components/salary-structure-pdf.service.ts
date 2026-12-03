@@ -30,7 +30,7 @@ import { withCityHra } from './city-hra';
 import { PayrollSettingsService } from '../payroll-settings/payroll-settings.service';
 import { StatutoryConfigService } from '../statutory-config/statutory-config.service';
 import { applyStatutoryOverrides, type EffectiveConfigsByModule } from '../payroll/statutory-overlay';
-import { employeeContributionLinesForStructure, employerLinesForStructure } from '../payroll/structure-preview';
+import { employeeContributionLinesForStructure, employerLinesForStructure, statutoryCodesOn } from '../payroll/structure-preview';
 import { hasDisability, npsProfileOf } from '../payroll/formula-context';
 import { effectiveWorkLocation } from '../common/effective-work-location';
 import { Prisma, StatutoryModule } from '@prisma/client';
@@ -57,7 +57,7 @@ interface StructureEmployee {
   workLocation?: Location;
   department?: { workLocation?: Location } | null;
 }
-type ContributionLine = { code: string; name: string; amount: number; notApplicable?: boolean };
+type ContributionLine = { code: string; name: string; amount: number; annual?: number; notApplicable?: boolean };
 interface SharedInputs {
   components: Prisma.SalaryComponentGetPayload<object>[];
   settings: ReturnType<typeof applyStatutoryOverrides>;
@@ -103,7 +103,7 @@ export interface SalaryStructureDocInput {
   breakdown: StructureBreakdown;
   // The employee's own PF / ESI / PT (deducted from pay) and what the company pays on top, as the Salary Details screen lists them.
   // `notApplicable` lines are PF / ESI the company has on that are nil for this person.
-  employeeLines?: { code: string; name: string; amount: number; notApplicable?: boolean }[];
+  employeeLines?: ContributionLine[];
   employerLines?: { code: string; name: string; amount: number; notApplicable?: boolean }[];
 }
 
@@ -296,12 +296,12 @@ export function renderSalaryStructurePdf(
     if (employeeLines.length > 0) {
       section('Your contributions', 'Deducted from your pay each month (not part of the CTC)', {
         monthly: inr(deductionsMonthly),
-        annual: `${inr(deductionsMonthly * 12)} / year`,
+        annual: `${inr(employeeLines.reduce((s, l) => s + (l.annual ?? l.amount * 12), 0))} / year`,
         color: RED,
       });
       for (const l of employeeLines) {
         if (l.notApplicable) row(l.name, 'Not applicable', '-', { muted: true });
-        else row(l.name, inr(l.amount), inr(l.amount * 12), { color: RED });
+        else row(l.name, inr(l.amount), inr(l.annual ?? l.amount * 12), { color: RED });
       }
       y += 14;
     }
@@ -511,12 +511,12 @@ export class SalaryStructurePdfService {
       breakdown,
       employeeLines: shownLines(
         employeeContributionLinesForStructure({ components: structureComponents, settings, rows: saved, profile }),
-        ['PF', 'ESI'],
+        statutoryCodesOn(settings).employee,
         false,
       ),
       employerLines: shownLines(
         employerLinesForStructure({ components: structureComponents, settings, rows: saved, profile }),
-        ['PF_EMPLOYER', 'ESI_EMPLOYER'],
+        statutoryCodesOn(settings).employer,
         true,
       ),
     };

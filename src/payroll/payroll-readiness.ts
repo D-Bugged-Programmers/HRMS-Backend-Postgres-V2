@@ -81,6 +81,8 @@ export function buildReadiness(input: {
   fyStartMonth?: number;
   /** Employees who already have year-to-date earnings/tax on record. */
   hasYtd?: Set<string>;
+  /** Payroll Settings: deduct tax at the higher rate from someone with no PAN. */
+  higherTdsWithoutPan?: boolean;
   /** NPS is on for the company: an enrolled employee then needs a PRAN. */
   npsOn?: boolean;
   /**
@@ -124,7 +126,7 @@ export function buildReadiness(input: {
             input.withStructure.has(e.id),
         )
       : [];
-  // No PAN: tax is deducted at the higher rate, so it is worth fixing first (not a blocker).
+  // No PAN: needed for the tax returns, and where the company has the higher rate switched on it is deducted (not a blocker).
   const noPan = onPayroll.filter((e) => !text(((e.personalData ?? {}) as Record<string, unknown>).panNumber));
   const joiners = onPayroll.filter(
     (e) => e.joiningDate >= monthStart && e.joiningDate <= monthEnd,
@@ -175,7 +177,7 @@ export function buildReadiness(input: {
     {
       key: 'pan',
       level: 'warning',
-      title: 'PAN missing (tax is deducted at the higher rate)',
+      title: input.higherTdsWithoutPan ? 'PAN missing (tax is deducted at the higher rate)' : 'PAN missing',
       people: noPan.map((e) => person(e)),
     },
     {

@@ -85,6 +85,7 @@ import {
   dropFixedEmployeeStatutoryOverrides,
   employeeContributionLinesForStructure,
   monthlyFiguresForStructure,
+  statutoryCodesOn,
   type SavedStructureRow,
 } from './structure-preview';
 import { StructurePreviewDto } from './dto/structure-preview.dto';
@@ -1039,6 +1040,9 @@ export class PayrollService {
     const overridesByCode = new Map<string, EmployeeSalaryComponent>(
       currentOverrides.map((r) => [r.componentCode, r]),
     );
+    // The employee's own PF and ESI follow the statutory settings, as on the salary screen: a fixed amount saved on the
+    // structure goes stale when the settings change and would make the payslip differ from what the screen shows.
+    dropFixedEmployeeStatutoryOverrides(allComponents, overridesByCode);
 
     const applicable = allComponents.filter((c) =>
       this.isApplicable(
@@ -1941,6 +1945,54 @@ export class PayrollService {
     return { settings, components, today };
   }
 
+  // What the company pays on top for the structure in force on each revision date, by today's rules, so the CTC in the
+  // revision history is worked out the same way as the CTC on the Salary details screen.
+  async employerCostByRevision(organizationId: string, employeeId: string) {
+    const { settings, components } = await this.packageContext(organizationId);
+    const user = await this.scopedPrisma.user.findFirst({
+      where: { id: employeeId, organizationId },
+      select: {
+        personalData: true,
+        workLocation: { select: { cityClass: true, state: true } },
+        department: {
+          select: { workLocation: { select: { cityClass: true, state: true } } },
+        },
+      },
+    });
+    if (!user) throw new NotFoundException('Employee not found.');
+    const rows = await this.scopedPrisma.employeeSalaryComponent.findMany({
+      where: { organizationId, employeeId },
+    });
+    const cityClass = effectiveWorkLocation(user)?.cityClass ?? 'NON_METRO';
+    const dates = [...new Set(rows.map((r) => r.effectiveFrom))].sort();
+    return dates.map((effectiveFrom) => {
+      const lines = employerLinesForStructure({
+        components: withCityHra(components, cityClass),
+        settings,
+        rows: resolveCurrentRows(rows, effectiveFrom),
+        profile: { disabled: hasDisability(user.personalData), nps: npsProfileOf(user.personalData) },
+      });
+      return {
+        effectiveFrom,
+        employerMonthly: lines.reduce((s, l) => s + l.amount, 0),
+        lines,
+      };
+    });
+  }
+
+  // A statutory change already scheduled for later is not part of a breakup worked out today; say so, so the take-home
+  // and the CTC do not move on that date without warning.
+  private async scheduledStatutoryWarnings(organizationId: string): Promise<string[]> {
+    const summary = await this.statutoryConfigService.getSummary(organizationId);
+    const names: Record<string, string> = { pf: 'PF', esi: 'ESI', pt: 'Professional Tax', lwf: 'Labour Welfare Fund', nps: 'NPS', gratuity: 'Gratuity', bonus: 'Bonus' };
+    return Object.entries(names).flatMap(([key, name]) => {
+      const on = summary[key]?.nextChangeOn;
+      if (!on) return [];
+      const [y, m, d] = on.split('-');
+      return [`${name} settings change on ${d}-${m}-${y}. This breakup uses today's rules, so take-home and CTC can differ from that date.`];
+    });
+  }
+
   // What the employer pays on top of each employee's pay every month (PF, EDLI, admin charge, ESI, gratuity and bonus
   // accrual, NPS), worked out from the structure saved for today - the part of the CTC that the pay lines do not show.
   // Everyone on payroll when no id is given.
@@ -1986,6 +2038,8 @@ export class PayrollService {
         r,
       ]);
     }
+    const switchedOn = statutoryCodesOn(settings);
+    const statutoryCodes = [...switchedOn.employee, ...switchedOn.employer];
     return users.map((u) => {
       const current = resolveCurrentRows(byEmployee.get(u.id) ?? [], today);
       // HRA that has no line of its own follows the work location, the same as everywhere else.
@@ -2003,7 +2057,7 @@ export class PayrollService {
         profile: { state: effectiveWorkLocation(u)?.state ?? null, gender: u.gender, disabled: hasDisability(u.personalData), nps: npsProfileOf(u.personalData) },
       });
       const notApplicableLines = components
-        .filter((c) => ['PF', 'ESI', 'PF_EMPLOYER', 'ESI_EMPLOYER'].includes(c.code) && c.isActive)
+        .filter((c) => statutoryCodes.includes(c.code) && c.isActive)
         .filter((c) => !(c.isEmployerContribution ? lines : employeeLines).some((l) => l.code === c.code))
         .map((c) => ({ code: c.code, name: c.name, amount: 0, employer: !!c.isEmployerContribution }));
       return {
@@ -2405,7 +2459,8 @@ export class PayrollService {
       components,
       settings,
     });
-    return { ...preview, cityClass, cityClassSource };
+    const scheduled = await this.scheduledStatutoryWarnings(organizationId);
+    return { ...preview, warnings: [...preview.warnings, ...scheduled], cityClass, cityClassSource };
   }
 
   async draft(dto: DraftPayrollDto, actor: Actor, organizationId: string) {
@@ -4626,6 +4681,7 @@ export class PayrollService {
       ]),
       exits: new Map(exitCases.map((c) => [c.employeeId, c.lastWorkingDay])),
       statutoryOff,
+      higherTdsWithoutPan: payrollSettings.higherTdsWithoutPan,
       npsOn: payrollSettings.npsEnabled,
       loansUntaxed,
     });
@@ -5843,7 +5899,7 @@ export class PayrollService {
       for (const line of results) {
         const valueType =
           overrides.get(line.code)?.valueType ?? line.component?.calcType;
-        // Overtime (a formula on BASIC_RATE and the month's approved hours) is a month-level amount too: it is paid
+        // Overtime (a formula on BASIC_RATE / OT_RATE_BASE and the month's approved hours) is a month-level amount too: it is paid
         // once, at the month-end rate. Splitting it by each segment's share of the calendar days cut a joiner's
         // overtime by the days before their joining, since no structure applies to those days.
         const isLumpSum =
@@ -5852,7 +5908,7 @@ export class PayrollService {
             extractDependencies(
               line.component,
               overrides.get(line.code) ?? null,
-            ).includes('BASIC_RATE'));
+            ).some((name) => name === 'BASIC_RATE' || name === 'OT_RATE_BASE'));
         if (isLumpSum && index !== lastIndex) continue;
         const amount = isLumpSum ? line.amount : line.amount * weight;
         const existing = combined.get(line.code);

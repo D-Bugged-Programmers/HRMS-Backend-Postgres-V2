@@ -223,4 +223,11 @@ describe('readinessVerdict', () => {
     const checks = buildReadiness({ month: 9, year: 2026, employees: [e], withStructure: new Set(['e1']), exits: new Map() });
     expect(checks.find((k) => k.key === 'pan')).toMatchObject({ level: 'warning' });
   });
+  it('mentions the higher tax rate only when the company has it switched on', () => {
+    const e = { id: 'e1', name: 'A', code: 'C', joiningDate: '2026-04-01', personalData: { bankAccountNo: '1', bankIFSC: 'X' } };
+    const title = (higherTdsWithoutPan: boolean) =>
+      buildReadiness({ month: 9, year: 2026, employees: [e], withStructure: new Set(['e1']), exits: new Map(), higherTdsWithoutPan }).find((k) => k.key === 'pan')?.title;
+    expect(title(false)).toBe('PAN missing');
+    expect(title(true)).toContain('higher rate');
+  });
 });
