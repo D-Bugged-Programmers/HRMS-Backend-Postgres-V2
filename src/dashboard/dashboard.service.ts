@@ -7,7 +7,7 @@
 // department matches every other no-department user via departmentId: null, not zero rows.
 // computeHeadcountTrend() is shared with the Reports module so headcount numbers stay consistent everywhere.
 import { approverDayLimit } from '../overtime/overtime-policy';
-import { getEffectiveOvertime } from '../overtime/overtime.service';
+import { getEffectiveOvertime, notEligibleOvertimeIds } from '../overtime/overtime.service';
 import { withWfhMonthLimit, wfhLimitNote } from '../attendance/wfh-month-limit';
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
 import { reviewerScope } from '../common/dept-scope';
@@ -794,6 +794,11 @@ export class DashboardService {
   // A request is not waiting for a person's decision when they are not allowed to decide it: only an Admin may decide
   // their own requests (assertNotSelfApproval), so HR's and a manager's own are left out of their count and list when
   // the viewer is known - the badge never promises an action the person cannot take. An Admin's own stay in.
+  private async dropIneligibleOvertime(where: { overtime: object }, organizationId: string) {
+    const hidden = await notEligibleOvertimeIds(this.scopedPrisma, organizationId);
+    if (hidden.length) where.overtime = { ...where.overtime, id: { notIn: hidden } };
+  }
+
   private pendingWhere(
     scope: {
       organizationId: string;
@@ -908,6 +913,7 @@ export class DashboardService {
       { id: actor.id, role: actor.role },
     );
     const off = await this.offWithOvertime(await disabledModulesOf(organizationId), organizationId);
+    await this.dropIneligibleOvertime(where, organizationId);
     const [leaves, regularizations, wfh, overtime, compOffs] =
       await Promise.all([
         gate(off, 'module.leave', async () => this.scopedPrisma.leave.count({ where: where.leaves }), 0),
@@ -1195,6 +1201,7 @@ export class DashboardService {
     const WANT = options?.page ? wanted(options.page) : LIMIT;
     const scope = this.pendingScope(organizationId, employeeIds);
     const where = this.pendingWhere(scope, viewer);
+    await this.dropIneligibleOvertime(where, organizationId);
     const employeeSelect = { select: { name: true, employeeId: true, profileImage: true } } as const;
     const off = await disabledModulesOf(organizationId);
     const [leaves, regularizations, wfh, overtime, compOffs] =

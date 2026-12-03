@@ -14,6 +14,7 @@ import { PayrollSettingsService } from '../payroll-settings/payroll-settings.ser
 import { getFinancialYear } from '../payroll-settings/financial-year';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { monthsBeforeInFY, validateOpeningBalance } from './opening-balances';
+import { PayrollService } from './payroll.service';
 import {
   OpeningBalanceDto,
   OpeningBalanceImportRowDto,
@@ -27,6 +28,7 @@ export class OpeningBalancesService {
     @Inject(PRISMA_CLIENT) private readonly prisma: ExtendedPrismaClient,
     private readonly settings: PayrollSettingsService,
     private readonly auditLog: AuditLogService,
+    private readonly payroll: PayrollService,
   ) {}
 
   private async context(organizationId: string, month?: number, year?: number) {
@@ -58,6 +60,12 @@ export class OpeningBalancesService {
       }),
     ]);
     const byEmployee = new Map(balances.map((b) => [b.employeeId, b]));
+    const suggested = await this.payroll.openingBalanceSuggestions(
+      organizationId,
+      ctx.financialYear,
+      ctx.maxMonths,
+      employees.filter((e) => !byEmployee.has(e.id)).map((e) => e.id),
+    );
     return {
       ...ctx,
       employees: employees.map((e) => ({
@@ -65,6 +73,7 @@ export class OpeningBalancesService {
         name: e.name,
         code: e.employeeId ?? '',
         balance: byEmployee.get(e.id) ?? null,
+        suggested: suggested.get(e.id) ?? null,
       })),
     };
   }
@@ -79,7 +88,19 @@ export class OpeningBalancesService {
     const balance = await this.prisma.employeeOpeningBalance.findFirst({
       where: { organizationId, employeeId, financialYear: ctx.financialYear },
     });
-    return { ...ctx, balance };
+    const suggested = balance
+      ? null
+      : ((
+          await this.payroll.openingBalanceSuggestions(organizationId, ctx.financialYear, ctx.maxMonths, [employeeId])
+        ).get(employeeId) ?? null);
+    return { ...ctx, balance, suggested };
+  }
+
+  // A saved opening balance is final: only an Admin may correct or remove it (each change is in the audit log).
+  private assertMayChange(actor: Actor) {
+    if (actor.role !== Role.ADMIN) {
+      throw new BadRequestException('This opening balance is saved and final. Only an Admin can change it.');
+    }
   }
 
   private async save(
@@ -107,6 +128,7 @@ export class OpeningBalancesService {
       where,
     });
     if (existing) {
+      this.assertMayChange(actor);
       await this.prisma.employeeOpeningBalance.updateMany({
         where: { id: existing.id, organizationId },
         data: { updatedById: actor.id, ...values },
@@ -152,6 +174,7 @@ export class OpeningBalancesService {
     month?: number,
     year?: number,
   ) {
+    this.assertMayChange(actor);
     const ctx = await this.context(organizationId, month, year);
     await this.prisma.employeeOpeningBalance.deleteMany({
       where: { organizationId, employeeId, financialYear: ctx.financialYear },

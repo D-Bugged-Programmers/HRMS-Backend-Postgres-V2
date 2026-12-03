@@ -11,11 +11,13 @@
 // already committed by that point and must not be rolled back by a PDF/email failure.
 import { fixedOvertimeRateOf, pickRuleSet } from '../overtime/overtime-rule-sets';
 import { latePenaltyDays, resolveAttendanceRules } from '../attendance/attendance-rules';
+import { notEligibleOvertimeIds } from '../overtime/overtime.service';
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
 import { sandwichKindsOf, type LeaveRules } from '../leaves/leave-rules';
 import { leaveFreezeDayOf } from '../leaves/leave-freeze';
 import { employeeDob, missingPastMonths } from './fy-employment';
 import { ageOnFYEnd } from '../common/tax-year';
+import { appliedIn, suggestionMonths } from './opening-balance-suggestion';
 import { holidayInEffect } from '../holidays/holiday-in-effect';
 import {
   EMPLOYEE_ORDER_BY,
@@ -1481,14 +1483,27 @@ export class PayrollService {
             year: month === 12 ? year + 1 : year,
           }
         : { month, year };
-      const { ytdGross, ytdTDS, ytdMonths, ytdProfessionalTax } =
-        await this.getYtdFigures(
-          employeeId,
-          financialYear,
-          ytdBefore.month,
-          ytdBefore.year,
-          organizationId,
-        );
+      const ytd = await this.getYtdFigures(
+        employeeId,
+        financialYear,
+        ytdBefore.month,
+        ytdBefore.year,
+        organizationId,
+      );
+      const { ytdTDS, ytdMonths, ytdProfessionalTax } = ytd;
+      // Months worked before this system's first payroll for the employee, when no opening balance records them:
+      // their salary is part of the year's income (at the regular monthly salary) with no tax taken as paid. A saved
+      // opening balance replaces this.
+      const unrecordedMonths = ytd.hasOpeningBalance
+        ? 0
+        : missingPastMonths({
+            joiningDate: employee.joiningDate,
+            fyStartYear: Number(financialYear.slice(0, 4)),
+            fyStartMonth: settings.financialYearStartMonth,
+            currentMonth: ytd.firstRun?.month ?? ytdBefore.month,
+            currentYear: ytd.firstRun?.year ?? ytdBefore.year,
+            monthsAlreadyCounted: 0,
+          });
       const remainingMonthsInFY = monthsRemainingInFY(
         month,
         year,
@@ -1498,7 +1513,9 @@ export class PayrollService {
       // month for a leaver). HRA / Basic annualisation below uses the same span.
       const employmentMonths = Math.min(
         12,
-        ytdMonths + (fs ? (fs.monthAlreadyPaid ? 0 : 1) : remainingMonthsInFY),
+        ytdMonths +
+          unrecordedMonths +
+          (fs ? (fs.monthAlreadyPaid ? 0 : 1) : remainingMonthsInFY),
       );
       const recurringResults = this.recurringMonthlyEarnings(
         earningComponents,
@@ -1527,6 +1544,18 @@ export class PayrollService {
         : (earningsLines.find((e) => e.code === SALARY_COMPONENT_CODES.HRA)
             ?.amount ?? 0);
 
+      const recurringTaxableGross = this.recurringMonthlyTaxableGross(
+        recurringResults,
+        roundAmount,
+      );
+      const recurringMonthlyGross =
+        recurringTaxableGross === undefined
+          ? undefined
+          : recurringTaxableGross + perquisiteMonthly;
+      const ytdGross =
+        ytd.ytdGross +
+        unrecordedMonths * (recurringMonthlyGross ?? taxableForTax);
+
       taxDetails = calculateTax({
         month,
         year,
@@ -1546,7 +1575,9 @@ export class PayrollService {
               ? 0
               : 1
             : remainingMonthsInFY;
-          return ytdProfessionalTax + ptThisMonth * months;
+          return (
+            ytdProfessionalTax + ptThisMonth * (months + unrecordedMonths)
+          );
         })(),
         ageAtFYEnd: ageOnFYEnd(
           employeeDob(employee.personalData),
@@ -1555,13 +1586,7 @@ export class PayrollService {
         // Remaining months are projected from the regular monthly structure,
         // not from this month's actual (possibly prorated / one-off-inflated)
         // taxable gross.
-        recurringMonthlyGross: (() => {
-          const r = this.recurringMonthlyTaxableGross(
-            recurringResults,
-            roundAmount,
-          );
-          return r === undefined ? undefined : r + perquisiteMonthly;
-        })(),
+        recurringMonthlyGross,
         ytdGross,
         ytdTDS,
         basicAnnual: basicMonthly * employmentMonths,
@@ -1943,6 +1968,112 @@ export class PayrollService {
       orderBy: { displayOrder: 'asc' },
     });
     return { settings, components, today };
+  }
+
+  // Suggested opening balances: the salary, PF and Professional tax of the months before payroll started here, from each
+  // person's salary structure and the dates PF / PT were configured. TDS is only an estimate (a hint on screen): what was
+  // really deducted is not known here. Nothing is stored; payroll uses saved balances only.
+  async openingBalanceSuggestions(
+    organizationId: string,
+    financialYear: string,
+    maxMonths: number,
+    employeeIds: string[],
+  ) {
+    const out = new Map<
+      string,
+      { monthsCovered: number; taxableEarnings: number; pfPaid: number; ptPaid: number; tdsEstimate: number | null }
+    >();
+    if (maxMonths <= 0 || employeeIds.length === 0) return out;
+    const { settings, components, today } = await this.packageContext(organizationId);
+    const [users, rows, versions, runs, slab] = await Promise.all([
+      this.scopedPrisma.user.findMany({
+        where: { organizationId, id: { in: employeeIds } },
+        select: {
+          id: true,
+          gender: true,
+          joiningDate: true,
+          personalData: true,
+          workLocation: { select: { cityClass: true, state: true } },
+          department: { select: { workLocation: { select: { cityClass: true, state: true } } } },
+        },
+      }),
+      this.scopedPrisma.employeeSalaryComponent.findMany({ where: { organizationId, employeeId: { in: employeeIds } } }),
+      this.scopedPrisma.statutoryConfigVersion.findMany({
+        where: { organizationId, module: { in: [StatutoryModule.PF, StatutoryModule.PT] } },
+        select: { module: true, effectiveFrom: true, effectiveTo: true, isEnabled: true },
+      }),
+      this.scopedPrisma.payrollRun.findMany({
+        where: { organizationId, financialYear, isFinalSettlement: false },
+        select: { employeeId: true, month: true, year: true },
+      }),
+      this.scopedPrisma.taxSlabConfig.findFirst({
+        where: { organizationId, financialYear, regime: TaxRegime.NEW, isActive: true },
+      }),
+    ]);
+    const fyStart = settings.financialYearStartMonth;
+    const monthsIn = (month: number) => (month - fyStart + 12) % 12;
+    const pfCodes = new Set(components.filter((c) => c.statutoryKey === StatutoryKey.PF && !c.isEmployerContribution).map((c) => c.code));
+    const ptCodes = new Set(components.filter((c) => c.statutoryKey === StatutoryKey.PT).map((c) => c.code));
+    const pfVersions = versions.filter((v) => v.module === StatutoryModule.PF);
+    const ptVersions = versions.filter((v) => v.module === StatutoryModule.PT);
+    const firstRun = (list: typeof runs) => (list.length ? Math.min(...list.map((r) => monthsIn(r.month))) : null);
+    const companyGoLive = firstRun(runs);
+
+    for (const u of users) {
+      const mine = rows.filter((r) => r.employeeId === u.id);
+      const goLive = firstRun(runs.filter((r) => r.employeeId === u.id)) ?? companyGoLive ?? maxMonths;
+      const months = suggestionMonths(
+        Number(financialYear.slice(0, 4)),
+        fyStart,
+        Math.min(goLive, maxMonths),
+        u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : null,
+      );
+      const location = effectiveWorkLocation(u);
+      const own = withCityHra(components, location?.cityClass ?? 'NON_METRO');
+      const profile = { state: location?.state ?? null, gender: u.gender, disabled: hasDisability(u.personalData), nps: npsProfileOf(u.personalData) };
+      let taxableEarnings = 0;
+      let pfPaid = 0;
+      let ptPaid = 0;
+      let monthlyGross = 0;
+      for (const m of months) {
+        // The structure in force that month; a structure entered later stands in when there was none yet.
+        const then = resolveCurrentRows(mine, m.end);
+        const structure = then.length ? then : resolveCurrentRows(mine, today);
+        const gross = monthlyFiguresForStructure({ components: own, settings, rows: structure }).gross;
+        if (gross <= 0) continue;
+        monthlyGross = gross;
+        taxableEarnings += gross * m.share;
+        const lines: { code: string; amount: number; annual?: number }[] = employeeContributionLinesForStructure({ components: own, settings, rows: structure, profile });
+        for (const l of lines) {
+          if (pfCodes.has(l.code) && appliedIn(pfVersions, m)) pfPaid += l.amount * m.share;
+          if (ptCodes.has(l.code) && appliedIn(ptVersions, m)) {
+            ptPaid += m.month === 2 && l.annual !== undefined ? l.annual - l.amount * 11 : l.amount;
+          }
+        }
+      }
+      if (taxableEarnings <= 0) continue;
+      let tdsEstimate: number | null = null;
+      if (slab && settings.incomeTaxEnabled) {
+        const yearly = calculateTax({
+          month: fyStart,
+          year: Number(financialYear.slice(0, 4)),
+          currentMonthGross: monthlyGross,
+          recurringMonthlyGross: monthlyGross,
+          financialYearStartMonth: fyStart,
+          declaration: null,
+          taxSlabConfig: slab as unknown as Parameters<typeof calculateTax>[0]['taxSlabConfig'],
+        }).totalAnnualTax;
+        tdsEstimate = Math.round((yearly / 12) * months.length);
+      }
+      out.set(u.id, {
+        monthsCovered: months.length,
+        taxableEarnings: Math.round(taxableEarnings),
+        pfPaid: Math.round(pfPaid),
+        ptPaid: Math.round(ptPaid),
+        tdsEstimate,
+      });
+    }
+    return out;
   }
 
   // What the company pays on top for the structure in force on each revision date, by today's rules, so the CTC in the
@@ -4713,7 +4844,7 @@ export class PayrollService {
         select: { employeeId: true },
       }),
       this.scopedPrisma.overtimeRecord.findMany({
-        where: { organizationId, employeeId: { in: ids }, status: 'PENDING', date: { startsWith: monthPrefix } },
+        where: { organizationId, employeeId: { in: ids }, status: 'PENDING', date: { startsWith: monthPrefix }, id: { notIn: await notEligibleOvertimeIds(this.scopedPrisma, organizationId) } },
         select: { employeeId: true },
         take: (await isOvertimePayEnabled(this.scopedPrisma, organizationId)) ? undefined : 0,
       }),
@@ -6192,6 +6323,8 @@ export class PayrollService {
     ytdTDS: number;
     ytdMonths: number;
     ytdProfessionalTax: number;
+    hasOpeningBalance: boolean;
+    firstRun: { month: number; year: number } | null;
   }> {
     const runs = await this.scopedPrisma.payrollRun.findMany({
       where: {
@@ -6216,6 +6349,8 @@ export class PayrollService {
     let ytdProfessionalTax = 0;
     // Months (not runs) with pay: a month with a regular and a supplementary run is one month of employment.
     const paidMonths = new Set<string>();
+    // The earliest earlier month with any payroll here (even one with no pay): months before it are unrecorded.
+    let firstRun: { month: number; year: number } | null = null;
     for (const run of runs) {
       const isBefore =
         run.year < beforeYear ||
@@ -6227,6 +6362,12 @@ export class PayrollService {
         run.year === beforeYear &&
         run.month === beforeMonth;
       if (!isBefore && !isSameMonthSupplementary) continue;
+      if (
+        isBefore &&
+        (!firstRun ||
+          run.year * 12 + run.month < firstRun.year * 12 + firstRun.month)
+      )
+        firstRun = { month: run.month, year: run.year };
       const runGross = this.runTaxableGross(run);
       if (isBefore && runGross > 0) paidMonths.add(`${run.year}-${run.month}`);
       ytdGross += runGross;
@@ -6246,10 +6387,14 @@ export class PayrollService {
     const opening = await this.scopedPrisma.employeeOpeningBalance.findFirst({
       where: { organizationId, employeeId, financialYear },
     });
-    return withOpeningBalance(
-      { ytdGross, ytdTDS, ytdMonths: paidMonths.size, ytdProfessionalTax },
-      opening,
-    );
+    return {
+      ...withOpeningBalance(
+        { ytdGross, ytdTDS, ytdMonths: paidMonths.size, ytdProfessionalTax },
+        opening,
+      ),
+      hasOpeningBalance: !!opening,
+      firstRun,
+    };
   }
 
   private runTaxableGross(run: PayrollRun): number {

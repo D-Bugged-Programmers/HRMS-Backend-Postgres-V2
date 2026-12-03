@@ -624,8 +624,23 @@ describe('payroll engine: income tax (TDS)', () => {
       ],
     });
     expect(line(r.deductions, 'PT')).toBe(200);
-    // September: 7 months of the year remain (Sep-Mar) at 200 each.
-    expect(r.taxDetails?.deductions.professionalTax).toBe(1400);
+    // September: 7 months remain (Sep-Mar), plus Apr-Aug which have no payroll here and no opening balance.
+    expect(r.taxDetails?.deductions.professionalTax).toBe(2400);
+  });
+
+  it('months worked before the first payroll here count as income when there is no opening balance', async () => {
+    const employed = await run({ overrides: structure(150000) });
+    const joinedNow = await run({
+      overrides: structure(150000),
+      employee: {
+        ...makeWorld().employee,
+        joiningDate: new Date('2026-09-01T00:00:00.000Z'),
+      },
+    });
+    // Apr-Aug (5 months) are added at today's salary; none of their tax is taken as paid.
+    expect(employed.taxDetails?.grossAnnualIncome).toBe(2520000);
+    expect(joinedNow.taxDetails?.grossAnnualIncome).toBe(1470000);
+    expect(employed.taxDetails?.ytdTDS).toBe(0);
   });
 
   it("the chosen regime applies from the first run, even from a DRAFT; a DRAFT's deductions are not counted", async () => {

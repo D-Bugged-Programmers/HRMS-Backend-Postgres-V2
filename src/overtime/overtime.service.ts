@@ -179,6 +179,40 @@ export async function getEffectiveOvertime(
   };
 }
 
+// Waiting overtime of people who are not eligible any more (their own setting, else their rule set, else the company
+// policy). It stays on record but is not offered for approval, counted or chased; it returns if they become eligible.
+export async function notEligibleOvertimeIds(
+  db: Pick<
+    Prisma.TransactionClient,
+    'organization' | 'payrollSettings' | 'overtimeRuleSet' | 'user' | 'overtimeRecord'
+  >,
+  organizationId: string,
+): Promise<string[]> {
+  const pending =
+    (await db.overtimeRecord.findMany({
+      where: { organizationId, status: OvertimeStatus.PENDING },
+      select: { id: true, employeeId: true, date: true },
+    })) ?? [];
+  if (pending.length === 0) return [];
+  const [companyPolicy, sets, owners] = await Promise.all([
+    getOvertimePolicy(db, organizationId),
+    db.overtimeRuleSet.findMany({ where: { organizationId, isActive: true } }),
+    db.user.findMany({
+      where: { organizationId, id: { in: [...new Set(pending.map((r) => r.employeeId))] } },
+      select: { id: true, departmentId: true, employeeType: true, designation: true, overtimeEligibility: true },
+    }),
+  ]);
+  const ownerById = new Map(owners.map((o) => [o.id, o]));
+  return pending
+    .filter((r) => {
+      const owner = ownerById.get(r.employeeId);
+      if (!owner) return false;
+      if (owner.overtimeEligibility) return owner.overtimeEligibility !== 'ELIGIBLE';
+      return !applyRuleSetPolicy(companyPolicy, pickRuleSet(sets, owner, r.date)).eligible;
+    })
+    .map((r) => r.id);
+}
+
 function monthRange(month: number, year: number): { from: string; to: string } {
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -841,6 +875,11 @@ export class OvertimeService {
       const { from, to } = monthRange(query.month, query.year);
       where.date = { gte: from, lte: to };
     }
+    // An approver is not shown waiting overtime of someone who is not eligible; the person still sees their own.
+    if (actor.role !== Role.EMPLOYEE) {
+      const hidden = await notEligibleOvertimeIds(this.scopedPrisma, organizationId);
+      if (hidden.length) where.NOT = { id: { in: hidden }, employeeId: { not: actor.id } };
+    }
 
     const page = await paginate(
       () =>
@@ -1047,6 +1086,11 @@ export class OvertimeService {
       owner ?? { id: record.employeeId },
       record.date,
     );
+    if (dto.status === 'APPROVED' && !ownerPolicy.eligible) {
+      throw new BadRequestException(
+        'This employee is not eligible for overtime, so it cannot be approved.',
+      );
+    }
     if (ownerPolicy.approvalLevel === 'HR' && actor.role === Role.MANAGER) {
       throw new ForbiddenException(
         'Overtime for this employee is approved by HR or an Admin.',
