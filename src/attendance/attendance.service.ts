@@ -1225,6 +1225,11 @@ export class AttendanceService {
           details: { month, year, daysUpdated: updated },
         });
       }
+      // A shift or threshold change also changes what counts as overtime: their pending suggestions follow.
+      if (actorId) {
+        await this.recheckPendingOvertime(organizationId, actorId, { employeeIds: employees.map((e) => e.id), from: monthStart })
+          .catch((err) => this.logger.error(`Re-checking pending overtime failed for org ${organizationId}: ${err instanceof Error ? err.message : err}`));
+      }
       return { updated };
     } catch (err) {
       this.logger.error(
@@ -1239,6 +1244,88 @@ export class AttendanceService {
     const people = await this.scopedPrisma.user.findMany({ where: { organizationId, isActive: true }, select: { id: true } });
     if (!people.length) return { updated: 0 };
     return this.rederiveCurrentMonth(organizationId, [], actorId, people.map((p) => p.id));
+  }
+
+  // After the overtime rules change: pending punch / import suggestions are judged again against today's rules. One that
+  // no longer qualifies is removed, the others get their new hours and type. Employee-logged and reviewed requests, and
+  // months whose payroll is locked or paid for that person, are left as they are. No new suggestions are made.
+  async recheckPendingOvertime(
+    organizationId: string,
+    actorId: string,
+    only?: { employeeIds: string[]; from: string },
+  ): Promise<{ removed: number; updated: number }> {
+    const where = {
+      organizationId,
+      status: OvertimeStatus.PENDING,
+      source: { not: OvertimeSource.SELF },
+      ...(only ? { employeeId: { in: only.employeeIds }, date: { gte: only.from } } : {}),
+    };
+    const pending = await this.scopedPrisma.overtimeRecord.findMany({ where });
+    if (!pending.length) return { removed: 0, updated: 0 };
+    const employeeIds = [...new Set(pending.map((r) => r.employeeId))];
+    const dates = pending.map((r) => r.date).sort();
+    const [org, employees, rows, lockedRuns, shiftRules] = await Promise.all([
+      this.prisma.organization.findUnique({ where: { id: organizationId } }),
+      this.scopedPrisma.user.findMany({
+        where: { organizationId, id: { in: employeeIds } },
+        select: { id: true, gender: true, departmentId: true, weeklyOffsOverride: true, workSchedule: true },
+      }),
+      this.scopedPrisma.attendance.findMany({
+        where: { organizationId, employeeId: { in: employeeIds }, date: { gte: dates[0], lte: dates[dates.length - 1] } },
+      }),
+      this.scopedPrisma.payrollRun.findMany({
+        where: { organizationId, employeeId: { in: employeeIds }, status: { in: [PayrollRunStatus.LOCKED, PayrollRunStatus.PAID] } },
+        select: { employeeId: true, month: true, year: true },
+      }),
+      this.shiftRulesOf(this.scopedPrisma, organizationId),
+    ]);
+    const departments = await this.scopedPrisma.department.findMany({ where: { organizationId } });
+    const departmentById = new Map(departments.map((d) => [d.id, d]));
+    const employeeById = new Map(employees.map((e) => [e.id, e]));
+    const rowByKey = new Map(rows.map((r) => [`${r.employeeId}|${r.date}`, r]));
+    const locked = new Set(lockedRuns.map((r) => `${r.employeeId}|${r.year}-${String(r.month).padStart(2, '0')}`));
+
+    await mapWithConcurrency(pending, 8, async (record) => {
+      const employee = employeeById.get(record.employeeId);
+      const row = rowByKey.get(`${record.employeeId}|${record.date}`);
+      if (!employee || !row || locked.has(`${record.employeeId}|${record.date.slice(0, 7)}`)) return;
+      const departmentId = row.departmentId ?? employee.departmentId;
+      const department = departmentId ? (departmentById.get(departmentId) ?? null) : null;
+      const shiftConfig = resolveShiftConfigFor(
+        shiftDepartmentFor(department, employee, shiftRules), employee,
+        org?.attendancePayrollPrefs as OrganizationAttendancePrefs | null,
+        org?.timezone ?? DEFAULT_ORG_TIMEZONE,
+      );
+      await this.suggestOvertimeFromPunchOut(
+        this.scopedPrisma,
+        organizationId,
+        record.employeeId,
+        record.date,
+        row.status,
+        row.outTime,
+        shiftConfig,
+        row.workDurationMinutes ?? 0,
+      );
+    });
+
+    const after = new Map((await this.scopedPrisma.overtimeRecord.findMany({ where })).map((r) => [r.id, r]));
+    let removed = 0;
+    let updated = 0;
+    for (const before of pending) {
+      const now = after.get(before.id);
+      if (!now) removed += 1;
+      else if (Number(now.hours) !== Number(before.hours) || now.type !== before.type || Number(now.rateMultiplier) !== Number(before.rateMultiplier)) updated += 1;
+    }
+    if (removed || updated) {
+      await this.auditLogService.log({
+        actorId,
+        action: 'OVERTIME_RECHECKED',
+        module: 'ATTENDANCE',
+        organizationId,
+        details: { removed, updated },
+      });
+    }
+    return { removed, updated };
   }
 
   // Below this overshoot, a punch-out isn't worth a review-queue entry —
@@ -1397,7 +1484,13 @@ export class AttendanceService {
     // after seeing the punches (review()).
     const worked = roundOvertimeHours(overshootMinutes / 60, policy);
     const hours = policy.maxHoursPerDay !== null ? Math.min(worked, policy.maxHoursPerDay) : worked;
-    if (hours <= 0) return;
+    if (hours <= 0) {
+      // Rounded away to nothing: our own unreviewed suggestion goes too.
+      if (existingAuto && existingAuto.status === OvertimeStatus.PENDING) {
+        await db.overtimeRecord.deleteMany({ where: { id: existingAuto.id, organizationId } });
+      }
+      return;
+    }
     const rateMultiplier = rates[type];
 
     if (existingAuto) {

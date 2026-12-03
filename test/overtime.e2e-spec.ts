@@ -473,6 +473,46 @@ describe('Overtime (e2e)', () => {
     });
   });
 
+  it('rechecks pending punch overtime against a raised minimum, leaving logged and reviewed requests', async () => {
+    const { organizationId } = await prisma.user.findFirstOrThrow({ where: { id: employeeId } });
+    // Shift end is read from the org default; leaving 20:00 IST is past any default 18:00-19:00 end.
+    const day = async (date: string, outTime: string, source: 'IMPORT' | 'SELF', status: 'PENDING' | 'APPROVED') => {
+      await prisma.attendance.create({
+        data: {
+          organizationId, employeeId, date, status: 'PRESENT', workDurationMinutes: 600,
+          inTime: new Date(`${date}T09:00:00+05:30`), outTime: new Date(`${date}T${outTime}:00+05:30`),
+        },
+      });
+      return prisma.overtimeRecord.create({
+        data: { organizationId, employeeId, date, hours: 0.5, type: 'REGULAR', rateMultiplier: 2, source, status },
+      });
+    };
+    const short = await day('2026-08-03', '18:30', 'IMPORT', 'PENDING');
+    const long = await day('2026-08-04', '22:00', 'IMPORT', 'PENDING');
+    const own = await day('2026-08-05', '18:30', 'SELF', 'PENDING');
+    const reviewed = await day('2026-08-06', '18:30', 'IMPORT', 'APPROVED');
+    await request(app.getHttpServer())
+      .patch('/organizations/settings/policies')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ orgPayrollAttendancePrefs: { overtimePolicy: { creationMode: 'BOTH', minMinutes: 60 } } })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post('/attendance/recheck-overtime')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .expect(403);
+    const res = await request(app.getHttpServer())
+      .post('/attendance/recheck-overtime')
+      .set('Authorization', `Bearer ${hrToken}`)
+      .expect(201);
+    expect(res.body).toEqual({ removed: 1, updated: 1 });
+    const left = await prisma.overtimeRecord.findMany({ where: { id: { in: [short.id, long.id, own.id, reviewed.id] } } });
+    expect(left.map((r) => r.id).sort()).toEqual([long.id, own.id, reviewed.id].sort());
+    expect(Number(left.find((r) => r.id === long.id)!.hours)).toBeGreaterThan(1);
+    await prisma.overtimeRecord.deleteMany({ where: { organizationId, date: { startsWith: '2026-08' } } });
+    await prisma.attendance.deleteMany({ where: { organizationId, date: { startsWith: '2026-08' } } });
+  });
+
   describe('calendar and punch rules', () => {
     const log = (token: string, body: Record<string, unknown>) =>
       request(app.getHttpServer())
