@@ -22,6 +22,7 @@ function build(
     Object.entries(w).every(([k, v]) => {
       if (k === 'organizationId') return true;
       if (v && typeof v === 'object' && 'not' in v) return r[k] !== v.not;
+      if (v && typeof v === 'object' && 'gte' in v) return r[k] >= v.gte;
       return v === undefined || r[k] === v;
     });
   const prisma: Row = {
@@ -46,6 +47,7 @@ function build(
           organizationId: 'org',
           status: 'PENDING',
           reviewComments: '',
+          createdAt: new Date(),
           ...a.data,
         };
         store.push(row);
@@ -171,9 +173,9 @@ describe('reimbursement claims: submitting', () => {
     expect(store).toHaveLength(0);
   });
 
-  it('a multi-date submit refuses a date already claimed, and a repeated row', async () => {
+  it('a multi-date submit refuses a claim sent a moment ago, and a repeated row', async () => {
     const existing = build([
-      { id: 'c0', employeeId: 'e1', status: 'PENDING', category: 'TRAVEL', amount: 200, claimDate: day(-3) },
+      { id: 'c0', employeeId: 'e1', status: 'PENDING', category: 'TRAVEL', amount: 200, claimDate: day(-3), description: '', receiptUrl: '', createdAt: new Date() },
     ]);
     await expect(
       existing.service.createMany(
@@ -181,7 +183,7 @@ describe('reimbursement claims: submitting', () => {
         emp,
         'org',
       ),
-    ).rejects.toThrow(/already exists/);
+    ).rejects.toThrow(/a moment ago/);
     const { service } = build();
     await expect(
       service.createMany(
@@ -216,19 +218,25 @@ describe('reimbursement claims: submitting', () => {
     ).rejects.toThrow(/older than 365 days/);
   });
 
-  it('the same claim twice is refused, but a rejected one can be sent again', async () => {
+  it('a double submit is refused, but the same expense can be claimed again later', async () => {
+    const claim = { category: 'TRAVEL', amount: 20, claimDate: day(-3) };
+    const { service, store } = build();
+    await service.create(claim as never, emp, 'org');
+    await expect(service.create(claim as never, emp, 'org')).rejects.toThrow(
+      /a moment ago/,
+    );
+    jest.advanceTimersByTime(11_000);
+    await service.create(claim as never, emp, 'org');
+    expect(store).toHaveLength(2);
+  });
+
+  it('a rejected claim can be sent again right away', async () => {
     const claim = { category: 'TRAVEL', amount: 500, claimDate: day(-3) };
-    const dup = build([
-      { id: 'c0', employeeId: 'e1', status: 'PENDING', ...claim },
+    const { service } = build([
+      { id: 'c0', employeeId: 'e1', status: 'REJECTED', description: '', receiptUrl: '', createdAt: new Date(), ...claim },
     ]);
     await expect(
-      dup.service.create(claim as never, emp, 'org'),
-    ).rejects.toThrow(/already exists/);
-    const resend = build([
-      { id: 'c0', employeeId: 'e1', status: 'REJECTED', ...claim },
-    ]);
-    await expect(
-      resend.service.create(claim as never, emp, 'org'),
+      service.create(claim as never, emp, 'org'),
     ).resolves.toBeTruthy();
   });
 

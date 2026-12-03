@@ -66,6 +66,7 @@ const EXTERNAL_URL_RE = /^https?:\/\//i;
 
 // How far back an expense may be claimed.
 const MAX_CLAIM_AGE_DAYS = 365;
+const DOUBLE_SUBMIT_WINDOW_MS = 10_000;
 
 @Injectable()
 export class ReimbursementsService {
@@ -198,6 +199,30 @@ export class ReimbursementsService {
     }
   }
 
+  // Two expenses can share a date, category and amount (two ₹20 bus fares), so a matching older claim is not a
+  // duplicate. Only an identical claim re-sent within a few seconds (double-click, network retry) is refused.
+  private findJustSubmitted(
+    claim: {
+      category: ReimbursementCategory;
+      amount: number;
+      claimDate: string;
+      description: string;
+      receiptUrl: string;
+    },
+    employeeId: string,
+    organizationId: string,
+  ) {
+    return this.scopedPrisma.reimbursement.findFirst({
+      where: {
+        organizationId,
+        employeeId,
+        ...claim,
+        status: { not: ReimbursementStatus.REJECTED },
+        createdAt: { gte: new Date(Date.now() - DOUBLE_SUBMIT_WINDOW_MS) },
+      },
+    });
+  }
+
   async create(
     dto: CreateReimbursementDto,
     actor: Actor,
@@ -206,29 +231,20 @@ export class ReimbursementsService {
     this.assertClaimDateAllowed(dto.claimDate, actor);
     // A missing (or null) category is "Other", not an error.
     const category = dto.category ?? ReimbursementCategory.OTHER;
-    // Application-level duplicate-submission guard — this had none at all
-    // (reproduced live: firing the identical claim twice at once created 2
-    // fully independent, each individually approvable/payable rows — a
-    // double-click could mean a real expense gets reimbursed twice). Same
-    // pattern CompOffService.earn() already uses: a claim matching on the
-    // fields that make two submissions "the same claim" (not create time,
-    // which a race can't be trusted to differ on), excluding REJECTED so a
-    // legitimate resubmission after rejection still goes through. This has
-    // a small remaining race window under truly concurrent double-submits,
-    // same accepted trade-off comp-off's own guard documents.
-    const duplicate = await this.scopedPrisma.reimbursement.findFirst({
-      where: {
-        organizationId,
-        employeeId: actor.id,
+    const resent = await this.findJustSubmitted(
+      {
         category,
         amount: dto.amount,
         claimDate: dto.claimDate,
-        status: { not: ReimbursementStatus.REJECTED },
+        description: dto.description ?? '',
+        receiptUrl: dto.receiptUrl ?? '',
       },
-    });
-    if (duplicate) {
+      actor.id,
+      organizationId,
+    );
+    if (resent) {
       throw new ConflictException(
-        'A reimbursement claim for this amount, category, and date already exists. If your previous claim was rejected, you may resubmit it.',
+        'This claim was submitted a moment ago. If it is a separate expense, wait a few seconds and submit it again.',
       );
     }
 
@@ -298,19 +314,20 @@ export class ReimbursementsService {
         );
       }
       seen.add(key);
-      const duplicate = await this.scopedPrisma.reimbursement.findFirst({
-        where: {
-          organizationId,
-          employeeId: actor.id,
+      const resent = await this.findJustSubmitted(
+        {
           category,
           amount: item.amount,
           claimDate: item.claimDate,
-          status: { not: ReimbursementStatus.REJECTED },
+          description: item.description ?? dto.description ?? '',
+          receiptUrl: dto.receiptUrl ?? '',
         },
-      });
-      if (duplicate) {
+        actor.id,
+        organizationId,
+      );
+      if (resent) {
         throw new ConflictException(
-          `A claim for this amount and category on ${dmyText(item.claimDate)} already exists. Remove that row, or resubmit only if the earlier claim was rejected.`,
+          `The claim for ${dmyText(item.claimDate)} was submitted a moment ago. If it is a separate expense, wait a few seconds and submit it again.`,
         );
       }
     }
