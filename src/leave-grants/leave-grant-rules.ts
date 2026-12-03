@@ -2,6 +2,7 @@
 // Important: nothing here branches on a leave type's name or code; behaviour comes from the type's configuration
 //   (allocationType EVENT_BASED, annualQuota as the maximum per event, and the eventGrant settings).
 import { AllocationType } from '@prisma/client';
+import { dmyText } from '../payroll/format-date';
 
 export interface EventGrantConfig {
   unit: 'CALENDAR_DAYS' | 'WORKING_DAYS';
@@ -78,7 +79,7 @@ export function checkGrantRequest(
   }
   const cfg = readEventGrantConfig(leaveType.eventGrant);
   if (cfg.effectiveFrom && input.effectiveDate < cfg.effectiveFrom) {
-    return `This leave type can only be granted from ${cfg.effectiveFrom}.`;
+    return `This leave type can only be granted from ${dmyText(cfg.effectiveFrom)}.`;
   }
   if (leaveType.documentsRequired && !input.documentRef?.trim()) {
     return 'Supporting document or eligibility confirmation is required for this leave type.';

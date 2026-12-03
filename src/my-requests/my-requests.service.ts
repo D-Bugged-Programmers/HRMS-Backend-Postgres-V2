@@ -16,6 +16,7 @@ import { AttendanceService } from '../attendance/attendance.service';
 import { KIND_LABELS, KIND_MODULE, buildTimeline, namesLine, statusGroup, waitingDays, type RequestKind, type TimelineEvent } from './my-requests-logic';
 import { orgToday } from '../common/org-today';
 import { dateStrInOrgTz } from '../common/org-date';
+import { dmyText } from '../payroll/format-date';
 
 type Caller = Omit<User, 'password'>;
 const DAY = 86_400_000;
@@ -128,7 +129,7 @@ export class MyRequestsService {
     for (const c of compOffs) {
       await add({
         id: `comp_off-${c.id}`, kind: 'comp_off', sourceId: c.id, title: 'Comp-off', detail: `Worked ${c.earnedForDate}`, amount: `+${days(Number(c.daysEarned))}`,
-        note: [c.reason, c.expiryDate ? `Expires ${c.expiryDate}` : '', c.decisionNote].filter(Boolean).join(' · '), status: c.status, decidedBy: c.approvedBy?.name ?? null,
+        note: [c.reason, c.expiryDate ? `Expires ${dmyText(c.expiryDate)}` : '', c.decisionNote].filter(Boolean).join(' · '), status: c.status, decidedBy: c.approvedBy?.name ?? null,
         canCancel: false, link: '/my/comp-offs', managerFirst: true, submitted: c.createdAt, decided: c.approvedAt,
       });
     }

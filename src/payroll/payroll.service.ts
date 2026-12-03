@@ -204,6 +204,7 @@ import { planHalfDayCover, halfDayCoverRemark, halfDayAllowed, type HalfDayCover
 import { getLeaveYearConfig } from '../leave-balances/leave-year-config';
 import { currentLeaveYear } from '../leave-balances/leave-year';
 import { isEligible } from '../leave-balances/leave-eligibility';
+import { dmyText } from './format-date';
 
 type Actor = Omit<User, 'password'>;
 
@@ -2829,7 +2830,7 @@ export class PayrollService {
           employeeId: employee.id,
           name: employee.name,
           code: employee.employeeId,
-          reason: `Final settlement (last working day ${settledOn}) is already processed - paid through the settlement, not a regular run.`,
+          reason: `Final settlement (last working day ${dmyText(settledOn)}) is already processed - paid through the settlement, not a regular run.`,
         });
         if (
           existingForSettled &&
@@ -2851,7 +2852,7 @@ export class PayrollService {
           employeeId: employee.id,
           name: employee.name,
           code: employee.employeeId,
-          reason: `Last working day (${employee.exitDate}) was before this month - nothing to pay. Final dues go through the final settlement.`,
+          reason: `Last working day (${dmyText(employee.exitDate)}) was before this month - nothing to pay. Final dues go through the final settlement.`,
         });
         const gone = existingRunByEmployeeId.get(employee.id);
         if (gone && (gone.status === PayrollRunStatus.DRAFT || gone.status === PayrollRunStatus.CALCULATED)) {

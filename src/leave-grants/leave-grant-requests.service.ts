@@ -35,6 +35,7 @@ import {
   RejectGrantRequestDto,
 } from './dto/leave-grant.dto';
 import { formatDateDisplay } from '../payroll/format-date';
+import { dmyText } from '../payroll/format-date';
 
 type Caller = Omit<User, 'password'>;
 
@@ -136,7 +137,7 @@ export class LeaveGrantRequestsService {
     if (!employee) throw new NotFoundException('Employee not found.');
     if (!isEmployedOn(employee.exitDate, dto.eventDate)) {
       throw new BadRequestException(
-        `Your last working day (${employee.exitDate}) is before the event date.`,
+        `Your last working day (${dmyText(employee.exitDate)}) is before the event date.`,
       );
     }
     if (

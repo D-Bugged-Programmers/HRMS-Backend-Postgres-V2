@@ -90,7 +90,7 @@ describe('checkGrantRequest', () => {
 
   it('honours the effective-from date', () => {
     const t = type({ eventGrant: { effectiveFrom: '2027-01-01' } });
-    expect(checkGrantRequest(t, req(), [])).toMatch(/from 2027-01-01/);
+    expect(checkGrantRequest(t, req(), [])).toMatch(/from 01-01-2027/);
   });
 });
 

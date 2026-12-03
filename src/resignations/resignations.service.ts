@@ -127,7 +127,7 @@ export class ResignationsService {
     const earliestLwd = addDaysToDateStr(submittedOn, notice);
     if (dto.requestedLwd < earliestLwd) {
       throw new BadRequestException(
-        `With a notice period of ${notice} day(s), the last working day cannot be before ${earliestLwd}.`,
+        `With a notice period of ${notice} day(s), the last working day cannot be before ${dmyText(earliestLwd)}.`,
       );
     }
     if (dto.requestedLwd > addDaysToDateStr(submittedOn, 365)) {
@@ -436,7 +436,7 @@ export class ResignationsService {
     }
     if (dto.requestedLwd < earliestLwd) {
       throw new BadRequestException(
-        `With a notice period of ${notice} day(s) from ${receivedOn}, the last working day cannot be before ${earliestLwd}.`,
+        `With a notice period of ${notice} day(s) from ${dmyText(receivedOn)}, the last working day cannot be before ${dmyText(earliestLwd)}.`,
       );
     }
     if (dto.requestedLwd > addDaysToDateStr(receivedOn, 365)) {
@@ -843,7 +843,7 @@ export class ResignationsService {
     }
     if (joined && approvedLwd < joined) {
       throw new BadRequestException(
-        `The approved last working day cannot be before the joining date (${joined}).`,
+        `The approved last working day cannot be before the joining date (${dmyText(joined)}).`,
       );
     }
     if (approvedLwd > addDays(record.submittedOn, 365)) {

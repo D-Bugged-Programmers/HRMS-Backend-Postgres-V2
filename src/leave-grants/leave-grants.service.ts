@@ -29,6 +29,7 @@ import {
   QueryLeaveGrantsDto,
   ReverseLeaveGrantDto,
 } from './dto/leave-grant.dto';
+import { dmyText } from '../payroll/format-date';
 
 type Caller = Omit<User, 'password'>;
 
@@ -118,7 +119,7 @@ export class LeaveGrantsService {
     // Leave for an event after their last working day would never be taken.
     if (!isEmployedOn(employee.exitDate, effectiveDate)) {
       throw new BadRequestException(
-        `This employee's last working day (${employee.exitDate}) is before the date this leave takes effect.`,
+        `This employee's last working day (${dmyText(employee.exitDate)}) is before the date this leave takes effect.`,
       );
     }
     if (
