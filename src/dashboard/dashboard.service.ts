@@ -963,7 +963,7 @@ export class DashboardService {
   async pendingItemsByType(
     actor: Actor,
     organizationId: string,
-    type: string,
+    type: string | undefined,
     paging?: { offset?: number; limit?: number },
   ) {
     const viewer = { id: actor.id, role: actor.role };
