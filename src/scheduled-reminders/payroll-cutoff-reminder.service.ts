@@ -16,6 +16,7 @@ import {
   Role,
   WfhApprovalStatus,
 } from '@prisma/client';
+import { notEligibleOvertimeIds } from '../overtime/overtime.service';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { todayInOrgTz } from '../common/org-date';
@@ -107,6 +108,8 @@ export class PayrollCutoffReminderService {
       31,
     );
     const p = this.scopedPrisma;
+    // Overtime of people who are no longer eligible is not offered for approval, so it is not counted either.
+    const notEligible = await notEligibleOvertimeIds(p, organizationId);
     const [leave, regularization, wfh, overtime, loan] = await Promise.all([
       p.leave.count({
         where: {
@@ -135,6 +138,7 @@ export class PayrollCutoffReminderService {
           organizationId,
           date: { startsWith: monthPrefix },
           status: OvertimeStatus.PENDING,
+          id: { notIn: notEligible },
         },
       }),
       p.loan.count({ where: { organizationId, status: LoanStatus.PENDING } }),

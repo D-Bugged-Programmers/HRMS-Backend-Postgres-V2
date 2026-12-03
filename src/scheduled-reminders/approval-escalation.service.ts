@@ -7,6 +7,7 @@
 // Important: re-escalates every threshold-days after the first time (3, 6, 9 days...) by deriving it from the
 // request's age, so no escalation marker is stored. Nobody is ever escalated their own request.
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
+import { notEligibleOvertimeIds } from '../overtime/overtime.service';
 import { REQUEST_TYPE_MODULE, disabledModulesOf } from '../module-access/module-gate';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -294,7 +295,9 @@ export class ApprovalEscalationService {
         `Work From Home for ${formatDateDisplay(a.date)}`,
         a.updatedAt,
       );
-    for (const o of overtime)
+    // Overtime of people who are no longer eligible is not offered for approval, so nobody is chased for it.
+    const notEligible = new Set(overtime.length ? await notEligibleOvertimeIds(p, organizationId) : []);
+    for (const o of overtime.filter((x: { id: string }) => !notEligible.has(x.id)))
       add('OVERTIME', o.employee, `Overtime (${o.hours}h)`, o.createdAt);
     for (const c of compOffs)
       add(
