@@ -216,15 +216,16 @@ describe('Payroll Reports (e2e)', () => {
           .set('Authorization', `Bearer ${adminToken}`)
           .expect(200)
       ).text;
-    // CALCULATED figures can still change, so they are not in the register (or any statutory report).
-    expect(await pull('salary-register')).not.toContain('BASIC');
+    // CALCULATED figures can still change, so they are not in the register (or any statutory report). The component columns
+    // are listed even with nothing paid, so "left out" means a header line and no rows.
+    expect((await pull('salary-register')).trim().split('\n')).toHaveLength(1);
 
     // APPROVED can still be sent back for recalculation, so it is not final either: no register line, no bank row.
     await prisma.payrollRun.updateMany({
       where: { employeeId, month: MONTH, year: YEAR },
       data: { status: 'APPROVED' },
     });
-    expect(await pull('salary-register')).not.toContain('BASIC');
+    expect((await pull('salary-register')).trim().split('\n')).toHaveLength(1);
     expect(await pull('bank-transfer')).not.toContain('Payslip No\n');
     expect(
       (await pull('bank-transfer')).split('\n').filter((l) => l.trim()),

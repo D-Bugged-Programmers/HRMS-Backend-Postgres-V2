@@ -29,6 +29,7 @@ import { ReportColumn } from './report-export';
 import { assertValidDateRange } from './report-limits';
 import { featureEnabledFor } from '../module-access/module-gate';
 import { reviewerScope } from '../common/dept-scope';
+import { componentAmount, enabledComponents } from './component-columns';
 
 type Actor = Omit<User, 'password'>;
 
@@ -69,14 +70,16 @@ export class CustomReportService {
       )
         entries.push(e);
     }
+    const components = await enabledComponents(this.scopedPrisma, organizationId);
     return entries.map(([key, s]) => ({
       key,
       label: s.label,
       statuses: s.statuses ?? [],
-      columns: Object.entries(s.columns).map(([ckey, c]) => ({
-        key: ckey,
-        label: c.header,
-      })),
+      columns: [
+        ...Object.entries(s.columns).map(([ckey, c]) => ({ key: ckey, label: c.header })),
+        // Payroll runs also offer each switched-on salary component.
+        ...(key === 'payroll' ? components.map((c) => ({ key: `c_${c.code}`, label: c.code })) : []),
+      ],
     }));
   }
 
@@ -118,9 +121,15 @@ export class CustomReportService {
       actor.role === Role.MANAGER
         ? await reviewerScope(this.scopedPrisma, actor, organizationId)
         : null;
+    const available: typeof src.columns = { ...src.columns };
+    if (query.source === 'payroll') {
+      for (const c of await enabledComponents(this.scopedPrisma, organizationId)) {
+        available[`c_${c.code}`] = { header: c.code, get: (r) => componentAmount(r as Parameters<typeof componentAmount>[0], c.code) };
+      }
+    }
     const requestedColumns = (
-      query.columns ? query.columns.split(',') : Object.keys(src.columns)
-    ).filter((c) => src.columns[c]);
+      query.columns ? query.columns.split(',') : Object.keys(available)
+    ).filter((c) => available[c]);
     if (requestedColumns.length === 0) {
       throw new BadRequestException('At least one valid column is required.');
     }
@@ -144,13 +153,13 @@ export class CustomReportService {
     const rows = records.map((record) => {
       const row: Record<string, unknown> = {};
       requestedColumns.forEach((c) => {
-        row[c] = src.columns[c].get(record, timeCtx);
+        row[c] = available[c].get(record, timeCtx);
       });
       return row;
     });
 
     const columns: ReportColumn[] = requestedColumns.map((c) => ({
-      header: src.columns[c].header,
+      header: available[c].header,
       key: c,
       width: 20,
     }));

@@ -11,6 +11,8 @@ export interface ReportColumn {
   header: string;
   key: string;
   width?: number;
+  /** Offered in the column picker; in the file only when picked. */
+  optional?: boolean;
 }
 
 export type ReportFormat = 'xlsx' | 'csv' | 'pdf';
@@ -447,12 +449,12 @@ export async function sendReport(
   // keeps only those (in the report's own order). Unknown keys are ignored; if none match, every column is kept.
   const asked = (res as { locals?: { reportColumns?: { cols: string[]; list: boolean } } }).locals?.reportColumns;
   if (asked?.list) {
-    res.json({ columns: columns.map((c) => ({ key: c.key, header: c.header })) });
+    res.json({ columns: columns.map((c) => ({ key: c.key, header: c.header, ...(c.optional && { optional: true }) })) });
     return;
   }
   const picked = asked?.cols ?? [];
   const chosen = columns.filter((c) => picked.includes(c.key));
-  if (chosen.length > 0) columns = chosen;
+  columns = chosen.length > 0 ? chosen : columns.filter((c) => !c.optional);
   // Excel and PDF are read by people: every row is numbered. A CSV stays exactly the report's own columns, since it is
   // often uploaded elsewhere (a bank's bulk-payment portal, another system) where an extra first column would break it.
   if (format !== 'csv' && !columns.some((c) => c.key === SR_NO_KEY)) {

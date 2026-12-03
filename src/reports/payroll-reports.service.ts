@@ -32,6 +32,7 @@ import {
   assertWithinReportLimit,
 } from './report-limits';
 import { dayRangeInOrgTz } from '../common/org-date';
+import { enabledComponents, withComponentColumns } from './component-columns';
 
 interface PayrollLine {
   code: string;
@@ -144,11 +145,20 @@ export class PayrollReportsService {
   ): Promise<ReportPayload> {
     const runs = await this.fetchRuns(query, organizationId);
 
+    // Every switched-on component gets a column, even with nothing paid; one since switched off stays while the period's
+    // payslips carry it.
+    const enabled = (await enabledComponents(this.scopedPrisma, organizationId)).filter((c) => !c.isEmployerContribution);
     const earningCodes = [
-      ...new Set(runs.flatMap((r) => linesOf(r.earnings).map((e) => e.code))),
+      ...new Set([
+        ...runs.flatMap((r) => linesOf(r.earnings).map((e) => e.code)),
+        ...enabled.filter((c) => c.type === 'EARNING').map((c) => c.code),
+      ]),
     ];
     const deductionCodes = [
-      ...new Set(runs.flatMap((r) => linesOf(r.deductions).map((d) => d.code))),
+      ...new Set([
+        ...runs.flatMap((r) => linesOf(r.deductions).map((d) => d.code)),
+        ...enabled.filter((c) => c.type === 'DEDUCTION').map((c) => c.code),
+      ]),
     ];
 
     const rows = runs.map((r) => {
@@ -316,12 +326,11 @@ export class PayrollReportsService {
       { header: 'Check', key: 'check', width: 22 },
     ];
 
-    return {
-      title: 'Bank Transfer Report',
-      columns,
-      rows,
-      filename: 'bank_transfer_report',
-    };
+return withComponentColumns(
+      { title: 'Bank Transfer Report', columns, rows, filename: 'bank_transfer_report' },
+      paidRuns,
+      await enabledComponents(this.scopedPrisma, organizationId),
+    );
   }
 
   // Accounting journal for one month's signed-off payroll: salary and employer-cost expense against the statutory
@@ -436,8 +445,8 @@ export class PayrollReportsService {
     organizationId: string,
   ): Promise<ReportPayload> {
     const runs = await this.fetchRuns(query, organizationId);
-    const rows = runs
-      .filter((r) => findLine(r.deductions, SALARY_COMPONENT_CODES.INCOME_TAX))
+    const taxed = runs.filter((r) => findLine(r.deductions, SALARY_COMPONENT_CODES.INCOME_TAX));
+    const rows = taxed
       .map((r) => {
         const taxDetails = r.taxDetails as TaxDetailsShape | null;
         return {
@@ -470,12 +479,11 @@ export class PayrollReportsService {
       },
     ];
 
-    return {
-      title: 'Income Tax Report',
-      columns,
-      rows,
-      filename: 'income_tax_report',
-    };
+return withComponentColumns(
+      { title: 'Income Tax Report', columns, rows, filename: 'income_tax_report' },
+      taxed,
+      await enabledComponents(this.scopedPrisma, organizationId),
+    );
   }
 
   // These reports are meant to be handed to (or filed with) the
@@ -523,12 +531,12 @@ export class PayrollReportsService {
     subtitle?: string,
   ): Promise<ReportPayload> {
     const runs = await this.fetchRuns(query, organizationId);
-    const rows = runs
-      .filter(
-        (r) =>
-          findLine(r.deductions, code) ||
-          (employerCode && findLine(r.employerContributions, employerCode)),
-      )
+    const charged = runs.filter(
+      (r) =>
+        findLine(r.deductions, code) ||
+        (employerCode && findLine(r.employerContributions, employerCode)),
+    );
+    const rows = charged
       .map((r) => ({
         employeeId: r.employee.employeeId,
         name: r.employee.name,
@@ -557,7 +565,11 @@ export class PayrollReportsService {
       },
     ];
 
-    return { title, subtitle, columns, rows, filename };
+    return withComponentColumns(
+      { title, subtitle, columns, rows, filename },
+      charged,
+      await enabledComponents(this.scopedPrisma, organizationId),
+    );
   }
 
   // Personal identifiers (UAN, ESIC IP number) for the employees in a report — stored encrypted inside
@@ -663,7 +675,8 @@ export class PayrollReportsService {
       { header: 'Arrear PF (Employer)', key: 'arrearEmployer', width: 18 },
       { header: 'Arrear PF Charges', key: 'arrearCharges', width: 16 },
     ];
-    return {
+    return withComponentColumns(
+      {
       title: 'PF Report - ECR layout',
       subtitle: await this.registrationSubtitle(
         organizationId,
@@ -674,7 +687,10 @@ export class PayrollReportsService {
       columns,
       rows,
       filename: 'pf_report',
-    };
+    },
+      runs,
+      await enabledComponents(this.scopedPrisma, organizationId),
+    );
   }
 
   // ESIC contribution report: IP number, days worked, total wages and both contributions per employee.
@@ -738,7 +754,8 @@ export class PayrollReportsService {
       { header: 'Arrear ESI (Employee)', key: 'arrearEmployee', width: 18 },
       { header: 'Arrear ESI (Employer)', key: 'arrearEmployer', width: 18 },
     ];
-    return {
+    return withComponentColumns(
+      {
       title: 'ESI Report',
       subtitle: await this.registrationSubtitle(
         organizationId,
@@ -749,7 +766,10 @@ export class PayrollReportsService {
       columns,
       rows,
       filename: 'esi_report',
-    };
+    },
+      runs,
+      await enabledComponents(this.scopedPrisma, organizationId),
+    );
   }
 
   // NPS contribution report: PRAN, the employee's own contribution (deducted from pay) and the employer's, per employee.
@@ -787,13 +807,17 @@ export class PayrollReportsService {
       { header: 'Employer Contribution', key: 'employerContribution', width: 20 },
       { header: 'Total', key: 'total', width: 12 },
     ];
-    return {
+    return withComponentColumns(
+      {
       title: 'NPS Report',
       subtitle: 'National Pension System contributions',
       columns,
       rows,
       filename: 'nps_report',
-    };
+    },
+      runs,
+      await enabledComponents(this.scopedPrisma, organizationId),
+    );
   }
 
   async ptReport(query: PayrollReportQueryDto, organizationId: string) {
@@ -818,12 +842,14 @@ export class PayrollReportsService {
     organizationId: string,
   ): Promise<ReportPayload> {
     const runs = await this.fetchRuns(query, organizationId);
+    const enabled = await enabledComponents(this.scopedPrisma, organizationId);
     const codes = [
-      ...new Set(
-        runs.flatMap((r) =>
+      ...new Set([
+        ...runs.flatMap((r) =>
           linesOf(r.employerContributions).map((e) => e.code),
         ),
-      ),
+        ...enabled.filter((c) => c.isEmployerContribution).map((c) => c.code),
+      ]),
     ];
 
     const rows = runs.map((r) => {
@@ -862,15 +888,14 @@ export class PayrollReportsService {
     organizationId: string,
   ): Promise<ReportPayload> {
     const runs = await this.fetchRuns(query, organizationId);
-    const rows = runs
-      .map((r) => ({
-        employeeId: r.employee.employeeId,
-        name: r.employee.name,
-        month: r.month,
-        year: r.year,
-        bonus: lineAmount(r.earnings, 'BONUS'),
-      }))
-      .filter((r) => r.bonus > 0);
+    const paid = runs.filter((r) => lineAmount(r.earnings, 'BONUS') > 0);
+    const rows = paid.map((r) => ({
+      employeeId: r.employee.employeeId,
+      name: r.employee.name,
+      month: r.month,
+      year: r.year,
+      bonus: lineAmount(r.earnings, 'BONUS'),
+    }));
 
     const columns: ReportColumn[] = [
       { header: 'Employee ID', key: 'employeeId', width: 14 },
@@ -880,7 +905,11 @@ export class PayrollReportsService {
       { header: 'Bonus', key: 'bonus', width: 14 },
     ];
 
-    return { title: 'Bonus Report', columns, rows, filename: 'bonus_report' };
+    return withComponentColumns(
+      { title: 'Bonus Report', columns, rows, filename: 'bonus_report' },
+      paid,
+      await enabledComponents(this.scopedPrisma, organizationId),
+    );
   }
 
   async ctcReport(
@@ -918,7 +947,11 @@ export class PayrollReportsService {
       },
     ];
 
-    return { title: 'CTC Report', columns, rows, filename: 'ctc_report' };
+    return withComponentColumns(
+      { title: 'CTC Report', columns, rows, filename: 'ctc_report' },
+      runs,
+      await enabledComponents(this.scopedPrisma, organizationId),
+    );
   }
 
   // Annual tax-summary per employee for the financial year — the figures a Form 16 (Form 130 from 1-Apr-2026)
