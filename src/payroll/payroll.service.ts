@@ -4388,6 +4388,45 @@ export class PayrollService {
   // run first). Editing an already-verified run invalidates that sign-off,
   // so it drops back to CALCULATED for re-review rather than silently
   // keeping a stale verification on changed numbers.
+  // The engine re-run for corrected LOP / LWP days; null when neither is corrected. Shared by adjust() and its preview,
+  // so what the edit screen shows is what saving produces.
+  private async recalculateForDays(
+    run: { employeeId: string; month: number; year: number; attendanceSummary: unknown },
+    dto: { lopDaysOverride?: number; lwpDaysOverride?: number },
+    organizationId: string,
+  ) {
+    if (dto.lopDaysOverride === undefined && dto.lwpDaysOverride === undefined) return null;
+    const summary = run.attendanceSummary as { lopDays?: number; unpaidLeaveDays?: number } | null;
+    return this.calculatePayroll(run.employeeId, run.month, run.year, organizationId, {
+      // Whichever one was not corrected keeps the run's own figure.
+      lopDaysOverride: dto.lopDaysOverride ?? summary?.lopDays,
+      lwpDaysOverride:
+        dto.lwpDaysOverride ?? (dto.lopDaysOverride !== undefined ? undefined : summary?.unpaidLeaveDays),
+    });
+  }
+
+  // Earnings and deductions for corrected days, without saving anything.
+  async previewAdjust(
+    id: string,
+    dto: { lopDaysOverride?: number; lwpDaysOverride?: number },
+    actor: Actor,
+    organizationId: string,
+  ) {
+    const run = await this.scopedPrisma.payrollRun.findFirst({ where: { id, organizationId } });
+    if (!run) throw new NotFoundException('Payroll run not found.');
+    assertNotFinalSettlementRun(run);
+    assertNotOwnPayroll(actor, run.employeeId, 'edit');
+    assertNotSupplementaryRun(run, 'edited');
+    if (!(EDITABLE_RUN_STATUSES as PayrollRunStatus[]).includes(run.status)) {
+      throw new BadRequestException('This payroll is approved/locked/paid — it can no longer be edited.');
+    }
+    const recalculated = await this.recalculateForDays(run, dto, organizationId);
+    return {
+      earnings: (recalculated?.earnings ?? run.earnings) as unknown as PayrollLineDto[],
+      deductions: (recalculated?.deductions ?? run.deductions) as unknown as PayrollLineDto[],
+    };
+  }
+
   async adjust(
     id: string,
     dto: AdjustPayrollDto,
@@ -4425,26 +4464,7 @@ export class PayrollService {
     // dto.earnings/dto.deductions (if also sent in the same request) still
     // apply on top of that recalculation, same as they would on top of the
     // run's existing figures below.
-    const recalculated =
-      dto.lopDaysOverride !== undefined || dto.lwpDaysOverride !== undefined
-        ? await this.calculatePayroll(
-            run.employeeId,
-            run.month,
-            run.year,
-            organizationId,
-            {
-              // Whichever one was not corrected keeps the run's own figure.
-              lopDaysOverride:
-                dto.lopDaysOverride ??
-                (run.attendanceSummary as { lopDays?: number } | null)?.lopDays,
-              lwpDaysOverride:
-                dto.lwpDaysOverride ??
-                (dto.lopDaysOverride !== undefined
-                  ? undefined
-                  : (run.attendanceSummary as { unpaidLeaveDays?: number } | null)?.unpaidLeaveDays),
-            },
-          )
-        : null;
+    const recalculated = await this.recalculateForDays(run, dto, organizationId);
     const baselineEarnings = (recalculated?.earnings ??
       run.earnings) as unknown as PayrollLineDto[];
     const baselineDeductions = (recalculated?.deductions ??
@@ -4458,6 +4478,8 @@ export class PayrollService {
         'ARREARS', // "Add Arrears" on the edit screen, whether or not the company defines it as a component.
         ...baselineEarnings.map((l) => l.code),
         ...baselineDeductions.map((l) => l.code),
+        ...(run.earnings as unknown as PayrollLineDto[]).map((l) => l.code),
+        ...(run.deductions as unknown as PayrollLineDto[]).map((l) => l.code),
         ...(
           await this.scopedPrisma.salaryComponent.findMany({
             where: { organizationId },

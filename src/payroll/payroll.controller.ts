@@ -7,6 +7,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Patch,
@@ -32,7 +33,7 @@ import { SalaryUploadDto } from './dto/salary-upload.dto';
 import { SalaryStructureUploadService } from './salary-structure-upload.service';
 import { CalculatePayrollDto } from './dto/calculate-payroll.dto';
 import { QueryPayrollDto } from './dto/query-payroll.dto';
-import { AdjustPayrollDto } from './dto/adjust-payroll.dto';
+import { AdjustPayrollDto, PreviewAdjustPayrollDto } from './dto/adjust-payroll.dto';
 import { BulkTransitionPayrollDto } from './dto/bulk-transition-payroll.dto';
 import { BulkUnlockPayrollDto } from './dto/bulk-unlock-payroll.dto';
 import { UnlockPayrollDto } from './dto/unlock-payroll.dto';
@@ -513,6 +514,18 @@ export class PayrollController {
       caller,
       caller.organizationId,
     );
+  }
+
+  @Post(':id/adjust-preview')
+  @HttpCode(200)
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  previewAdjust(
+    @Param('id') id: string,
+    @Body() dto: PreviewAdjustPayrollDto,
+    @CurrentUser() caller: Caller,
+  ) {
+    return this.payrollService.previewAdjust(id, dto, caller, caller.organizationId);
   }
 
   @Patch(':id')

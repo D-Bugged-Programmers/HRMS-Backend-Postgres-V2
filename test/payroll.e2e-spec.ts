@@ -706,6 +706,18 @@ describe('Payroll (e2e)', () => {
       const { totalDaysInMonth, unpaidLeaveDays } =
         beforeBody.attendanceSummary;
 
+      // The preview works the figures out and saves nothing.
+      const preview = await request(app.getHttpServer())
+        .post(`/payroll/${runId}/adjust-preview`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ lopDaysOverride: 2 })
+        .expect(200);
+      const untouched = await request(app.getHttpServer())
+        .get(`/payroll/${runId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      expect((untouched.body as PayrollRunBody).netPay).toBe(beforeBody.netPay);
+
       const res = await request(app.getHttpServer())
         .patch(`/payroll/${runId}`)
         .set('Authorization', `Bearer ${adminToken}`)
@@ -728,6 +740,9 @@ describe('Payroll (e2e)', () => {
       const basic = body.earnings.find((e) => e.code === 'BASIC');
       expect(basic?.amount).toBeGreaterThan(0);
       expect(basic?.amount).toBeLessThan(30000);
+      // Saving gives exactly what the preview showed.
+      expect(body.earnings).toEqual((preview.body as PayrollRunBody).earnings);
+      expect(body.deductions).toEqual((preview.body as PayrollRunBody).deductions);
       expect(body.grossSalary).not.toBe(beforeBody.grossSalary);
       expect(body.netPay).not.toBe(beforeBody.netPay);
 

@@ -76,3 +76,18 @@ export class AdjustPayrollDto {
   @Min(0)
   lwpDaysOverride?: number;
 }
+
+// What the edit screen sends to see a day correction worked out before saving it.
+export class PreviewAdjustPayrollDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  lopDaysOverride?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  lwpDaysOverride?: number;
+}
