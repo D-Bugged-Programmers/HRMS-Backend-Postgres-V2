@@ -628,6 +628,10 @@ export class PayrollReportsService {
         edli: lineAmount(r.employerContributions, 'EDLI_EMPLOYER'),
         adminCharges: lineAmount(r.employerContributions, 'EPF_ADMIN_EMPLOYER'),
         ncpDays: att.lopDays ?? 0,
+        // PF on arrears of earlier months: filed separately from the month's regular contribution.
+        arrearEmployee: lineAmount(r.deductions, 'PF_ARREAR'),
+        arrearEmployer: lineAmount(r.employerContributions, 'PF_EMPLOYER_ARREAR'),
+        arrearCharges: lineAmount(r.employerContributions, 'PF_CHARGES_ARREAR'),
       };
     });
     const columns: ReportColumn[] = [
@@ -655,6 +659,9 @@ export class PayrollReportsService {
       { header: 'EDLI', key: 'edli', width: 10 },
       { header: 'Admin Charges', key: 'adminCharges', width: 14 },
       { header: 'NCP Days', key: 'ncpDays', width: 10 },
+      { header: 'Arrear PF (Employee)', key: 'arrearEmployee', width: 18 },
+      { header: 'Arrear PF (Employer)', key: 'arrearEmployer', width: 18 },
+      { header: 'Arrear PF Charges', key: 'arrearCharges', width: 16 },
     ];
     return {
       title: 'PF Report - ECR layout',
@@ -677,6 +684,8 @@ export class PayrollReportsService {
     const runs = (await this.fetchRuns(query, organizationId)).filter(
       (r) =>
         lineAmount(r.deductions, SALARY_COMPONENT_CODES.ESI) > 0 ||
+        lineAmount(r.deductions, 'ESI_ARREAR') > 0 ||
+        lineAmount(r.employerContributions, 'ESI_EMPLOYER_ARREAR') > 0 ||
         lineAmount(
           r.employerContributions,
           SALARY_COMPONENT_CODES.ESI_EMPLOYER,
@@ -704,6 +713,8 @@ export class PayrollReportsService {
           SALARY_COMPONENT_CODES.ESI,
         ),
         employerContribution: employerLine?.amount ?? 0,
+        arrearEmployee: lineAmount(r.deductions, 'ESI_ARREAR'),
+        arrearEmployer: lineAmount(r.employerContributions, 'ESI_EMPLOYER_ARREAR'),
       };
     });
     const columns: ReportColumn[] = [
@@ -724,6 +735,8 @@ export class PayrollReportsService {
         key: 'employerContribution',
         width: 18,
       },
+      { header: 'Arrear ESI (Employee)', key: 'arrearEmployee', width: 18 },
+      { header: 'Arrear ESI (Employer)', key: 'arrearEmployer', width: 18 },
     ];
     return {
       title: 'ESI Report',

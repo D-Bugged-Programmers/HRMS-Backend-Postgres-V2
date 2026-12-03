@@ -206,7 +206,8 @@ function evaluateStructure(
     (afterEarnings.BASIC ?? 0) + (afterEarnings.DA ?? 0);
   Object.assign(
     afterEarnings,
-    deriveStatutoryContext(afterEarnings, settings, false, pfWageCodesOf(components), disabledPerson, { ...nps, extraWageCodes: npsWageCodesOf(components) }),
+    deriveStatutoryContext(afterEarnings, settings, false, pfWageCodesOf(components), disabledPerson, { ...nps, extraWageCodes: npsWageCodesOf(components) },
+      components.filter((c) => (c as { countsTowardsGratuityWages?: boolean }).countsTowardsGratuityWages).map((c) => c.code)),
   );
   if (settings.pfOnActualWages && settings.pfEnabled) {
     afterEarnings.PF_WAGE_CEILING = Math.max(

@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
@@ -42,6 +43,13 @@ export class ArrearsPreviewDto {
 }
 
 export class CreateArrearsDto extends ArrearsPreviewDto {
+  // Income tax on this payment, when HR fixes it; left out, the extra tax is spread over the months left.
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  tds?: number;
+
   // The month the arrears are paid in (default: the current month in the organisation's timezone).
   @ApiPropertyOptional({ minimum: 1, maximum: 12 })
   @IsOptional()

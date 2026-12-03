@@ -89,7 +89,10 @@ export class StatutoryReturnsService {
     const esiRuns = runs.filter(
       (r) =>
         hasLine(r.deductions, SALARY_COMPONENT_CODES.ESI) ||
-        hasLine(r.employerContributions, SALARY_COMPONENT_CODES.ESI_EMPLOYER),
+        hasLine(r.employerContributions, SALARY_COMPONENT_CODES.ESI_EMPLOYER) ||
+        // ESI on arrears is paid with the month the arrears are paid in.
+        hasLine(r.deductions, 'ESI_ARREAR') ||
+        hasLine(r.employerContributions, 'ESI_EMPLOYER_ARREAR'),
     );
 
     // Contribution periods are Apr-Sep and Oct-Mar: someone covered earlier in the period stays on the sheet even
@@ -169,8 +172,14 @@ export class StatutoryReturnsService {
         lastWorkingDay: lwd,
         contribution: 0,
       };
-      cur.contribution += amountOf(r.deductions, SALARY_COMPONENT_CODES.ESI);
-      cur.wages += employerLine?.wages ?? r.grossSalary;
+      cur.contribution += amountOf(r.deductions, SALARY_COMPONENT_CODES.ESI) + amountOf(r.deductions, 'ESI_ARREAR');
+      const regular =
+        !!employerLine || hasLine(r.deductions, SALARY_COMPONENT_CODES.ESI);
+      const arrearWages = ((r.arrearsDetail ?? []) as unknown as { amount: number; esi?: number; esiEmployer?: number }[])
+        .filter((a) => (a.esi ?? 0) > 0 || (a.esiEmployer ?? 0) > 0)
+        .reduce((s, a) => s + a.amount, 0);
+      // This month's ESI wages (the line already leaves arrears out) plus the arrears ESI is charged on.
+      cur.wages += (regular ? (employerLine?.wages ?? r.grossSalary) : 0) + arrearWages;
       cur.unpaidLeaveDays += att.unpaidLeaveDays ?? 0;
       // A final-settlement run carries no attendance: the days worked are those up to the last working day.
       cur.payableDays +=
@@ -222,7 +231,8 @@ export class StatutoryReturnsService {
           amountOf(
             r.employerContributions,
             SALARY_COMPONENT_CODES.ESI_EMPLOYER,
-          ),
+          ) +
+          amountOf(r.employerContributions, 'ESI_EMPLOYER_ARREAR'),
         0,
       ),
     };

@@ -1734,6 +1734,7 @@ model SalaryComponent {
   excludedFromEsiWages   Boolean       @default(false)
   // An earning counted in the NPS wages besides Basic and DA (which always count).
   countsTowardsNpsWages  Boolean       @default(false)
+  countsTowardsGratuityWages Boolean @default(false)
   isStatutory            Boolean       @default(false)
   statutoryKey           StatutoryKey?
   payFrequency           PayFrequency  @default(MONTHLY)

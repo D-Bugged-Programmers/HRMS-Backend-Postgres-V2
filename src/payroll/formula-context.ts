@@ -166,6 +166,8 @@ export function deriveStatutoryContext(
   disabledPerson = false,
   /** NPS: whether the employee is enrolled, their own rate if different from the company's, and the earnings counted in the NPS wages. */
   nps: { enrolled?: boolean; employeeRate?: number | null; extraWageCodes?: string[] } = {},
+  /** Earnings counted in the gratuity wages besides Basic and DA (the component's "Gratuity wages" switch). */
+  extraGratuityWageCodes: string[] = [],
 ): Record<string, number> {
   const esiCeiling = disabledPerson
     ? Math.max(settings.esiWageCeiling, settings.esiDisabledWageCeiling ?? ESI_DISABLED_WAGE_CEILING)
@@ -187,7 +189,13 @@ export function deriveStatutoryContext(
     ...(noWages ? { LWF_EMPLOYEE_AMOUNT: 0 } : {}),
     BASIC_DA: basicDa,
     PF_WAGES: wages(settings.pfUseWagesRule, pfBase),
-    GRATUITY_WAGES: wages(settings.gratuityUseWagesRule, basicDa),
+    GRATUITY_WAGES: wages(
+      settings.gratuityUseWagesRule,
+      basicDa +
+        extraGratuityWageCodes
+          .filter((c) => c !== 'BASIC' && c !== 'DA')
+          .reduce((s, c) => s + (context[c] ?? 0), 0),
+    ),
     NPS_WAGES:
       basicDa +
       (nps.extraWageCodes ?? [])

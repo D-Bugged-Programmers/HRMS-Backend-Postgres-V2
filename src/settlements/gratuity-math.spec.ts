@@ -223,3 +223,23 @@ describe('gratuity: covered / not covered', () => {
     ).toBe(GRATUITY_STATUTORY_CAP);
   });
 });
+
+describe('fixed-term gratuity is pro rata (Code on Social Security s.53(2))', () => {
+  it('pays the part-year instead of rounding it away, and never less than before', () => {
+    // 26,000 x 15/26 = 15,000 a year.
+    expect(calculateGratuity(26000, 1.4, { fixedTerm: true })).toBe(21000);
+    expect(calculateGratuity(26000, 1.8, { fixedTerm: true })).toBe(30000);
+    // Others still count completed years only.
+    expect(calculateGratuity(26000, 7.4)).toBe(105000);
+  });
+});
+
+describe('gratuity for a deceased employee is pro rata (Code on Social Security s.53(2))', () => {
+  it('needs no minimum service and never pays less than the rounded years', () => {
+    expect(calculateGratuity(26000, 1.4, { deceased: true })).toBe(21000);
+    expect(calculateGratuity(26000, 1.8, { deceased: true })).toBe(30000);
+    expect(calculateGratuity(26000, 0.5, { deceased: true })).toBe(7500);
+    // Disablement alone still counts completed years.
+    expect(calculateGratuity(26000, 1.4, { exemptFromMinimumService: true })).toBe(15000);
+  });
+});

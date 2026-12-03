@@ -107,6 +107,11 @@ export class CreateSalaryComponentDto {
   @IsBoolean()
   countsTowardsNpsWages?: boolean;
 
+  @ApiPropertyOptional({ description: 'Counted in the gratuity wages besides Basic and DA.' })
+  @IsOptional()
+  @IsBoolean()
+  countsTowardsGratuityWages?: boolean;
+
   @ApiPropertyOptional({ default: false })
   @IsOptional()
   @IsBoolean()

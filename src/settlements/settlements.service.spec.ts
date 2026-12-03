@@ -129,6 +129,7 @@ function build(o: Opts = {}) {
     },
     loan: { findMany: async () => o.loans ?? [] },
     employeeSalaryComponent: { count: async () => o.salaryLines ?? 3 },
+    salaryComponent: { findMany: async () => [] },
     leaveType: { findMany: async () => o.leaveTypes ?? [] },
     reimbursement: {
       aggregate: async () => ({ _sum: { amount: o.reimbursed ?? 0 } }),

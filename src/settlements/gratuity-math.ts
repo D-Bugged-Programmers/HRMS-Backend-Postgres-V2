@@ -62,6 +62,8 @@ export function calculateGratuity(
   opts: {
     fixedTerm?: boolean;
     exemptFromMinimumService?: boolean;
+    // The employee has died: paid pro rata, with no minimum service.
+    deceased?: boolean;
     // A non-covered employer's own qualifying period (a covered one cannot go below the Act's).
     minYears?: number;
   } = {},
@@ -72,9 +74,13 @@ export function calculateGratuity(
       ? YEARS_FOR_FIXED_TERM_GRATUITY
       : YEARS_FOR_GRATUITY_ELIGIBILITY);
   // Death or disablement: the minimum-service condition does not apply (Payment of Gratuity Act s.4(1) proviso).
-  if (!opts.exemptFromMinimumService && yearsOfService < required) return 0;
-  const raw =
-    basicMonthly * (15 / 26) * completedYearsOfService(yearsOfService);
+  if (!opts.exemptFromMinimumService && !opts.deceased && yearsOfService < required) return 0;
+  // Code on Social Security s.53(2): a fixed-term or deceased employee is paid pro rata, so a part-year is never rounded away.
+  // The rounding up is kept where it pays more.
+  const years = opts.fixedTerm || opts.deceased
+    ? Math.max(yearsOfService, completedYearsOfService(yearsOfService))
+    : completedYearsOfService(yearsOfService);
+  const raw = basicMonthly * (15 / 26) * years;
   return Math.min(Math.round(raw), GRATUITY_STATUTORY_CAP);
 }
 

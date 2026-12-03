@@ -32,6 +32,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { EcrService } from './ecr.service';
+import { sendReport } from './report-export';
 
 type Caller = Omit<User, 'password'>;
 
@@ -91,6 +92,33 @@ export class EcrController {
         c.organizationId,
       ),
     };
+  }
+
+  @Get('arrears')
+  @RequiresStatutory('pfEnabled')
+  @UseInterceptors(ExportAuditInterceptor)
+  async arrears(@Query() q: EcrQueryDto, @CurrentUser() c: Caller, @Res() res: Response) {
+    const rows = await this.ecrService.arrears(q.month, q.year, c.organizationId, q.companyId);
+    if (rows.length === 0) {
+      throw new BadRequestException('No PF on arrears in locked payroll for this month.');
+    }
+    const period = `${String(q.month).padStart(2, '0')}-${q.year}`;
+    await sendReport(res, {
+      title: 'PF on arrears',
+      subtitle: `Paid in ${period}`,
+      columns: [
+        { header: 'UAN', key: 'uan', width: 16 },
+        { header: 'Member', key: 'name', width: 24 },
+        { header: 'Arrears for', key: 'forMonth', width: 12 },
+        { header: 'Arrears amount', key: 'arrears', width: 14 },
+        { header: 'Employee PF', key: 'employeePf', width: 12 },
+        { header: 'Employer PF', key: 'employerPf', width: 12 },
+        { header: 'EDLI and admin', key: 'charges', width: 14 },
+      ],
+      rows,
+      filename: `PF_arrears_${period}`,
+      format: 'csv',
+    });
   }
 
   @Get()

@@ -94,6 +94,61 @@ export class EcrService {
     });
   }
 
+  /**
+   * PF on arrears paid in this month, one row per member and original month. A working statement for filing the arrear
+   * return, not an EPFO upload file.
+   */
+  async arrears(month: number, year: number, organizationId: string, companyId?: string) {
+    const scope = await this.brandingLookup.companyScope(organizationId, companyId);
+    const runs = await this.scopedPrisma.payrollRun.findMany({
+      where: { organizationId, month, year, ...EXPORTABLE_RUNS, ...scope.runWhere },
+      orderBy: [{ isFinalSettlement: 'asc' }, { createdAt: 'asc' }],
+    });
+    const paid = runs
+      .map((r) => ({
+        run: r,
+        employee: amountOf(r.deductions, 'PF_ARREAR'),
+        employer: amountOf(r.employerContributions, 'PF_EMPLOYER_ARREAR'),
+        charges: amountOf(r.employerContributions, 'PF_CHARGES_ARREAR'),
+      }))
+      .filter((x) => x.employee || x.employer || x.charges);
+    const users = paid.length
+      ? await this.scopedPrisma.user.findMany({
+          where: { organizationId, id: { in: paid.map((x) => x.run.employeeId) } },
+          select: { id: true, name: true, personalData: true },
+        })
+      : [];
+    const userById = new Map(users.map((u) => [u.id, u]));
+    return paid.flatMap(({ run, employee, employer, charges }) => {
+      const u = userById.get(run.employeeId);
+      const uan = String((u?.personalData as Record<string, unknown> | null)?.uanNumber ?? '').trim();
+      const member = { uan, name: u?.name ?? '' };
+      const entries = (Array.isArray(run.arrearsDetail) ? run.arrearsDetail : []) as {
+        month?: number;
+        year?: number;
+        amount?: number;
+        pf?: number;
+        pfEmployer?: number;
+        pfCharges?: number;
+      }[];
+      const rows = entries
+        .filter((e) => e.pf || e.pfEmployer || e.pfCharges)
+        .map((e) => ({
+          ...member,
+          forMonth: `${String(e.month).padStart(2, '0')}-${e.year}`,
+          arrears: e.amount ?? 0,
+          employeePf: e.pf ?? 0,
+          employerPf: e.pfEmployer ?? 0,
+          charges: e.pfCharges ?? 0,
+        }));
+      const total = (k: 'employeePf' | 'employerPf' | 'charges') => rows.reduce((s, x) => s + x[k], 0);
+      // The payslip lines are what was paid: where the saved months do not add up to them, show the lines.
+      return total('employeePf') === employee && total('employerPf') === employer && total('charges') === charges
+        ? rows
+        : [{ ...member, forMonth: '', arrears: amountOf(run.earnings, 'ARREARS'), employeePf: employee, employerPf: employer, charges }];
+    });
+  }
+
   async build(
     month: number,
     year: number,
@@ -155,7 +210,11 @@ export class EcrService {
         ? linesOf(r.earnings)
             .filter((l) => !NON_WAGE_SETTLEMENT.has(l.code))
             .reduce((s, l) => s + (l.amount || 0), 0)
-        : r.grossSalary;
+        : // Arrears are filed in their own return, not in the month's regular one.
+          r.grossSalary -
+          linesOf(r.earnings)
+            .filter((l) => l.code === 'ARREARS')
+            .reduce((s, l) => s + (l.amount || 0), 0);
       const cur = merged.get(r.employeeId) ?? {
         uan: typeof pd.uanNumber === 'string' ? pd.uanNumber.trim() : '',
         name: u?.name ?? '',
@@ -232,6 +291,12 @@ export class EcrService {
         epsAccount10: result.totals.epsContribution,
         edliAccount21: sumCode('EDLI_EMPLOYER'),
         adminAccount02: sumCode('EPF_ADMIN_EMPLOYER'),
+        // PF on arrears is paid with its own (arrear) return: not in the accounts above or in this file.
+        arrearContribution: runs.reduce(
+          (s, r) => s + amountOf(r.deductions, 'PF_ARREAR') + amountOf(r.employerContributions, 'PF_EMPLOYER_ARREAR'),
+          0,
+        ),
+        arrearCharges: runs.reduce((s, r) => s + amountOf(r.employerContributions, 'PF_CHARGES_ARREAR'), 0),
         note: 'The EPFO administration charge has a minimum per establishment per month — confirm the payable amount on the portal.',
       },
       skipInvalid: opts.skipInvalid,

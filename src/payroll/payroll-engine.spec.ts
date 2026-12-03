@@ -790,6 +790,28 @@ describe('payroll engine: income tax (TDS)', () => {
 });
 
 describe('payroll engine: one-off earnings and deductions, and safety nets', () => {
+  it('arrears recorded on the month are paid with their own PF and leave this month\'s PF alone', async () => {
+    const settings = defaultSettings({ pfEnabled: true });
+    const plain = await run({ settings, overrides: structure(10000) });
+    const r = await run({
+      settings,
+      overrides: structure(10000),
+      runs: [
+        {
+          employeeId: 'emp-1', month: 9, year: 2026, financialYear: '2026-27', runSequence: 0, isFinalSettlement: false, status: 'CALCULATED',
+          deductions: [],
+          arrearsDetail: [{ type: 'LOP', month: 8, year: 2026, days: 1, amount: 500, pf: 60, pfEmployer: 60, pfCharges: 5, esi: 0, esiEmployer: 0 }],
+        },
+      ],
+    });
+    expect(line(r.earnings, 'ARREARS')).toBe(500);
+    expect(line(r.deductions, 'PF_ARREAR')).toBe(60);
+    expect(line(r.deductions, 'PF')).toBe(line(plain.deductions, 'PF'));
+    expect(line(r.employerContributions, 'PF_EMPLOYER_ARREAR')).toBe(60);
+    expect(r.grossSalary).toBe(plain.grossSalary + 500);
+    expect(r.netPay).toBe(r.grossSalary - r.totalDeductions);
+  });
+
   it('an approved leave encashment is added as an earning line', async () => {
     const r = await run({
       encashments: [

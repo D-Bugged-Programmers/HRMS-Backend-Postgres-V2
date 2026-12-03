@@ -142,6 +142,7 @@ export class SalaryComponentsService {
         // Off for every earning unless switched on; Basic, DA and the Miscellaneous Allowance start on.
         countsTowardsPfWages: dto.countsTowardsPfWages ?? CORE_WAGE_CODES.has(code),
         countsTowardsNpsWages: dto.countsTowardsNpsWages ?? false,
+        countsTowardsGratuityWages: dto.countsTowardsGratuityWages ?? false,
         excludedFromEsiWages:
           dto.excludedFromEsiWages ??
           (dto.type === SalaryComponentType.EARNING && !(dto.isEmployerContribution ?? false) && !CORE_WAGE_CODES.has(code)),
@@ -370,6 +371,9 @@ export class SalaryComponentsService {
         }),
         ...(dto.countsTowardsPfWages !== undefined && {
           countsTowardsPfWages: dto.countsTowardsPfWages,
+        }),
+        ...(dto.countsTowardsGratuityWages !== undefined && {
+          countsTowardsGratuityWages: dto.countsTowardsGratuityWages,
         }),
         ...(dto.countsTowardsNpsWages !== undefined && {
           countsTowardsNpsWages: dto.countsTowardsNpsWages,

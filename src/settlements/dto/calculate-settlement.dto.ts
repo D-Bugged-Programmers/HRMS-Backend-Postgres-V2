@@ -114,6 +114,14 @@ export class CalculateSettlementDto {
 
   @ApiPropertyOptional({
     description:
+      'The employee has died - gratuity is paid pro rata (Code on Social Security s.53(2)), with no minimum service.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  deceased?: boolean;
+
+  @ApiPropertyOptional({
+    description:
       'Pay gratuity in this settlement even though it is switched off in Statutory Compliance. Normal eligibility rules (service years, coverage, formula, cap) still apply.',
   })
   @IsOptional()

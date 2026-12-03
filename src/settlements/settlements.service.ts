@@ -967,6 +967,19 @@ export class SettlementsService {
     // Last drawn Basic + Dearness Allowance (the wages used by monthly accrual), not Basic alone; where the Labour
     // Codes' 50% wages rule is on, at least half of the latest full regular payslip's gross.
     let lastDrawn = basicMonthly + daMonthly;
+    // Plus the earnings the company switched on as "Gratuity wages".
+    const counted = await this.scopedPrisma.salaryComponent.findMany({
+      where: { organizationId, isActive: true, countsTowardsGratuityWages: true, code: { notIn: ['BASIC', 'DA'] } },
+      select: { code: true },
+    });
+    for (const { code } of counted ?? []) {
+      lastDrawn += await this.employeeSalaryComponentsService.getCurrentMonthlyValue(
+        dto.employeeId,
+        code,
+        dto.lastWorkingDay,
+        organizationId,
+      );
+    }
     if (cfg.applyFiftyPercentRule === true) {
       const latest = await this.lastFullMonthRun(dto.employeeId, dto.lastWorkingDay.slice(0, 10), organizationId);
       lastDrawn = Math.max(lastDrawn, (latest?.grossSalary ?? 0) * 0.5);
@@ -1001,7 +1014,8 @@ export class SettlementsService {
         averageWages = figures.reduce((a, b) => a + b, 0) / figures.length;
     }
 
-    const exemptFromMinimumService = dto.deathOrDisablement === true;
+    const deceased = dto.deceased === true;
+    const exemptFromMinimumService = dto.deathOrDisablement === true || deceased;
     const amount =
       formula === 'HALF_MONTH'
         ? calculateHalfMonthGratuity(averageWages, args.serviceYears, {
@@ -1013,6 +1027,8 @@ export class SettlementsService {
               coverage === 'COVERED' &&
               isFixedTermEmployeeType(employee.employeeType),
             exemptFromMinimumService,
+            // The pro rata rule is the Code's, so it applies to a covered employer.
+            deceased: coverage === 'COVERED' && deceased,
             minYears,
           });
     const exempt = gratuityTaxExemption({

@@ -16,6 +16,8 @@ import { isOvertimePayEnabled } from '../overtime/overtime-pay';
 import { sandwichKindsOf, type LeaveRules } from '../leaves/leave-rules';
 import { leaveFreezeDayOf } from '../leaves/leave-freeze';
 import { employeeDob, missingPastMonths } from './fy-employment';
+import { ARREAR_CODES, ArrearEntry, MonthFigures, arrearLines, monthArrear, recurringGross } from './arrears-lines';
+import { ArrearLinePreviewDto, SaveArrearLinesDto } from './dto/arrear-lines.dto';
 import { ageOnFYEnd } from '../common/tax-year';
 import { appliedIn, suggestionMonths } from './opening-balance-suggestion';
 import { holidayInEffect } from '../holidays/holiday-in-effect';
@@ -1216,6 +1218,15 @@ export class PayrollService {
       });
     }
 
+    // Arrears of earlier months recorded on this month's payroll (kept on the run, so a recalculation keeps them).
+    const arrears = arrearLines(
+      options?.finalSettlement
+        ? []
+        : await this.storedArrears(employeeId, month, year, organizationId),
+    );
+    for (const a of arrears.earnings) rawEarningsLines.push({ ...a, taxable: true });
+    const arrearsPaid = arrears.earnings.reduce((s, a) => s + a.amount, 0);
+
     // Round every earning line exactly once, here, and use these rounded
     // amounts for everything downstream (the gross total, the context
     // value later components/tax can reference, and the persisted
@@ -1300,7 +1311,8 @@ export class PayrollService {
     Object.assign(
       afterEarnings,
       deriveStatutoryContext(
-        afterEarnings,
+        // Arrears carry their own PF/ESI (priced in their own month), so they stay out of this month's wage bases.
+        { ...afterEarnings, GROSS_EARNINGS: grossSalary - arrearsPaid },
         settings,
         settings.esiEnabled
           ? await this.hadEsiThisContributionPeriod(
@@ -1318,6 +1330,7 @@ export class PayrollService {
           ...npsProfileOf(employee.personalData),
           extraWageCodes: allComponents.filter((c) => c.countsTowardsNpsWages).map((c) => c.code),
         },
+        allComponents.filter((c) => c.countsTowardsGratuityWages).map((c) => c.code),
       ),
     );
     // Charge the month's PF wages at each period's own ceiling (see pf-ceiling-split.ts). The blended figure stands in
@@ -1673,6 +1686,8 @@ export class PayrollService {
           Math.round(taxableGross * 0.2),
         );
       }
+      // HR fixed this month's tax while adding arrears; the rest is collected over the months left.
+      if (arrears.tds !== null) incomeTaxAmount = arrears.tds;
       // What the tax details show for "this month's TDS" is what is actually deducted: a month with no taxable pay
       // withholds nothing, so it must not show the projected instalment.
       taxDetails.monthlyTDS = incomeTaxAmount;
@@ -1705,6 +1720,8 @@ export class PayrollService {
       });
     }
 
+    for (const a of arrears.deductions) deductionsResults.push({ ...a });
+
     // Round every deduction line exactly once, now that the group is fully
     // assembled (component-resolved + income tax + loan EMI) — same
     // rounding-order fix as earnings above, so totalDeductions and the
@@ -1736,6 +1753,7 @@ export class PayrollService {
       attendanceProration,
       roundAmount,
     );
+    for (const a of arrears.employer) employerResults.push({ ...a });
     // Same rounding-order fix as earnings/deductions above.
     for (const e of employerResults) {
       e.amount = round(
@@ -3160,7 +3178,10 @@ export class PayrollService {
     actor: Actor,
     organizationId: string,
     extra: {
-      arrearsDetail?: { month: number; year: number; amount: number }[];
+      arrearsDetail?: (Partial<ArrearEntry> & { month: number; year: number; amount: number })[];
+      // Salary arrears: this payment's tax is spread over the months left (or fixed by HR), not taken at once.
+      spreadTds?: boolean;
+      tds?: number;
     } = {},
   ) {
     const today = await this.orgToday(organizationId);
@@ -3263,8 +3284,16 @@ export class PayrollService {
     ) {
       tds = Math.max(tds, Math.round(taxableExtra * 0.2));
     }
-    tds = Math.min(tds, grossSalary);
-    const netPay = roundAmount(grossSalary - tds);
+    if (extra.spreadTds) {
+      const left = monthsRemainingInFY(dto.month, dto.year, settingsRow.financialYearStartMonth);
+      tds = extra.tds ?? Math.round(tds / Math.max(1, left));
+    }
+    // PF and ESI of the months the arrears belong to (none for any other off-cycle payment).
+    const statutory = arrearLines((extra.arrearsDetail ?? []) as ArrearEntry[]);
+    const contributions = statutory.deductions.reduce((s, l) => s + l.amount, 0);
+    tds = Math.min(tds, Math.max(0, grossSalary - contributions));
+    const netPay = roundAmount(grossSalary - tds - contributions);
+    const employerCost = roundAmount(statutory.employer.reduce((s, l) => s + l.amount, 0));
 
     const taxDetails = withExtra.taxDetails
       ? { ...withExtra.taxDetails, monthlyTDS: tds }
@@ -3320,26 +3349,29 @@ export class PayrollService {
             payslipNumber,
             attendanceSummary: {},
             earnings: earnings as unknown as Prisma.InputJsonValue,
-            deductions: (tds > 0
-              ? [
-                  {
-                    code: SALARY_COMPONENT_CODES.INCOME_TAX,
-                    name: 'Income Tax (TDS)',
-                    amount: tds,
-                  },
-                ]
-              : []) as unknown as Prisma.InputJsonValue,
-            employerContributions: [],
+            deductions: [
+              ...statutory.deductions,
+              ...(tds > 0
+                ? [
+                    {
+                      code: SALARY_COMPONENT_CODES.INCOME_TAX,
+                      name: 'Income Tax (TDS)',
+                      amount: tds,
+                    },
+                  ]
+                : []),
+            ] as unknown as Prisma.InputJsonValue,
+            employerContributions: statutory.employer as unknown as Prisma.InputJsonValue,
             taxDetails: taxDetails
               ? (taxDetails as unknown as Prisma.InputJsonValue)
               : Prisma.JsonNull,
             heldVariablePay: [],
             grossSalary,
             taxableGross: taxableExtra,
-            totalDeductions: tds,
-            totalEmployerContributions: 0,
+            totalDeductions: roundAmount(tds + contributions),
+            totalEmployerContributions: employerCost,
             netPay,
-            ctcMonthly: grossSalary,
+            ctcMonthly: roundAmount(grossSalary + employerCost),
             netPayInWords: amountInWords(netPay),
             calculatedAt: new Date(),
             calculatedById: actor.id,
@@ -3428,7 +3460,6 @@ export class PayrollService {
         where: {
           organizationId,
           employeeId: dto.employeeId,
-          runSequence: { gt: 0 },
           arrearsDetail: { not: Prisma.DbNull },
         },
         select: { arrearsDetail: true },
@@ -3440,17 +3471,14 @@ export class PayrollService {
         month: number;
         year: number;
         amount: number;
+        type?: string;
       }[]) {
+        // Unpaid days paid back, and hand-entered amounts, are not part of a salary revision's difference.
+        if (d.type === 'LOP' || d.type === 'MANUAL') continue;
         const key = `${d.year}-${d.month}`;
         alreadyPaid.set(key, (alreadyPaid.get(key) ?? 0) + d.amount);
       }
     }
-    const recurring = (
-      lines: { code: string; amount: number; cycleKey?: string }[],
-    ) =>
-      (lines ?? [])
-        .filter((l) => l.code !== 'LEAVE_ENCASHMENT' && !l.cycleKey)
-        .reduce((sum, l) => sum + l.amount, 0);
 
     const months: {
       month: number;
@@ -3460,6 +3488,11 @@ export class PayrollService {
       difference: number;
       alreadyPaidAsArrears: number;
       arrears: number;
+      pf: number;
+      pfEmployer: number;
+      pfCharges: number;
+      esi: number;
+      esiEmployer: number;
     }[] = [];
     const failures: { month: number; year: number; message: string }[] = [];
     for (const run of [...runs].sort(
@@ -3477,8 +3510,16 @@ export class PayrollService {
           organizationId,
           lop === undefined ? undefined : { lopDaysOverride: lop, lwpDaysOverride: lwp },
         );
-        const paidGross = recurring(run.earnings as never);
-        const revisedGross = recurring(recalculated.earnings as never);
+        const paidGross = recurringGross(run as unknown as MonthFigures);
+        const revisedGross = recurringGross(recalculated as MonthFigures);
+        const statutory = monthArrear({
+          type: 'REVISION',
+          month: run.month,
+          year: run.year,
+          paid: run as unknown as MonthFigures,
+          before: run as unknown as MonthFigures,
+          after: recalculated as MonthFigures,
+        });
         const paidAsArrears = alreadyPaid.get(`${run.year}-${run.month}`) ?? 0;
         const difference = Math.round((revisedGross - paidGross) * 100) / 100;
         months.push({
@@ -3492,6 +3533,12 @@ export class PayrollService {
             0,
             Math.round((difference - paidAsArrears) * 100) / 100,
           ),
+          // Nothing more to charge once the month's difference has already been paid.
+          pf: difference > paidAsArrears ? statutory.pf : 0,
+          pfEmployer: difference > paidAsArrears ? statutory.pfEmployer : 0,
+          pfCharges: difference > paidAsArrears ? statutory.pfCharges : 0,
+          esi: difference > paidAsArrears ? statutory.esi : 0,
+          esiEmployer: difference > paidAsArrears ? statutory.esiEmployer : 0,
         });
       } catch (err) {
         failures.push({
@@ -3561,12 +3608,216 @@ export class PayrollService {
       organizationId,
       {
         arrearsDetail: due.map((m) => ({
+          type: 'REVISION' as const,
           month: m.month,
           year: m.year,
           amount: m.arrears,
+          pf: m.pf,
+          pfEmployer: m.pfEmployer,
+          pfCharges: m.pfCharges,
+          esi: m.esi,
+          esiEmployer: m.esiEmployer,
         })),
+        spreadTds: true,
+        tds: dto.tds,
       },
     );
+  }
+
+  private async storedArrears(
+    employeeId: string,
+    month: number,
+    year: number,
+    organizationId: string,
+  ): Promise<ArrearEntry[]> {
+    const run = await this.scopedPrisma.payrollRun.findFirst({
+      where: { organizationId, employeeId, month, year, runSequence: 0, isFinalSettlement: false },
+      select: { arrearsDetail: true },
+    });
+    return Array.isArray(run?.arrearsDetail) ? (run.arrearsDetail as unknown as ArrearEntry[]) : [];
+  }
+
+  // Arrears of one month recorded on any payroll except `exceptRunId` (the one being edited).
+  private async recordedArrears(
+    employeeId: string,
+    organizationId: string,
+    exceptRunId?: string,
+  ): Promise<(ArrearEntry & { type?: string })[]> {
+    const runs = await this.scopedPrisma.payrollRun.findMany({
+      where: { organizationId, employeeId, arrearsDetail: { not: Prisma.DbNull } },
+      select: { id: true, arrearsDetail: true },
+    });
+    return runs
+      .filter((r) => r.id !== exceptRunId)
+      .flatMap((r) => (r.arrearsDetail ?? []) as unknown as ArrearEntry[]);
+  }
+
+  // The original month's saved payroll, which arrears are measured against.
+  private async paidMonthRun(employeeId: string, month: number, year: number, organizationId: string) {
+    const run = await this.scopedPrisma.payrollRun.findFirst({
+      where: {
+        organizationId,
+        employeeId,
+        month,
+        year,
+        runSequence: 0,
+        isFinalSettlement: false,
+        status: { in: [PayrollRunStatus.LOCKED, PayrollRunStatus.PAID] },
+      },
+    });
+    if (!run) {
+      throw new BadRequestException(
+        `${month}/${year} has no locked or paid payroll here, so its arrears can't be worked out. Add them as a manual amount.`,
+      );
+    }
+    return run;
+  }
+
+  private unpaidDays(run: PayrollRun) {
+    const a = (run.attendanceSummary ?? {}) as { lopDays?: number; unpaidLeaveDays?: number };
+    return { lop: Number(a.lopDays ?? 0), lwp: Number(a.unpaidLeaveDays ?? 0) };
+  }
+
+  private async editableArrearsRun(id: string, actor: Actor, organizationId: string) {
+    const run = await this.scopedPrisma.payrollRun.findFirst({ where: { id, organizationId } });
+    if (!run) throw new NotFoundException('Payroll run not found.');
+    assertNotFinalSettlementRun(run);
+    assertNotOwnPayroll(actor, run.employeeId, 'edit');
+    assertNotSupplementaryRun(run, 'edited');
+    if (!EDITABLE_RUN_STATUSES.includes(run.status)) {
+      throw new BadRequestException('This payroll is approved/locked/paid — it can no longer be edited (unlock it first).');
+    }
+    return run;
+  }
+
+  // Unpaid days left to pay back in a month, after earlier reversals.
+  private async reversibleDays(source: PayrollRun, organizationId: string, exceptRunId: string) {
+    const prior = (await this.recordedArrears(source.employeeId, organizationId, exceptRunId)).filter(
+      (p) => p.month === source.month && p.year === source.year,
+    );
+    const reversed = prior.filter((p) => p.type === 'LOP').reduce((s, p) => s + Number(p.days ?? 0), 0);
+    const { lop, lwp } = this.unpaidDays(source);
+    return { prior, reversed, left: Math.max(0, lop + lwp - reversed) };
+  }
+
+  async previewArrearLines(id: string, dto: ArrearLinePreviewDto, actor: Actor, organizationId: string) {
+    const run = await this.editableArrearsRun(id, actor, organizationId);
+    const from = dto.fromYear * 12 + dto.fromMonth - 1;
+    const to = dto.type === 'REVISION' ? (dto.toYear ?? dto.fromYear) * 12 + (dto.toMonth ?? dto.fromMonth) - 1 : from;
+    if (to < from || to - from > 35) throw new BadRequestException('Check the arrears period.');
+    if (to >= run.year * 12 + run.month - 1) {
+      throw new BadRequestException('Arrears must be for a month before the one being paid.');
+    }
+    const entries: ArrearEntry[] = [];
+    for (let i = from; i <= to; i += 1) {
+      const month = (i % 12) + 1;
+      const year = Math.floor(i / 12);
+      const source = await this.paidMonthRun(run.employeeId, month, year, organizationId);
+      const { prior, reversed, left } = await this.reversibleDays(source, organizationId, run.id);
+      const { lop, lwp } = this.unpaidDays(source);
+      // The month priced again with `back` of its unpaid days paid (LOP days first, then unpaid leave).
+      const priced = (back: number) =>
+        this.calculatePayroll(run.employeeId, month, year, organizationId, {
+          lopDaysOverride: Math.max(0, lop - back),
+          lwpDaysOverride: Math.max(0, lwp - Math.max(0, back - lop)),
+        }) as Promise<MonthFigures>;
+      const paid = source as unknown as MonthFigures;
+      if (dto.type === 'LOP') {
+        if (!dto.days) throw new BadRequestException('Enter the number of days to pay back.');
+        if (dto.days > left) {
+          throw new BadRequestException(`${month}/${year} has ${left} unpaid day(s) left to pay back.`);
+        }
+        entries.push(
+          monthArrear({ type: 'LOP', month, year, days: dto.days, paid, before: await priced(reversed), after: await priced(reversed + dto.days) }),
+        );
+      } else {
+        const entry = monthArrear({
+          type: 'REVISION',
+          month,
+          year,
+          paid,
+          before: paid,
+          after: await priced(0),
+          prior: prior.filter((p) => p.type !== 'LOP' && p.type !== 'MANUAL'),
+        });
+        if (entry.amount > 0) entries.push(entry);
+      }
+    }
+    return { entries };
+  }
+
+  async arrearLinesFor(id: string, organizationId: string) {
+    const run = await this.scopedPrisma.payrollRun.findFirst({ where: { id, organizationId } });
+    if (!run) throw new NotFoundException('Payroll run not found.');
+    const entries = (Array.isArray(run.arrearsDetail) ? run.arrearsDetail : []) as unknown as ArrearEntry[];
+    return { entries, tds: arrearLines(entries).tds };
+  }
+
+  // Replaces the arrears on a month's payroll and calculates it again with them.
+  async saveArrearLines(id: string, dto: SaveArrearLinesDto, actor: Actor, organizationId: string) {
+    const run = await this.editableArrearsRun(id, actor, organizationId);
+    for (const e of dto.entries) {
+      if (e.year * 12 + e.month >= run.year * 12 + run.month) {
+        throw new BadRequestException('Arrears must be for a month before the one being paid.');
+      }
+      if (e.type === 'LOP') {
+        const source = await this.paidMonthRun(run.employeeId, e.month, e.year, organizationId);
+        const { left } = await this.reversibleDays(source, organizationId, run.id);
+        const asked = dto.entries
+          .filter((x) => x.type === 'LOP' && x.month === e.month && x.year === e.year)
+          .reduce((s, x) => s + Number(x.days ?? 0), 0);
+        if (!e.days || asked > left) {
+          throw new BadRequestException(`${e.month}/${e.year} has ${left} unpaid day(s) left to pay back.`);
+        }
+      }
+    }
+    // A month's salary revision is paid once: not twice on this payroll, and not again after another one has paid it.
+    const revisions = dto.entries.filter((e) => e.type === 'REVISION');
+    if (new Set(revisions.map((e) => `${e.year}-${e.month}`)).size !== revisions.length) {
+      throw new BadRequestException('The same month is added twice as a salary revision. Remove one.');
+    }
+    if (revisions.length) {
+      const elsewhere = await this.recordedArrears(run.employeeId, organizationId, run.id);
+      for (const e of revisions) {
+        if (!elsewhere.some((p) => p.type !== 'LOP' && p.type !== 'MANUAL' && p.month === e.month && p.year === e.year)) continue;
+        const { entries: due } = await this.previewArrearLines(
+          id,
+          { type: 'REVISION', fromMonth: e.month, fromYear: e.year },
+          actor,
+          organizationId,
+        );
+        if (!due.length) throw new BadRequestException(`The salary revision for ${e.month}/${e.year} has already been paid as arrears.`);
+      }
+    }
+    const entries: ArrearEntry[] = dto.entries.map((e) => ({ ...e, tds: dto.tds ?? null }));
+    const before = run.arrearsDetail;
+    const store = (value: unknown) =>
+      this.scopedPrisma.payrollRun.updateMany({
+        where: { id, organizationId, status: { in: EDITABLE_RUN_STATUSES } },
+        data: { arrearsDetail: value === null || (Array.isArray(value) && !value.length) ? Prisma.DbNull : (value as Prisma.InputJsonValue) },
+      });
+    await store(entries);
+    let result: Awaited<ReturnType<PayrollService['calculate']>>;
+    try {
+      result = await this.calculate({ month: run.month, year: run.year, employeeId: run.employeeId }, actor, organizationId);
+    } catch (err) {
+      await store(before);
+      throw err;
+    }
+    const problem = result.failures[0]?.message ?? result.skipped[0]?.reason;
+    if (problem) {
+      await store(before);
+      throw new BadRequestException(`The arrears were not saved: ${problem}`);
+    }
+    await this.auditLogService.log({
+      actorId: actor.id,
+      action: 'PAYROLL_ADJUSTED',
+      module: 'PAYROLL',
+      organizationId,
+      targetId: id,
+      details: { reason: dto.reason.trim(), arrears: entries as unknown as Prisma.InputJsonValue },
+    });
+    return this.scopedPrisma.payrollRun.findFirstOrThrow({ where: { id, organizationId } });
   }
 
   // Records how and when a PAID payslip was actually paid (bank UTR, mode, date). The "Pay" step only says the money was
@@ -4204,6 +4455,7 @@ export class PayrollService {
     // the payslip that no register, report or statutory return knows how to classify.
     if (dto.earnings || dto.deductions) {
       const known = new Set<string>([
+        'ARREARS', // "Add Arrears" on the edit screen, whether or not the company defines it as a component.
         ...baselineEarnings.map((l) => l.code),
         ...baselineDeductions.map((l) => l.code),
         ...(
@@ -4259,9 +4511,17 @@ export class PayrollService {
           };
         })
       : baselineEarnings;
-    const deductions: PayrollLineDto[] = dto.deductions
+    let deductions: PayrollLineDto[] = dto.deductions
       ? dto.deductions.map((d) => ({ ...d, amount: roundTwo(d.amount) }))
       : baselineDeductions;
+    // Deleting the Arrears line removes the arrears themselves, with their PF and ESI - otherwise the saved record
+    // would keep the days marked as paid and the next recalculation would bring the money back.
+    const dropArrears =
+      Array.isArray(run.arrearsDetail) && !!dto.earnings && !dto.earnings.some((e) => e.code === 'ARREARS');
+    if (dropArrears) {
+      const own = new Set<string>(Object.values(ARREAR_CODES));
+      deductions = deductions.filter((d) => !own.has(d.code));
+    }
 
     const grossSalary = roundTwo(
       earnings.reduce((s, e) => s + Number(e.amount || 0), 0),
@@ -4282,9 +4542,16 @@ export class PayrollService {
     // refreshes them too (PF/ESI employer-side amounts move with payable
     // days the same way the employee-side ones do) — otherwise they just
     // carry over from the run unchanged, as before.
-    const totalEmployerContributions =
+    let totalEmployerContributions =
       recalculated?.totalEmployerContributions ??
       run.totalEmployerContributions;
+    let employerLines = (recalculated?.employerContributions ?? run.employerContributions) as unknown as PayrollLineDto[];
+    if (dropArrears) {
+      const own = new Set<string>(Object.values(ARREAR_CODES));
+      const removed = employerLines.filter((l) => own.has(l.code)).reduce((s, l) => s + Number(l.amount || 0), 0);
+      employerLines = employerLines.filter((l) => !own.has(l.code));
+      totalEmployerContributions = roundTwo(totalEmployerContributions - removed);
+    }
     const ctcMonthly = roundTwo(grossSalary + totalEmployerContributions);
 
     const data: Prisma.PayrollRunUpdateManyMutationInput = {
@@ -4304,12 +4571,17 @@ export class PayrollService {
     if (run.status === PayrollRunStatus.VERIFIED) {
       data.status = PayrollRunStatus.CALCULATED;
     }
+    if (dropArrears) {
+      data.arrearsDetail = Prisma.DbNull;
+      data.employerContributions = employerLines as unknown as Prisma.InputJsonValue;
+      data.totalEmployerContributions = totalEmployerContributions;
+    }
     if (recalculated) {
       // The engine re-read the records, so the run is current again.
       data.inputsChangedAt = null;
       data.attendanceSummary =
         recalculated.attendanceSummary as unknown as Prisma.InputJsonValue;
-      data.employerContributions = recalculated.employerContributions;
+      data.employerContributions = employerLines as unknown as Prisma.InputJsonValue;
       data.totalEmployerContributions = roundTwo(totalEmployerContributions);
       data.taxDetails = recalculated.taxDetails
         ? (recalculated.taxDetails as unknown as Prisma.InputJsonValue)

@@ -14,6 +14,7 @@ import {
   Query,
   Res,
   UseGuards,
+  Put,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -37,6 +38,7 @@ import { BulkUnlockPayrollDto } from './dto/bulk-unlock-payroll.dto';
 import { UnlockPayrollDto } from './dto/unlock-payroll.dto';
 import { HoldPayrollDto } from './dto/hold-payroll.dto';
 import { CreateSupplementaryPayrollDto } from './dto/create-supplementary-payroll.dto';
+import { ArrearLinePreviewDto, SaveArrearLinesDto } from './dto/arrear-lines.dto';
 import { ArrearsPreviewDto, CreateArrearsDto } from './dto/arrears.dto';
 import { ImportPaymentsDto, RecordPaymentDto } from './dto/payment.dto';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -432,6 +434,36 @@ export class PayrollController {
       caller,
       caller.organizationId,
     );
+  }
+
+  // Arrears added on one month's payroll (Edit Payroll): work out, read, save.
+  @Post(':id/arrear-lines/preview')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  previewArrearLines(
+    @Param('id') id: string,
+    @Body() dto: ArrearLinePreviewDto,
+    @CurrentUser() caller: Caller,
+  ) {
+    return this.payrollService.previewArrearLines(id, dto, caller, caller.organizationId);
+  }
+
+  @Get(':id/arrear-lines')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  arrearLines(@Param('id') id: string, @CurrentUser() caller: Caller) {
+    return this.payrollService.arrearLinesFor(id, caller.organizationId);
+  }
+
+  @Put(':id/arrear-lines')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  saveArrearLines(
+    @Param('id') id: string,
+    @Body() dto: SaveArrearLinesDto,
+    @CurrentUser() caller: Caller,
+  ) {
+    return this.payrollService.saveArrearLines(id, dto, caller, caller.organizationId);
   }
 
   @Post('arrears/preview')
