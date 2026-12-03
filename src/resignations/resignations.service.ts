@@ -70,6 +70,9 @@ function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+// How far past the earliest allowed last working day an employee may ask for.
+const LWD_EXTRA_WINDOW_DAYS = 180;
+
 @Injectable()
 export class ResignationsService {
   private readonly logger = new Logger(ResignationsService.name);
@@ -133,6 +136,13 @@ export class ResignationsService {
     if (dto.requestedLwd > addDaysToDateStr(submittedOn, 365)) {
       throw new BadRequestException(
         'The last working day cannot be more than a year from today.',
+      );
+    }
+    // The same window the web and mobile date pickers offer. HR recording on someone's behalf keeps the year above.
+    const latestLwd = addDaysToDateStr(earliestLwd, LWD_EXTRA_WINDOW_DAYS);
+    if (dto.requestedLwd > latestLwd) {
+      throw new BadRequestException(
+        `The last working day cannot be after ${dmyText(latestLwd)}.`,
       );
     }
     // One resignation at a time: a pending one, or one already approved (its offboarding is under way).

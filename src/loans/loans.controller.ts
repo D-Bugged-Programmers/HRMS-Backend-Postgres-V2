@@ -29,12 +29,22 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 type Caller = Omit<User, 'password'>;
+import { MAX_LOAN_INTEREST_RATE, MAX_LOAN_TENURE_MONTHS } from './loan-limits';
 
 @ApiTags('loans')
 @ApiBearerAuth('access-token')
 @Controller('loans')
 export class LoansController {
   constructor(private readonly loansService: LoansService) {}
+
+  // The server's limits on a sanction, so a client shows the same figures it will be held to.
+  @Get('limits')
+  limits() {
+    return {
+      maxTenureMonths: MAX_LOAN_TENURE_MONTHS,
+      maxInterestRate: MAX_LOAN_INTEREST_RATE,
+    };
+  }
 
   // No @Roles() — any authenticated caller (self-scoped for EMPLOYEE,
   // service-side).

@@ -16,10 +16,10 @@ import { Type } from 'class-transformer';
 import { ReimbursementCategory } from '@prisma/client';
 import { IsValidCalendarDateString } from '../../common/is-valid-calendar-date.validator';
 
-// A sanity ceiling on a single claim (₹1 crore) — ported verbatim from the
-// old controller. HR still reviews/approves every claim; this just stops an
-// obviously fat-fingered or absurd amount from ever reaching that queue.
-export const MAX_REIMBURSEMENT_AMOUNT = 10_000_000;
+// The most one claim (or one date of a claim) can be: ₹10 lakh, the same figure the web and mobile forms stop at.
+// Claims already saved are not re-checked.
+export const MAX_REIMBURSEMENT_AMOUNT = 1_000_000;
+const OVER_MAX = 'A claim can be at most ₹10,00,000.';
 
 export class CreateReimbursementDto {
   // Required: every claim names what it is for.
@@ -31,7 +31,7 @@ export class CreateReimbursementDto {
   // Rupees and paise: more than two decimals is a typing error, and ₹0.001 is not a claim.
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
-  @Max(MAX_REIMBURSEMENT_AMOUNT)
+  @Max(MAX_REIMBURSEMENT_AMOUNT, { message: OVER_MAX })
   amount!: number;
 
   @ApiProperty({ example: '2026-06-10' })
@@ -59,7 +59,7 @@ export class ReimbursementBatchItemDto {
   @ApiProperty()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
-  @Max(MAX_REIMBURSEMENT_AMOUNT)
+  @Max(MAX_REIMBURSEMENT_AMOUNT, { message: OVER_MAX })
   amount!: number;
 
   // A note for this date; falls back to the claim-level description.
