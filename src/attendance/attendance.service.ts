@@ -132,7 +132,7 @@ import {
   monthsBetween,
 } from '../payroll/payroll-period-guard';
 import { AuditLogService } from '../audit-log/audit-log.service';
-import { getEffectiveOvertime } from '../overtime/overtime.service';
+import { getEffectiveOvertime, notEligibleOvertimeIds } from '../overtime/overtime.service';
 import { shiftDepartmentFor, type ShiftRuleLite } from './shift-rules';
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
 import {
@@ -191,6 +191,7 @@ export interface ImportWfhResult {
 // below that reads `record.employee` regardless of which source it came
 // from.
 const ATTENDANCE_LIST_EMPLOYEE_SELECT = {
+  companyRank: true,
   id: true,
   name: true,
   employeeId: true,
@@ -3505,6 +3506,37 @@ export class AttendanceService {
     };
   }
 
+  // Approved and waiting overtime hours per employee and day, for the rows being listed. Taken from the overtime
+  // records (never recalculated from punch times); rejected ones are left out. Null when overtime is switched off.
+  private async overtimeHoursByDay(
+    rows: { employeeId: string; date: string }[],
+    actor: Actor,
+    organizationId: string,
+  ) {
+    if (!rows.length || !(await isOvertimePayEnabled(this.scopedPrisma, organizationId))) return null;
+    // The same rule as the overtime list: an approver is not shown waiting overtime of someone who is not eligible.
+    const hidden = actor.role === Role.EMPLOYEE ? [] : await notEligibleOvertimeIds(this.scopedPrisma, organizationId);
+    const records = await this.scopedPrisma.overtimeRecord.findMany({
+      where: {
+        organizationId,
+        employeeId: { in: [...new Set(rows.map((r) => r.employeeId))] },
+        date: { in: [...new Set(rows.map((r) => r.date))] },
+        status: { in: [OvertimeStatus.APPROVED, OvertimeStatus.PENDING] },
+        ...(hidden.length && { NOT: { id: { in: hidden }, employeeId: { not: actor.id } } }),
+      },
+      select: { employeeId: true, date: true, hours: true, status: true },
+    });
+    const byDay = new Map<string, { approvedHours: number; pendingHours: number }>();
+    for (const r of records) {
+      const key = `${r.employeeId}|${r.date}`;
+      const day = byDay.get(key) ?? { approvedHours: 0, pendingHours: 0 };
+      const field = r.status === OvertimeStatus.APPROVED ? 'approvedHours' : 'pendingHours';
+      day[field] = Math.round((day[field] + r.hours) * 100) / 100;
+      byDay.set(key, day);
+    }
+    return byDay;
+  }
+
   async list(query: QueryAttendanceDto, actor: Actor, organizationId: string) {
     const where: Prisma.AttendanceWhereInput = { organizationId };
     const scope = actor.role === Role.EMPLOYEE ? null : await reviewerScope(this.scopedPrisma, actor, organizationId);
@@ -3680,6 +3712,8 @@ export class AttendanceService {
       : [];
     const reviewerNameById = new Map(reviewers.map((u) => [u.id, u.name]));
 
+    const overtimeByDay = await this.overtimeHoursByDay(result.data, actor, organizationId);
+
     const leavesByEmployee = new Map<string, typeof leaves>();
     for (const leave of leaves) {
       const arr = leavesByEmployee.get(leave.employeeId) ?? [];
@@ -3767,6 +3801,8 @@ export class AttendanceService {
 
         return {
           ...record,
+          // Overtime recorded for this day (absent while overtime is switched off, null when there is none).
+          ...(overtimeByDay && { overtime: overtimeByDay.get(`${record.employeeId}|${record.date}`) ?? null }),
           // The person's photo as a link the browser can load, for the Employee column.
           employee: { ...slimListEmployee(record.employee), profileImage: record.employee.profileImage ? signProfilePhotoLink(record.organizationId, record.employee.profileImage) : null },
           checkinSelfieUrl: signSelfieKey(

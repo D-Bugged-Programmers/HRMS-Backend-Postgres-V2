@@ -10,7 +10,7 @@
 import { round2 } from '../common/round';
 import { recalcClosing } from '../leave-balances/leave-balance-math';
 import { managerIdsOf } from '../common/managers';
-import { keepModuleEnabled } from '../module-access/module-gate';
+import { compOffOn, keepModuleEnabled } from '../module-access/module-gate';
 import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
 import {
   BadRequestException,
@@ -1001,6 +1001,10 @@ export class LeavesService {
     const leaveType = await this.scopedPrisma.leaveType.findFirstOrThrow({
       where: { id: leave.leaveTypeId, organizationId },
     });
+    // Waiting comp-off leave can still be rejected or returned, but not approved, while comp-off is switched off.
+    if (dto.decision === 'APPROVED' && isCompOffType(leaveType) && !(await compOffOn(organizationId))) {
+      throw new BadRequestException('Comp-off is switched off for your company, so this leave cannot be approved.');
+    }
 
     // Two-level workflow: a MANAGER's approval on a 2-level leave type only
     // records level-1 sign-off — status stays PENDING, balance untouched,
@@ -1941,6 +1945,9 @@ export class LeavesService {
       where: { id: dto.leaveType, organizationId, isActive: true },
     });
     if (!leaveType) throw new NotFoundException('Leave type not found.');
+    if (isCompOffType(leaveType) && !(await compOffOn(organizationId))) {
+      throw new BadRequestException('Comp-off is switched off for your company.');
+    }
 
     // A leave type set to "only HR can record this" cannot be applied for by an employee. HR and Admin can (for anyone,
     // through Record leave, and for themselves), and so can the import.

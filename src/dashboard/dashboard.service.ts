@@ -6,6 +6,7 @@
 // Important: departmentHeadDashboard() intentionally ports a quirk from the original release — a manager with no
 // department matches every other no-department user via departmentId: null, not zero rows.
 // computeHeadcountTrend() is shared with the Reports module so headcount numbers stay consistent everywhere.
+import { formatHours } from '../common/format-hours';
 import { approverDayLimit } from '../overtime/overtime-policy';
 import { getEffectiveOvertime, notEligibleOvertimeIds } from '../overtime/overtime.service';
 import { withWfhMonthLimit, wfhLimitNote } from '../attendance/wfh-month-limit';
@@ -920,7 +921,7 @@ export class DashboardService {
         gate(off, 'module.attendance', async () => this.scopedPrisma.attendance.count({ where: where.regularizations }), 0),
         gate(off, 'module.attendance', async () => this.countPendingWfhRequests(where.wfh), 0),
         gate(off, 'module.overtime', async () => this.scopedPrisma.overtimeRecord.count({ where: where.overtime }), 0),
-        gate(off, 'module.leave', async () => this.scopedPrisma.compOff.count({ where: where.compOffs }), 0),
+        gate(off, 'module.feature_comp_off', async () => this.scopedPrisma.compOff.count({ where: where.compOffs }), 0),
       ]);
     const [reimbursements, loans, encashments, resignations] = isHr
       ? await Promise.all([
@@ -1064,7 +1065,7 @@ export class DashboardService {
       wants('OVERTIME', 'module.attendance')
         ? this.scopedPrisma.overtimeRecord.findMany({ where: otWhere, include: { employee: employeeSelect }, orderBy: { updatedAt: 'desc' }, take: want })
         : [],
-      wants('COMP_OFF', 'module.leave')
+      wants('COMP_OFF', 'module.feature_comp_off')
         ? this.scopedPrisma.compOff.findMany({ where: coWhere, include: { employee: employeeSelect }, orderBy: { updatedAt: 'desc' }, take: want })
         : [],
       wants('REIMBURSEMENT', 'module.loans_reimbursements')
@@ -1075,7 +1076,7 @@ export class DashboardService {
       wants('LEAVE', 'module.leave') ? this.scopedPrisma.leave.count({ where: leaveWhere }) : 0,
       wants('REGULARIZATION', 'module.attendance') ? this.scopedPrisma.attendance.count({ where: regWhere }) : 0,
       wants('OVERTIME', 'module.attendance') ? this.scopedPrisma.overtimeRecord.count({ where: otWhere }) : 0,
-      wants('COMP_OFF', 'module.leave') ? this.scopedPrisma.compOff.count({ where: coWhere }) : 0,
+      wants('COMP_OFF', 'module.feature_comp_off') ? this.scopedPrisma.compOff.count({ where: coWhere }) : 0,
       wants('REIMBURSEMENT', 'module.loans_reimbursements') ? this.scopedPrisma.reimbursement.count({ where: reWhere }) : 0,
       wants('WFH', 'module.feature_wfh')
         ? this.scopedPrisma.attendance.groupBy({ by: ['wfhRequestId'], where: { ...wfhWhere, wfhRequestId: { not: null } } })
@@ -1131,7 +1132,7 @@ export class DashboardService {
     for (const o of overtime) {
       rows.push({
         type: 'OVERTIME', id: o.id, employee: o.employee.name, userId: o.employeeId, employeeId: o.employee.employeeId, profileImage: o.employee.profileImage ?? null,
-        summary: `Overtime (${o.hours}h)`, date: o.date, endDate: null, requestedAt: o.createdAt,
+        summary: `Overtime (${formatHours(o.hours)})`, date: o.date, endDate: null, requestedAt: o.createdAt,
         decision: decisionOf(o.status), status: o.status, decidedAt: o.updatedAt, decisionComments: o.decisionNote?.trim() || null,
       });
     }
@@ -1229,7 +1230,7 @@ export class DashboardService {
           orderBy: { createdAt: 'desc' },
           take: WANT,
         }), [] as never),
-        gate(off, 'module.leave', async () => this.scopedPrisma.compOff.findMany({
+        gate(off, 'module.feature_comp_off', async () => this.scopedPrisma.compOff.findMany({
           where: where.compOffs,
           include: { employee: employeeSelect },
           orderBy: { createdAt: 'desc' },
@@ -1468,7 +1469,7 @@ export class DashboardService {
         employee: o.employee.name,
         employeeId: o.employee.employeeId,
         profileImage: o.employee.profileImage ?? null,
-        summary: `Overtime (${o.hours}h)`,
+        summary: `Overtime (${formatHours(o.hours)})`,
         date: o.date,
         endDate: null,
         requestedAt: o.createdAt,
@@ -1694,7 +1695,7 @@ export class DashboardService {
       // tracks requests already made) — this is the "you need to act"
       // nudge, surfaced separately from the "waiting on HR" count.
       Promise.resolve(0), // worked out below from this month's rows, leaving out days already sent for regularization
-      gate(off, 'module.leave', async () => this.scopedPrisma.compOff.count({
+      gate(off, 'module.feature_comp_off', async () => this.scopedPrisma.compOff.count({
         where: {
           organizationId,
           employeeId: actor.id,

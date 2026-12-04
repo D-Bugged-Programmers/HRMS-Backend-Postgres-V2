@@ -88,17 +88,24 @@ export class ModuleAccessService implements OnModuleInit {
     return !this.wfhSwitchedOff.has(organizationId);
   }
 
+  // Same for comp-off.
+  private readonly compOffSwitchedOff = new Set<string>();
+
+  async compOffAllowedByPlatform(organizationId: string): Promise<boolean> {
+    await this.disabledFor(organizationId);
+    return !this.compOffSwitchedOff.has(organizationId);
+  }
+
   /** Called after a company saves its settings, so its own switches apply at once. */
   forget(organizationId: string): void {
     this.cache.delete(organizationId);
   }
 
-  private async companyWfhOff(organizationId: string): Promise<boolean> {
+  private async companySwitches(organizationId: string): Promise<{ enableWFH?: boolean; enableCompOff?: boolean }> {
     try {
-      const org = await this.prisma.organization.findUnique({ where: { id: organizationId }, select: { enableWFH: true } });
-      return org?.enableWFH === false;
+      return (await this.prisma.organization.findUnique({ where: { id: organizationId }, select: { enableWFH: true, enableCompOff: true } })) ?? {};
     } catch {
-      return false;
+      return {};
     }
   }
 
@@ -119,7 +126,11 @@ export class ModuleAccessService implements OnModuleInit {
       if (inPlan) for (const f of flags) if (!inPlan.has(f.key) && !(f.key in ACCOUNT_LABELS) && !(f.key in ORG_ITEM_LABELS) && !(f.key in SCREEN_SWITCH_LABELS)) disabled.add(f.key);
       // Work From Home is also off when the company's own switch (Organization Settings > Attendance) is off, or with Attendance.
       this.wfhSwitchedOff[disabled.has('module.feature_wfh') ? 'add' : 'delete'](organizationId);
-      if (disabled.has('module.attendance') || (await this.companyWfhOff(organizationId))) disabled.add('module.feature_wfh');
+      const company = await this.companySwitches(organizationId);
+      if (disabled.has('module.attendance') || company.enableWFH === false) disabled.add('module.feature_wfh');
+      // Comp-off likewise: its own Control Panel switch, the company's switch, or the whole Leave module.
+      this.compOffSwitchedOff[disabled.has('module.feature_comp_off') ? 'add' : 'delete'](organizationId);
+      if (disabled.has('module.leave') || company.enableCompOff === false) disabled.add('module.feature_comp_off');
       this.cache.set(organizationId, { at: Date.now(), disabled });
       return disabled;
     } catch (e) {

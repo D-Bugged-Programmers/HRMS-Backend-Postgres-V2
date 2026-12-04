@@ -338,10 +338,10 @@ export const EMAIL_TEMPLATE_DEFAULTS: EmailTemplateDefault[] = [
       category: 'Leave & Comp-Off',
       title: 'Overtime Request {{status}}',
       message:
-        'Your overtime of {{hours}} hour(s) on {{date}} has been {{status}}.',
+        'Your overtime of {{duration}} on {{date}} has been {{status}}.',
       rows: [
         row('Date', '{{date}}'),
-        row('Hours', '{{hours}}'),
+        row('Hours', '{{duration}}'),
         row('Status', status('{{status}}')),
       ],
     }),

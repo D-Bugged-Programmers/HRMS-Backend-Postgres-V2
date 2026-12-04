@@ -6,6 +6,7 @@
 // Important: regenerateFaceApiKey() replaces the old single process-wide FACE_API_KEY that let anyone
 // holding it forge attendance webhooks for ANY organization; the generated key is shown once and never
 // exposed again on a read path, same as a generated employee password.
+import { LEAVE_TYPE_CODES } from '../common/reserved-codes';
 import { ModuleAccessService } from '../module-access/module-access.service';
 import { readLoginPolicy } from '../common/no-email';
 import { AttendanceService } from '../attendance/attendance.service';
@@ -170,6 +171,7 @@ const SECTION_FIELDS: Record<string, string[]> = {
   policies: [
     // The company's Work From Home switch (Attendance tab).
     'enableWFH',
+    'enableCompOff',
     'policies',
     'orgPayrollAttendancePrefs',
     'regularizationMonthlyLimit',
@@ -767,6 +769,19 @@ export class OrganizationSettingsService {
 
     if (setupStep !== undefined) data.setupStep = setupStep;
 
+    // Waiting comp-off cannot be reviewed once it is switched off, so it has to be decided first.
+    if (data.enableCompOff === false) {
+      const [claims, leaves] = await Promise.all([
+        this.prisma.compOff.count({ where: { organizationId, status: 'PENDING' } }),
+        this.prisma.leave.count({ where: { organizationId, status: 'PENDING', leaveType: { code: LEAVE_TYPE_CODES.COMPOFF } } }),
+      ]);
+      if (claims + leaves > 0) {
+        throw new BadRequestException(
+          `Comp-off cannot be switched off yet: ${claims} comp-off request(s) and ${leaves} comp-off leave request(s) are still waiting. Approve or reject them first.`,
+        );
+      }
+    }
+
     await this.prisma.organization.update({
       where: { id: organizationId },
       data: {
@@ -782,7 +797,7 @@ export class OrganizationSettingsService {
       organizationId,
       details: { section, fields: Object.keys(data) },
     });
-    if ('enableWFH' in data) this.moduleAccess.forget?.(organizationId);
+    if ('enableWFH' in data || 'enableCompOff' in data) this.moduleAccess.forget?.(organizationId);
 
     if (section === 'policies' && data.attendancePayrollPrefs) {
       // Departments default their thresholds / min hours / break time from the org: those still on the old

@@ -17,6 +17,7 @@ import { KIND_LABELS, KIND_MODULE, buildTimeline, namesLine, statusGroup, waitin
 import { orgToday } from '../common/org-today';
 import { dateStrInOrgTz } from '../common/org-date';
 import { dmyText } from '../payroll/format-date';
+import { formatHours } from '../common/format-hours';
 
 type Caller = Omit<User, 'password'>;
 const DAY = 86_400_000;
@@ -142,7 +143,7 @@ export class MyRequestsService {
     }
     for (const o of overtime) {
       await add({
-        id: `overtime-${o.id}`, kind: 'overtime', sourceId: o.id, title: `Overtime (${nice(String(o.type))})`, detail: o.date, amount: `${Number(o.hours)} h`,
+        id: `overtime-${o.id}`, kind: 'overtime', sourceId: o.id, title: `Overtime (${nice(String(o.type))})`, detail: o.date, amount: formatHours(Number(o.hours)),
         note: o.decisionNote ?? '', status: o.status, decidedBy: o.approvedBy?.name ?? null, canCancel: false, link: '/my/attendance',
         managerFirst: true, submitted: o.createdAt, decided: o.status === 'PENDING' ? null : o.updatedAt,
       });

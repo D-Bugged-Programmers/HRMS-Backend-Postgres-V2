@@ -17,6 +17,7 @@ export class ModuleAccessController {
     return {
       disabled: [...(await this.access.disabledFor(user.organizationId))],
       wfhAllowed: await this.access.wfhAllowedByPlatform(user.organizationId),
+      compOffAllowed: await this.access.compOffAllowedByPlatform(user.organizationId),
       // Opt-in features switched on for this company (sister companies: company names and employee ID series).
       sisterCompanies: await this.access.featureEnabledFor(user.organizationId, 'feature.sister_companies'),
       // Our branding is hidden in the apps (a paid option, switched on per company in the Control Panel).

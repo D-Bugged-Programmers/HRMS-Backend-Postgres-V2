@@ -5,7 +5,8 @@
 // Important: rules/carryForward/negativeBalance/encashment are opaque JSON columns validated only by the
 // DTO shape, not by a DB schema — keep leave-type-defaults.ts's shapes in sync with what the engine expects.
 import { withSandwichFlags } from '../leaves/leave-rules';
-import { keepModuleEnabled } from '../module-access/module-gate';
+import { compOffOn, keepModuleEnabled } from '../module-access/module-gate';
+import { LEAVE_TYPE_CODES } from '../common/reserved-codes';
 import {
   currentLeaveYear,
   leaveYearBounds,
@@ -463,7 +464,8 @@ export class LeaveTypesService {
       where: { organizationId, ...(activeOnly && { isActive: true }) },
       orderBy: { displayOrder: 'asc' },
     });
-    return wrapAll(data);
+    // While comp-off is switched off its leave type is not offered or shown (the row itself is kept).
+    return wrapAll((await compOffOn(organizationId)) ? data : data.filter((t) => t.code !== LEAVE_TYPE_CODES.COMPOFF));
   }
 
   async findOne(id: string, organizationId: string) {

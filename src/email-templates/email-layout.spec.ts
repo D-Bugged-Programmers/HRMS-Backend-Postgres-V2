@@ -54,7 +54,7 @@ const SUPPLIED: Record<string, string[]> = {
   REGULARIZATION_DECISION: ['decision', 'date', 'comments'],
   LEAVE_DECISION: ['decision', 'startDate', 'endDate', 'comments'],
   COMP_OFF_DECISION: ['decision', 'earnedForDate'],
-  OVERTIME_STATUS: ['hours', 'date', 'status'],
+  OVERTIME_STATUS: ['hours', 'duration', 'date', 'status'],
   LEAVE_ENCASHMENT_STATUS: ['days', 'amount', 'status'],
   LOAN_SANCTIONED: ['loanType', 'principal', 'emiAmount', 'tenureMonths'],
   LOAN_STATUS_UPDATE: ['loanType', 'status', 'reason', 'outstandingBalance'],

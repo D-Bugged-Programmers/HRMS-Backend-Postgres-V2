@@ -768,4 +768,35 @@ describe('Organization Settings / Setup Wizard (e2e)', () => {
       200,
     );
   });
+
+  it('hides and refuses comp-off while the company has it switched off', async () => {
+    const set = (enableCompOff: boolean) =>
+      request(app.getHttpServer())
+        .patch('/organizations/settings/policies')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ enableCompOff })
+        .expect(200);
+    const get = (url: string) => request(app.getHttpServer()).get(url).set('Authorization', `Bearer ${adminToken}`);
+    const hasCompOffType = async () => JSON.stringify((await get('/leave-types').expect(200)).body).includes('"COMPOFF"');
+
+    expect(await hasCompOffType()).toBe(true);
+    // A waiting claim blocks switching off.
+    const founder = await prisma.user.findFirstOrThrow({ where: { organizationId } });
+    const claim = await prisma.compOff.create({
+      data: { organizationId, employeeId: founder.id, earnedForDate: '2026-01-04', reason: 'Waiting claim', daysEarned: 1 },
+    });
+    await request(app.getHttpServer())
+      .patch('/organizations/settings/policies')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ enableCompOff: false })
+      .expect(400);
+    await prisma.compOff.delete({ where: { id: claim.id } });
+    await set(false);
+    expect((await get('/modules').expect(200)).body.disabled).toContain('module.feature_comp_off');
+    await get('/comp-offs').expect(403);
+    expect(await hasCompOffType()).toBe(false);
+    await set(true);
+    await get('/comp-offs').expect(200);
+    expect(await hasCompOffType()).toBe(true);
+  });
 });

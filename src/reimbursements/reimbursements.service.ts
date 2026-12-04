@@ -9,7 +9,7 @@ import {
   loadAutoApproval,
   reimbursementQualifies,
 } from '../common/auto-approval';
-import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
+import { EMPLOYEE_RELATION_ORDER_BY, compareEmployees } from '../common/employee-order';
 import {
   BadRequestException,
   ConflictException,
@@ -418,6 +418,7 @@ export class ReimbursementsService {
             id: true,
             name: true,
             employeeId: true,
+            companyRank: true,
             designation: true,
             email: true,
             contactNumber: true,
@@ -488,7 +489,7 @@ export class ReimbursementsService {
       byEmployee.set(c.employeeId, list);
     }
     const forms: ReimbursementFormData[] = [];
-    const groups = [...byEmployee.values()].sort((a, b) => (a[0].employee.employeeId ?? '').localeCompare(b[0].employee.employeeId ?? ''));
+    const groups = [...byEmployee.values()].sort((a, b) => compareEmployees(a[0].employee, b[0].employee));
     for (const list of groups) {
         const e = list[0].employee;
         const decided = list.filter((c) => c.status === ReimbursementStatus.APPROVED || c.status === ReimbursementStatus.PAID);

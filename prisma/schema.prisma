@@ -108,6 +108,8 @@ model Organization {
   // Attendance — the column on Attendance always accepts WFH regardless, so
   // disabling this later doesn't orphan history.
   enableWFH                           Boolean @default(true)
+  // The company's own comp-off switch; the Control Panel switch (module.feature_comp_off) must also be on.
+  enableCompOff                       Boolean @default(true)
   // Same "auto-approve after N hours with no reviewer action" idea
   // LeaveType.autoApproveIfNoAction/autoApproveHours already gives HR per
   // leave type — WFH and Regularization requests have no "type" of their
@@ -688,6 +690,8 @@ model User {
   // The company name this person's payslips, letters and emails carry (a sister company's name and logo). Null = the company's
   // own branding. Changing it never changes the employee ID.
   brandId                          String?
+  // Company position for list ordering (0 = Main company). Set by a database trigger from brandId; never write it.
+  companyRank Int @default(0)
   brand                            CompanyBrand?                     @relation("UserBrand", fields: [brandId], references: [id])
   offboardingCasesInitiated        OffboardingCase[]                 @relation("OffboardingCaseInitiatedBy")
   offboardingCasesCompleted        OffboardingCase[]                 @relation("OffboardingCaseCompletedBy")

@@ -75,6 +75,7 @@ export const FIELD_KINDS: Record<string, FieldKind> = {
   documentNumbering: 'object',
   customEmployeeTypes: 'array',
   enableWFH: 'boolean',
+  enableCompOff: 'boolean',
   wfhAutoApproveIfNoAction: 'boolean',
   wfhAutoApproveHours: 'number',
   wfhOverdueAction: 'requiredString',

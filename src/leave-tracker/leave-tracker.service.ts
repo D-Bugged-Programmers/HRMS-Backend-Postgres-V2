@@ -1,4 +1,4 @@
-import { disabledModulesOf } from '../module-access/module-gate';
+import { compOffOn, disabledModulesOf } from '../module-access/module-gate';
 // Purpose: Read-only, server-side pivot of Attendance/Leave/Holiday into a month-grid + balance-strip view,
 // replacing a manually-maintained Excel "Leave Tracker" (person x day grid + leave/WFH balance summary).
 // Responsibilities: Resolves ADMIN/HR/MANAGER department scoping, derives one status code per (employee, day)
@@ -1157,6 +1157,7 @@ export class LeaveTrackerService {
       }
     }
 
+    const compOff = await compOffOn(organizationId);
     const columns: ReportColumn[] = [
       { header: 'Employee ID', key: 'employeeId', width: 14 },
       { header: 'Name', key: 'name', width: 24 },
@@ -1211,14 +1212,14 @@ export class LeaveTrackerService {
             label: b.leaveTypeCode,
             level: b.level,
           })),
-          {
+          ...(!compOff ? [] : [{
             label: 'Comp-Off',
             level: balanceLevel(
               entry.compOffAvailable,
               entry.compOffEarned,
               entry.compOffPendingLeave,
             ),
-          },
+          }]),
         ]
           .filter((a) => a.level === 'NONE' || a.level === 'LOW')
           .map((a) => `${a.label}: ${a.level === 'NONE' ? 'none left' : 'low'}`)
@@ -1243,7 +1244,8 @@ export class LeaveTrackerService {
     return {
       title: 'Leave & WFH Balances',
       subtitle: `Leave year ${leaveYearLabel(query.year, labelCfg)}`,
-      columns,
+      // No comp-off columns while comp-off is switched off.
+      columns: compOff ? columns : columns.filter((c) => !c.key.startsWith('compOff')),
       rows,
       filename: `leave-wfh-balances-${query.year}`,
     };

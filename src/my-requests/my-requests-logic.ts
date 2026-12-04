@@ -16,7 +16,7 @@ export const KIND_LABELS: Record<RequestKind, string> = {
 /** Which module switch (Control Center) each kind belongs to; a company with it off gets none of that kind. */
 export const KIND_MODULE: Record<RequestKind, string> = {
   leave: 'module.leave',
-  comp_off: 'module.leave',
+  comp_off: 'module.feature_comp_off',
   reimbursement: 'module.loans_reimbursements',
   loan: 'module.loans_reimbursements',
   regularization: 'module.attendance',

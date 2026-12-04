@@ -22,7 +22,7 @@ import {
   type TimeFormatPattern,
 } from './format-date';
 import { lastDayOfMonth } from './payroll-date-math';
-import { compareEmployeeId } from '../common/employee-order';
+import { compareEmployees } from '../common/employee-order';
 import {
   BULK_PAYSLIP_CONCURRENCY,
   BULK_PAYSLIP_MAX,
@@ -34,6 +34,7 @@ import { readStoredFile } from '../files/file-storage.config';
 import { attachWatermark } from '../common/pdf-watermark';
 import { decryptPersonalData } from '../common/personal-data-crypto';
 import { FONTS_DIR, ROBOTO_FILES } from '../common/fonts-dir';
+import { formatHours } from '../common/format-hours';
 
 /**
  * Pure port of the original release's payslipPdfController module — THE universal
@@ -349,7 +350,7 @@ export class PayslipPdfService {
       select: {
         id: true,
         status: true,
-        employee: { select: { employeeId: true, name: true } },
+        employee: { select: { employeeId: true, name: true, companyRank: true } },
       },
     });
     const finalStatuses: PayrollRunStatus[] = [
@@ -360,9 +361,7 @@ export class PayslipPdfService {
     const ready = runs
       .filter((r) => finalStatuses.includes(r.status))
       .sort(
-        (a, b) =>
-          compareEmployeeId(a.employee.employeeId, b.employee.employeeId) ||
-          a.employee.name.localeCompare(b.employee.name),
+        (a, b) => compareEmployees(a.employee, b.employee),
       );
     if (ready.length === 0) {
       throw new BadRequestException(
@@ -937,7 +936,7 @@ export class PayslipPdfService {
         ['LOP Days', lopFullDays ?? '-'],
         // Last month's days paid in advance (payroll run before the month ended) and then not worked, deducted now.
         ...(a.priorMonthLopDays ? [['LOP from last month', a.priorMonthLopDays] as [string, number]] : []),
-        ['OT Hours', a.overtimeHours ?? '-'],
+        ['OT Hours', a.overtimeHours == null ? '-' : formatHours(a.overtimeHours)],
         [
           'Payable Days',
           a.payableDays != null

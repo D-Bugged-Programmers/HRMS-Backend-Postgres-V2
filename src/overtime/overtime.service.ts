@@ -4,6 +4,7 @@
 // assertManagerDeptScope.
 // Important: rateMultiplier is fixed per type at creation and not recalculated later, so a later change to
 // RATE_MULTIPLIERS only affects new records, not historical ones.
+import { compOffOn } from '../module-access/module-gate';
 import { round2 } from '../common/round';
 import {
   AUTO_APPROVAL_NOTE,
@@ -16,7 +17,7 @@ import {
   assertPayrollMonthsUnlocked,
   markPayrollInputsChanged,
 } from '../payroll/payroll-period-guard';
-import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
+import { EMPLOYEE_RELATION_ORDER_BY, compareEmployees } from '../common/employee-order';
 import {
   OVERTIME_PAY_CODE,
   OVERTIME_PAY_OFF_MESSAGE,
@@ -102,6 +103,7 @@ import {
 import { requireReason } from '../common/require-reason';
 import { signProfilePhotoLink } from '../files/file-token';
 import { orgToday } from '../common/org-today';
+import { formatHours } from '../common/format-hours';
 type Actor = Omit<User, 'password'>;
 
 // Fallback multipliers, used only when the org has no PayrollSettings row yet
@@ -414,7 +416,7 @@ export class OvertimeService {
       employeeId: actor.id,
       eventKey: 'OVERTIME_LOGGED',
       performedById: actor.id,
-      description: `Logged ${hours} hour(s) of ${type.toLowerCase()} overtime on ${formatDateDisplay(dto.date, '', dateFormat, timeZone)}.`,
+      description: `Logged ${formatHours(hours)} of ${type.toLowerCase()} overtime on ${formatDateDisplay(dto.date, '', dateFormat, timeZone)}.`,
     });
     // Companies that turned on automatic approval: regular/night overtime within the monthly cap is approved right away
     // through the normal review path (weekend/holiday work needs a compensation choice, so it always waits for a person).
@@ -440,7 +442,7 @@ export class OvertimeService {
       organizationId,
       requester: actor,
       title: 'Overtime Requested',
-      message: `${actor.name} logged ${hours} hour(s) of overtime for ${formatDateDisplay(dto.date, '', dateFormat, timeZone)}, pending your approval.`,
+      message: `${actor.name} logged ${formatHours(hours)} of overtime for ${formatDateDisplay(dto.date, '', dateFormat, timeZone)}, pending your approval.`,
       category: NotificationCategory.ATTENDANCE,
       managerFirst: policy.approvalLevel === 'MANAGER',
     });
@@ -725,6 +727,11 @@ export class OvertimeService {
     const all = selectableWorkCompensation(
       resolveWorkCompensation(settings?.workCompensation),
     );
+    // Comp-off switched off: no option may grant it. A comp-off-only rule then falls back to the hourly rate.
+    if (!(await compOffOn(organizationId))) {
+      const payOnly = mode === 'COMP_OFF' ? [] : all.options.filter((o) => !(o.compOffDays > 0));
+      return { options: payOnly, defaultKey: payOnly.some((o) => o.key === all.defaultKey) ? all.defaultKey : null };
+    }
     // A rule set can allow pay only (no comp-off) or comp-off only.
     if (mode === 'ANY') return all;
     const options = all.options.filter((o) =>
@@ -765,7 +772,8 @@ export class OvertimeService {
         organizationId,
         policy.compensationMode,
       )),
-      mode: policy.compensationMode,
+      // A comp-off-only rule must not force a comp-off choice while comp-off is switched off.
+      mode: policy.compensationMode === 'COMP_OFF' && !(await compOffOn(organizationId)) ? 'ANY' : policy.compensationMode,
     };
   }
 
@@ -1005,7 +1013,7 @@ export class OvertimeService {
         status: OvertimeStatus.APPROVED,
       },
       include: {
-        employee: { select: { id: true, name: true, employeeId: true } },
+        employee: { select: { id: true, name: true, employeeId: true, companyRank: true } },
       },
     });
     const ids = [...new Set(records.map((r) => r.employeeId))];
@@ -1054,7 +1062,7 @@ export class OvertimeService {
     return {
       month,
       year,
-      rows: rows.sort((a, b) => a.employee.name.localeCompare(b.employee.name)),
+      rows: rows.sort((a, b) => compareEmployees(a.employee, b.employee)),
     };
   }
 
@@ -1190,7 +1198,8 @@ export class OvertimeService {
       dto.status === OvertimeStatus.APPROVED &&
       isOffDayWork &&
       ownerPolicy.compensationMode === 'COMP_OFF' &&
-      !option
+      !option &&
+      (await compOffOn(organizationId))
     ) {
       throw new BadRequestException(
         'This employee gets comp-off for weekend and holiday work. Choose a comp-off option.',
@@ -1327,7 +1336,7 @@ export class OvertimeService {
         organizationId,
       );
       const title = `Overtime Request ${dto.status}`;
-      const message = `Your overtime of ${record.hours} hour(s) on ${formatDateDisplay(record.date, '', dateFormat, timeZone)} has been ${dto.status.toLowerCase()}.${dto.comments?.trim() ? ` Comments: ${dto.comments.trim()}` : ''}`;
+      const message = `Your overtime of ${formatHours(Number(record.hours))} on ${formatDateDisplay(record.date, '', dateFormat, timeZone)} has been ${dto.status.toLowerCase()}.${dto.comments?.trim() ? ` Comments: ${dto.comments.trim()}` : ''}`;
       await this.notificationsService.create({
         organizationId,
         userId: employee.id,
@@ -1341,6 +1350,7 @@ export class OvertimeService {
         {
           employeeName: employee.name,
           hours: String(record.hours),
+          duration: formatHours(Number(record.hours)),
           date: formatDateDisplay(record.date, '', dateFormat, timeZone),
           status: dto.status,
           comments: dto.comments?.trim() ?? '',

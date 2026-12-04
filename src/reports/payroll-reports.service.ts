@@ -9,7 +9,7 @@
 import { BrandingLookupService } from '../company-brands/branding-lookup.service';
 import { previousMonthPeriod } from './report-period';
 import { EXPORTABLE_RUNS, isExportableRun } from '../payroll/exportable-runs';
-import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
+import { EMPLOYEE_RELATION_ORDER_BY, compareEmployees } from '../common/employee-order';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { AuditModule, Prisma, TaxRegime } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
@@ -124,7 +124,7 @@ export class PayrollReportsService {
 
     const runs = await this.scopedPrisma.payrollRun.findMany({
       where,
-      include: { employee: { select: { name: true, employeeId: true } } },
+      include: { employee: { select: { name: true, employeeId: true, companyRank: true } } },
       take: REPORT_ROW_LIMIT + 1,
       orderBy: [
         ...EMPLOYEE_RELATION_ORDER_BY,
@@ -973,7 +973,7 @@ return withComponentColumns(
         },
         include: {
           employee: {
-            select: { name: true, employeeId: true },
+            select: { name: true, employeeId: true, companyRank: true },
           },
         },
         orderBy: [{ year: 'asc' }, { month: 'asc' }],
@@ -998,6 +998,7 @@ return withComponentColumns(
     const byEmployee = new Map<
       string,
       {
+        companyRank: number;
         employeeId: string;
         name: string;
         pan: string;
@@ -1013,6 +1014,7 @@ return withComponentColumns(
     for (const r of runs) {
       const taxDetails = r.taxDetails as TaxDetailsShape | null;
       const existing = byEmployee.get(r.employeeId) ?? {
+        companyRank: r.employee.companyRank,
         employeeId: r.employee.employeeId,
         name: r.employee.name,
         pan: ident(r.employeeId, 'panNumber'),
@@ -1042,9 +1044,7 @@ return withComponentColumns(
       byEmployee.set(r.employeeId, existing);
     }
 
-    const rows = [...byEmployee.values()].sort((a, b) =>
-      a.employeeId.localeCompare(b.employeeId),
-    );
+    const rows = [...byEmployee.values()].sort(compareEmployees);
     const columns: ReportColumn[] = [
       { header: 'Employee ID', key: 'employeeId', width: 14 },
       { header: 'Name', key: 'name', width: 22 },

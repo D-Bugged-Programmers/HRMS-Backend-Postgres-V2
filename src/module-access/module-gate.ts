@@ -39,10 +39,13 @@ export async function disabledModulesOf(organizationId: string): Promise<Set<str
   return service ? service.disabledFor(organizationId) : new Set();
 }
 
+/** False when comp-off is switched off for this company (Control Panel, the company's own switch, or no Leave module). */
+export const compOffOn = async (organizationId: string) => !(await disabledModulesOf(organizationId)).has('module.feature_comp_off');
+
 /** Which module each approval-queue request type belongs to (dashboard pending items, counts and the digest email). */
 export const REQUEST_TYPE_MODULE: Record<string, string> = {
   LEAVE: 'module.leave',
-  COMP_OFF: 'module.leave',
+  COMP_OFF: 'module.feature_comp_off',
   ENCASHMENT: 'module.leave',
   REGULARIZATION: 'module.attendance',
   WFH: 'module.feature_wfh',
