@@ -1972,6 +1972,10 @@ model PayrollTemplate {
 
   name      String  @default("Default Template")
   isDefault Boolean @default(false)
+  // Set = this sister company's own payslip settings (never the default); null = the parent company's.
+  brandId    String?
+  // Extra "label: value" lines printed for everyone: [{ label, value, place: 'header' | 'footer' }].
+  extraLines Json    @default("[]")
 
   companyLogoUrl       String?
   // A neutral placeholder, not the vendor's own name — a template row
@@ -2011,6 +2015,7 @@ model PayrollTemplate {
   showYTD                   Boolean @default(true)
   showQRCode                Boolean @default(true)
   showFooter                Boolean @default(true)
+  showSignatory             Boolean @default(true)
 
   createdById String?
   createdBy   User?   @relation(fields: [createdById], references: [id])
@@ -2018,6 +2023,7 @@ model PayrollTemplate {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([organizationId, brandId])
   @@index([organizationId])
   @@map("payroll_templates")
 }
@@ -2804,6 +2810,8 @@ model PayrollRun {
   // The company brand (sister-company name and logo) the employee had when this run was calculated; the payslip shows it. Kept while the
   // run is editable and frozen once locked, so an old payslip never changes when someone later moves company. Null = the organization's own.
   brandId String?
+  // The payslip's look (template and company details) as issued; set while locked / paid, cleared on unlock.
+  payslipSnapshot Json?
 
   employeeId String
   employee   User   @relation("PayrollRunEmployee", fields: [employeeId], references: [id])

@@ -116,6 +116,11 @@ class BulkEmployeeRowDto {
   @ApiPropertyOptional()
   @IsOptional()
   overtime?: unknown;
+
+  // Optional: the company's own (custom) fields, { fieldKey: typed value }. Compulsory ones are enforced per row.
+  @ApiPropertyOptional()
+  @IsOptional()
+  customFields?: unknown;
 }
 
 export class BulkCreateEmployeesDto {

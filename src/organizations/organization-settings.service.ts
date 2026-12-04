@@ -6,6 +6,7 @@
 // Important: regenerateFaceApiKey() replaces the old single process-wide FACE_API_KEY that let anyone
 // holding it forge attendance webhooks for ANY organization; the generated key is shown once and never
 // exposed again on a read path, same as a generated employee password.
+import { isDeepStrictEqual } from 'util';
 import { LEAVE_TYPE_CODES } from '../common/reserved-codes';
 import { ModuleAccessService } from '../module-access/module-access.service';
 import { readLoginPolicy } from '../common/no-email';
@@ -809,13 +810,15 @@ export class OrganizationSettingsService {
         data.attendancePayrollPrefs,
       );
       // Days already recorded (punched, uploaded or corrected) are judged again under the new defaults and rules -
-      // late-in / early-out, minimum hours, break, the late-arrival cut-off - so Late / Half Day follow them.
+      // late-in / early-out, minimum hours, break, the late-arrival cut-off - so Late / Half Day follow them. When the
+      // settings really changed, that covers all past days; a save that changed nothing keeps to the last two months.
       const everyone = await this.scopedPrisma.user.findMany({
         where: { organizationId, isActive: true },
         select: { id: true },
       });
       if (everyone.length) {
-        void this.attendanceService.rederiveCurrentMonth(organizationId, [], actorId, everyone.map((u) => u.id));
+        const changed = !isDeepStrictEqual(previousAttendancePrefs, data.attendancePayrollPrefs);
+        void this.attendanceService.rederiveCurrentMonth(organizationId, [], actorId, everyone.map((u) => u.id), changed);
       }
     }
 

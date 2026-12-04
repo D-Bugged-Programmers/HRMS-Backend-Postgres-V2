@@ -4909,6 +4909,8 @@ export class PayrollService {
         where: { id: run.id, organizationId },
         data: { lockEffectsAppliedAt: new Date() },
       });
+      // Keep the payslip's look as issued, whatever changes in templates or company details later.
+      void this.payslipPdfService.freezeIssuedPayslips?.(organizationId)?.catch(() => {});
       return null;
     } catch (err) {
       await this.scopedPrisma.payrollRun.updateMany({
@@ -4916,6 +4918,7 @@ export class PayrollService {
         data: {
           status: PayrollRunStatus.APPROVED,
           lockedAt: null,
+          payslipSnapshot: Prisma.DbNull,
           lockedById: null,
           lockEffectsAppliedAt: null,
         },
@@ -5327,6 +5330,7 @@ export class PayrollService {
           approvedAt: null,
           approvedById: null,
           lockedAt: null,
+          payslipSnapshot: Prisma.DbNull,
           lockedById: null,
           lockEffectsAppliedAt: null,
           paidAt: null,

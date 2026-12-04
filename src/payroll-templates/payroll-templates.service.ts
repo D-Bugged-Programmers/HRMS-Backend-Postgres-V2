@@ -14,6 +14,7 @@ import {
   HeaderStyle,
   PayrollTemplate,
   PayslipFontFamily,
+  Prisma,
 } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
@@ -32,6 +33,8 @@ const DRAFT_DEFAULTS: PayrollTemplate = {
   organizationId: '',
   name: 'New Template',
   isDefault: false,
+  brandId: null,
+  extraLines: [],
   companyLogoUrl: null,
   // Neutral placeholder, not this platform's own name — matches the
   // Prisma column default (see schema.prisma's comment on
@@ -66,10 +69,34 @@ const DRAFT_DEFAULTS: PayrollTemplate = {
   showYTD: true,
   showQRCode: true,
   showFooter: true,
+  showSignatory: true,
   createdById: null,
   createdAt: new Date(),
   updatedAt: new Date(),
 };
+
+// The editor's Company tab: compulsory on add and on edit. A field whose switch is off is not asked for.
+const COMPANY_FIELDS = [
+  ['name', 'Template name'],
+  ['companyLogoUrl', 'Company logo'],
+  ['companyName', 'Company name'],
+  ['companyEmail', 'Company email'],
+  ['companyWebsite', 'Company website'],
+  ['companyContactNumber', 'Company contact number'],
+  ['companyAddress', 'Company address'],
+  ['signatoryName', 'Authorized signatory name'],
+  ['signatoryDesignation', 'Authorized signatory designation'],
+] as const;
+
+function assertCompanyDetails(template: object): void {
+  const t = template as Record<string, unknown>;
+  const missing = COMPANY_FIELDS.filter(([key]) => {
+    if (key === 'companyAddress' && t.showCompanyAddress === false) return false;
+    if (key.startsWith('signatory') && (t.showSignatory === false || t.showFooter === false)) return false;
+    return !String(t[key] ?? '').trim();
+  }).map(([, label]) => label);
+  if (missing.length) throw new BadRequestException(`These fields are required: ${missing.join(', ')}.`);
+}
 
 @Injectable()
 export class PayrollTemplatesService {
@@ -110,8 +137,18 @@ export class PayrollTemplatesService {
     organizationId: string,
   ) {
     const count = await this.scopedPrisma.payrollTemplate.count({
-      where: { organizationId },
+      where: { organizationId, brandId: null },
     });
+    const brandId = dto.brandId || null;
+    if (brandId) {
+      if (!(await this.scopedPrisma.companyBrand.findFirst({ where: { id: brandId, organizationId } }))) {
+        throw new BadRequestException('That company was not found.');
+      }
+      if (await this.scopedPrisma.payrollTemplate.findFirst({ where: { organizationId, brandId } })) {
+        throw new BadRequestException('This company already has its own payslip template. Edit that one.');
+      }
+    }
+    assertCompanyDetails(dto);
     const isFirst = count === 0;
 
     // See resolveIncomingFileValue's comment — dto.companyLogoUrl is
@@ -128,7 +165,9 @@ export class PayrollTemplatesService {
         ...dto,
         companyLogoUrl,
         organizationId,
-        isDefault: isFirst ? true : (dto.isDefault ?? false),
+        brandId,
+        extraLines: (dto.extraLines ?? []) as object[],
+        isDefault: brandId ? false : isFirst ? true : (dto.isDefault ?? false),
         createdById,
       },
     });
@@ -160,6 +199,7 @@ export class PayrollTemplatesService {
     // setDefault() can flip it, matching the old controller.
     // See resolveIncomingFileValue's comment on why this can't just trust
     // dto.companyLogoUrl as-is.
+    delete (dto as { brandId?: string }).brandId;
     const data =
       'companyLogoUrl' in dto
         ? {
@@ -171,9 +211,11 @@ export class PayrollTemplatesService {
             ),
           }
         : dto;
+    // Checked on the template as it will be after the save, so an edit cannot blank a compulsory field.
+    assertCompanyDetails({ ...existing, ...data });
     await this.scopedPrisma.payrollTemplate.updateMany({
       where: { id, organizationId },
-      data,
+      data: data as unknown as Prisma.PayrollTemplateUncheckedUpdateManyInput,
     });
 
     if (actorId) {
@@ -216,6 +258,9 @@ export class PayrollTemplatesService {
 
   async setDefault(id: string, organizationId: string, actorId?: string) {
     await this.findByIdOrThrow(id, organizationId);
+    if ((await this.findByIdOrThrow(id, organizationId)).brandId) {
+      throw new BadRequestException("A sister company's template is used for that company only; it cannot be the default.");
+    }
     await this.unsetOtherDefaults(id, organizationId);
     await this.scopedPrisma.payrollTemplate.updateMany({
       where: { id, organizationId },
@@ -240,7 +285,7 @@ export class PayrollTemplatesService {
       ...DRAFT_DEFAULTS,
       ...dto,
       organizationId,
-    };
+    } as unknown as PayrollTemplate;
     return this.payslipPdfService.buildPreviewPdfBuffer(merged, organizationId);
   }
 

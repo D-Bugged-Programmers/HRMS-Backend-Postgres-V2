@@ -16,7 +16,10 @@ import {
   Max,
   Min,
   ValidateIf,
+  ValidateNested,
+  IsIn,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 
 // Plain text only: no angle brackets (markup) in anything that is printed on a payslip.
 const PLAIN_TEXT = /^[^<>]*$/;
@@ -33,7 +36,35 @@ const HEX_MESSAGE = '$property must be a hex color such as #0646b8';
 const OWN_FILE = /^(?![a-z][a-z0-9+.-]*:|\/\/)[^<>"'\s]{1,2000}$/i;
 import { HeaderStyle, PayslipFontFamily } from '@prisma/client';
 
+export class PayslipExtraLineDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(30)
+  @Matches(PLAIN_TEXT, { message: PLAIN_TEXT_MESSAGE })
+  label!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(60)
+  @Matches(PLAIN_TEXT, { message: PLAIN_TEXT_MESSAGE })
+  value!: string;
+
+  @IsIn(['header', 'footer'])
+  place!: 'header' | 'footer';
+}
+
 export class CreatePayrollTemplateDto {
+  @IsOptional()
+  @IsString()
+  brandId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => PayslipExtraLineDto)
+  extraLines?: PayslipExtraLineDto[];
+
   @ApiPropertyOptional({ default: 'Default Template' })
   @IsOptional()
   @IsString()
@@ -210,4 +241,8 @@ export class CreatePayrollTemplateDto {
   @IsOptional()
   @IsBoolean()
   showFooter?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  showSignatory?: boolean;
 }

@@ -974,6 +974,8 @@ export class OvertimeService {
           punchIn: punches?.inTime ?? null,
           punchOut: punches?.outTime ?? null,
           ...(limitOf.has(r.id) && { approverMaxHours: limitOf.get(r.id) }),
+          // The rule set's amount per hour, when this record is not paid from salary (null otherwise).
+          fixedRate: canSeePay(r.employeeId) ? fixed : null,
           employee: {
             ...r.employee,
             profileImage: r.employee.profileImage ? signProfilePhotoLink(r.organizationId, r.employee.profileImage) : null,

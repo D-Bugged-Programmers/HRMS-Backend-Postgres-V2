@@ -49,16 +49,26 @@ function build(templates: Row[] = []) {
   return { service, store, audit };
 }
 
+const COMPANY = {
+  companyLogoUrl: 'org/branding/logo.png',
+  companyName: 'Acme',
+  companyEmail: 'hr@acme.test',
+  companyWebsite: 'https://acme.test',
+  companyContactNumber: '9876543210',
+  companyAddress: 'Pune',
+  signatoryName: 'A Kumar',
+  signatoryDesignation: 'Director',
+};
 const tpl = (id: string, over: Row = {}) => ({
+  ...COMPANY,
   id,
   organizationId: 'org',
   name: id,
   isDefault: false,
-  companyLogoUrl: null,
   ...over,
 });
 const dto = (over: Row = {}) =>
-  ({ name: 'Classic', companyName: 'Acme', ...over }) as never;
+  ({ ...COMPANY, name: 'Classic', ...over }) as never;
 
 beforeAll(() => {
   process.env.FILE_TOKEN_SECRET = 'test-secret-for-templates';
@@ -170,12 +180,14 @@ describe('payroll templates: the logo', () => {
     expect(store[0].companyLogoUrl).toBe('org/branding/mine.png');
   });
 
-  it('removing the logo (null) clears it', async () => {
+  it('removing the logo is refused: it is compulsory', async () => {
     const { service, store } = build([
       tpl('a', { isDefault: true, companyLogoUrl: 'org/branding/mine.png' }),
     ]);
-    await service.update('a', { companyLogoUrl: null } as never, 'org', 'u1');
-    expect(store[0].companyLogoUrl).toBeNull();
+    await expect(
+      service.update('a', { companyLogoUrl: null } as never, 'org', 'u1'),
+    ).rejects.toThrow('Company logo');
+    expect(store[0].companyLogoUrl).toBe('org/branding/mine.png');
   });
 
   it('an update that does not mention the logo leaves it alone', async () => {
@@ -184,6 +196,25 @@ describe('payroll templates: the logo', () => {
     ]);
     await service.update('a', { name: 'X' } as never, 'org', 'u1');
     expect(store[0].companyLogoUrl).toBe('org/branding/mine.png');
+  });
+});
+
+describe('payroll templates: compulsory company details', () => {
+  it('are asked for on add and on edit, unless switched off', async () => {
+    const { service, store } = build([tpl('a', { isDefault: true })]);
+    await expect(
+      service.create(dto({ name: 'B', companyEmail: ' ' }), 'u1', 'org'),
+    ).rejects.toThrow('Company email');
+    await expect(
+      service.update('a', { companyName: '' } as never, 'org', 'u1'),
+    ).rejects.toThrow('Company name');
+    expect(store).toHaveLength(1);
+    await service.update(
+      'a',
+      { showSignatory: false, signatoryName: '' } as never,
+      'org',
+      'u1',
+    );
   });
 });
 

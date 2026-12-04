@@ -9,7 +9,7 @@ import PDFDocument from 'pdfkit';
 import * as QRCode from 'qrcode';
 import { backendPublicUrl } from '../common/backend-url';
 import { signPayslipToken } from './payslip-verify-token';
-import { PayrollRunStatus, PayrollTemplate } from '@prisma/client';
+import { PayrollRunStatus, PayrollTemplate, Prisma } from '@prisma/client';
 import type { TaxDetails } from './tax-engine';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
@@ -22,6 +22,7 @@ import {
   type TimeFormatPattern,
 } from './format-date';
 import { lastDayOfMonth } from './payroll-date-math';
+import { amountInWords } from './number-to-words';
 import { compareEmployees } from '../common/employee-order';
 import {
   BULK_PAYSLIP_CONCURRENCY,
@@ -271,7 +272,7 @@ function buildDummyRun(): PayslipRun {
     netPayInWords: 'Rupees Fifty Two Thousand One Hundred Sixty Five Only',
     employee: {
       employeeId: 'DP-0000',
-      name: 'Aditi Sharma',
+      name: 'Demo',
       designation: 'Senior Software Engineer',
       department: null,
       joiningDate: '2022-06-15',
@@ -295,6 +296,78 @@ export class PayslipPdfService {
     private readonly payrollSettingsService: PayrollSettingsService,
     private readonly brandingLookup: BrandingLookupService,
   ) {}
+
+  // Payslips issued before their look was saved keep today's: done once after start-up, before anyone edits a template.
+  onApplicationBootstrap(): void {
+    if (process.env.NODE_ENV === 'test') return;
+    setTimeout(() => void (async () => {
+      const orgs = await this.scopedPrisma.organization.findMany({ select: { id: true } });
+      for (const o of orgs) await this.freezeIssuedPayslips(o.id);
+    })().catch(() => {}), 5000).unref();
+  }
+
+  // Saves the current look on every locked / paid payslip that has none yet.
+  async freezeIssuedPayslips(organizationId: string): Promise<void> {
+    const where = {
+      organizationId,
+      status: { in: [PayrollRunStatus.LOCKED, PayrollRunStatus.PAID] },
+      payslipSnapshot: { equals: Prisma.DbNull },
+    };
+    const runs = await this.scopedPrisma.payrollRun.findMany({ where, select: { brandId: true } });
+    for (const brandId of new Set(runs.map((r) => r.brandId))) {
+      const look = await this.currentLook(organizationId, brandId);
+      await this.scopedPrisma.payrollRun.updateMany({ where: { ...where, brandId }, data: { payslipSnapshot: look as unknown as Prisma.InputJsonValue } });
+    }
+  }
+
+  // The preview's made-up payslip, using the components this company has set up (sample amounts: the component's own
+  // default or percentage, else a round figure). With none set up, the stock example.
+  private async sampleRunFromComponents(organizationId: string): Promise<PayslipRun> {
+    const dummy = buildDummyRun();
+    const components = await this.scopedPrisma.salaryComponent.findMany({
+      where: { organizationId, isActive: true, showOnPayslip: true },
+      orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
+    });
+    if (!components?.length) return dummy;
+    const basic = 35000;
+    const line = (c: (typeof components)[number]) => ({
+      code: c.code,
+      name: c.name,
+      amount: c.code === 'BASIC' ? basic
+        : c.defaultValue > 0 ? c.defaultValue
+        : c.percentageValue ? Math.round((basic * c.percentageValue) / 100)
+        : 1000,
+      taxable: c.isTaxable,
+    });
+    const earnings = components.filter((c) => c.type === 'EARNING' && !c.isEmployerContribution).map(line);
+    const deductions = components.filter((c) => c.type === 'DEDUCTION' && !c.isEmployerContribution).map(line);
+    const employerContributions = components.filter((c) => c.isEmployerContribution).map(line);
+    const total = (lines: { amount: number }[]) => lines.reduce((sum, l) => sum + l.amount, 0);
+    const grossSalary = total(earnings);
+    const totalDeductions = total(deductions);
+    const netPay = grossSalary - totalDeductions;
+    return { ...dummy, organizationId, earnings, deductions, employerContributions, grossSalary, totalDeductions, netPay, netPayInWords: amountInWords(Math.max(netPay, 0)) } as PayslipRun;
+  }
+
+  // What a payslip of this company looks like now: its own template (else the parent's), company details and extra lines.
+  private async currentLook(organizationId: string, brandId: string | null | undefined) {
+    const [template, printInfo] = await Promise.all([
+      this.getActiveTemplate(organizationId, brandId),
+      this.getOrgPrintInfo(organizationId, brandId),
+    ]);
+    return this.withExtraLines(await this.withBrand(template, brandId, organizationId), printInfo);
+  }
+
+  private withExtraLines(template: PayrollTemplate, printInfo: PrintInfo) {
+    const lines = (Array.isArray(template.extraLines) ? template.extraLines : []) as { label: string; value: string; place?: string }[];
+    const joined = (place: string) => lines.filter((l) => (l.place ?? 'header') === place).map((l) => `${l.label}: ${l.value}`).join('   |   ');
+    const header = joined('header');
+    const footer = joined('footer');
+    return {
+      template: footer ? { ...template, footerText: [template.footerText, footer].filter(Boolean).join('   |   ') } : template,
+      printInfo: header ? { ...printInfo, registrationLine: [printInfo.registrationLine, header].filter(Boolean).join('   |   ') } : printInfo,
+    };
+  }
 
   // A sister company's payslip: its name, logo and address replace the template's header values. A run with no brand keeps the
   // template exactly as it is, so a company with no sister companies gets the payslip it always did.
@@ -409,8 +482,10 @@ export class PayslipPdfService {
     });
     if (!run) throw new NotFoundException('Payslip not found.');
 
-    const [template, settings, ytd, printInfo] = await Promise.all([
-      this.getActiveTemplate(organizationId),
+    const issued = run.status === PayrollRunStatus.LOCKED || run.status === PayrollRunStatus.PAID;
+    const saved = issued ? (run.payslipSnapshot as unknown as { template: PayrollTemplate; printInfo: PrintInfo } | null) : null;
+    const [look, settings, ytd] = await Promise.all([
+      saved ?? this.currentLook(organizationId, run.brandId),
       this.payrollSettingsService.getOrCreate(organizationId),
       run.financialYear
         ? this.computeYtdTotals(
@@ -421,16 +496,12 @@ export class PayslipPdfService {
             organizationId,
           )
         : Promise.resolve(null),
-      this.getOrgPrintInfo(organizationId, run.brandId),
     ]);
+    if (issued && !saved) {
+      await this.scopedPrisma.payrollRun.updateMany({ where: { id: run.id, organizationId }, data: { payslipSnapshot: look as unknown as Prisma.InputJsonValue } });
+    }
 
-    return this.renderPayslipPdf(
-      run,
-      await this.withBrand(template, run.brandId, organizationId),
-      settings,
-      ytd,
-      printInfo,
-    );
+    return this.renderPayslipPdf(run, look.template, settings, ytd, look.printInfo);
   }
 
   // The payslip as it was when this revision of the run was finalised (the run itself now holds the corrected figures).
@@ -464,8 +535,8 @@ export class PayslipPdfService {
     if (!run || !saved) throw new NotFoundException('Payslip not found.');
     const snapshot = saved.snapshot as Record<string, unknown>;
     const asFinalised = { ...run, ...snapshot } as typeof run;
-    const [template, settings, ytd, printInfo] = await Promise.all([
-      this.getActiveTemplate(organizationId),
+    const [look, settings, ytd] = await Promise.all([
+      this.currentLook(organizationId, run.brandId),
       this.payrollSettingsService.getOrCreate(organizationId),
       run.financialYear
         ? this.computeYtdTotals(
@@ -476,15 +547,8 @@ export class PayslipPdfService {
             organizationId,
           )
         : Promise.resolve(null),
-      this.getOrgPrintInfo(organizationId, run.brandId),
     ]);
-    const rendered = await this.renderPayslipPdf(
-      asFinalised,
-      await this.withBrand(template, run.brandId, organizationId),
-      settings,
-      ytd,
-      printInfo,
-    );
+    const rendered = await this.renderPayslipPdf(asFinalised, look.template, settings, ytd, look.printInfo);
     return {
       buffer: rendered.buffer,
       filename: rendered.filename.replace(/\.pdf$/, `-rev${revision}.pdf`),
@@ -560,14 +624,16 @@ export class PayslipPdfService {
   ): Promise<Buffer> {
     const [settings, printInfo] = await Promise.all([
       this.payrollSettingsService.getOrCreate(organizationId),
-      this.getOrgPrintInfo(organizationId),
+      this.getOrgPrintInfo(organizationId, templateOverride.brandId),
     ]);
+    const sample = await this.sampleRunFromComponents(organizationId);
+    const look = this.withExtraLines(await this.withBrand(templateOverride, templateOverride.brandId, organizationId), printInfo);
     const { buffer } = await this.renderPayslipPdf(
-      buildDummyRun(),
-      templateOverride,
+      sample,
+      look.template,
       settings,
       null,
-      printInfo,
+      look.printInfo,
     );
     return buffer;
   }
@@ -1244,7 +1310,7 @@ export class PayslipPdfService {
           },
         );
         fy += 9;
-        if (template.signatoryName) {
+        if (template.signatoryName && template.showSignatory !== false) {
           text(
             `Authorized Signatory: ${template.signatoryName}${template.signatoryDesignation ? ` (${template.signatoryDesignation})` : ''}`,
             MARGIN,
@@ -1289,13 +1355,17 @@ export class PayslipPdfService {
     };
   }
 
-  private async getActiveTemplate(organizationId: string) {
+  private async getActiveTemplate(organizationId: string, brandId?: string | null) {
+    if (brandId) {
+      const own = await this.scopedPrisma.payrollTemplate.findFirst({ where: { organizationId, brandId } });
+      if (own) return own;
+    }
     let template = await this.scopedPrisma.payrollTemplate.findFirst({
       where: { organizationId, isDefault: true },
     });
     if (!template) {
       template = await this.scopedPrisma.payrollTemplate.findFirst({
-        where: { organizationId },
+        where: { organizationId, brandId: null },
         orderBy: { createdAt: 'asc' },
       });
     }

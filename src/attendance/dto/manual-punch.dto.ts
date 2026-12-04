@@ -15,23 +15,19 @@ export class ManualPunchDto {
   @IsUUID()
   employeeId!: string;
 
-  @ApiPropertyOptional({
-    description: 'ISO 8601 timestamp; defaults to now if omitted',
-  })
-  @IsOptional()
+  @ApiProperty({ description: 'ISO 8601 check-in time' })
   @IsNotEmpty()
   @IsISO8601()
-  punchTime?: string;
+  punchTime!: string;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     description:
       'ISO 8601 check-out time, recorded as a second punch in the same request. Must be after punchTime (the check-in) ' +
-      'and fall in the same shift day. Requires punchTime.',
+      'and fall in the same shift day.',
   })
-  @IsOptional()
   @IsNotEmpty()
   @IsISO8601()
-  outPunchTime?: string;
+  outPunchTime!: string;
 
   @ApiPropertyOptional()
   @IsOptional()

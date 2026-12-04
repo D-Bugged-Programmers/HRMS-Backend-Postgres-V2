@@ -15,16 +15,15 @@ import {
 
 // One day's In/Out, the same for every employee in the request.
 export class BulkManualPunchTimesDto {
-  @ApiProperty({ description: 'ISO 8601 check-in (or the only punch of the day)' })
+  @ApiProperty({ description: 'ISO 8601 check-in' })
   @IsNotEmpty()
   @IsISO8601()
   punchTime!: string;
 
-  @ApiPropertyOptional({ description: 'ISO 8601 check-out, after punchTime and in the same shift day' })
-  @IsOptional()
+  @ApiProperty({ description: 'ISO 8601 check-out, after punchTime and in the same shift day' })
   @IsNotEmpty()
   @IsISO8601()
-  outPunchTime?: string;
+  outPunchTime!: string;
 }
 
 export class BulkManualPunchDto {

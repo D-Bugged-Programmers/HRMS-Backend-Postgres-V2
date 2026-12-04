@@ -1104,6 +1104,9 @@ export class AttendanceService {
     actorId?: string | null,
     // Re-judge only these people (when one person's own weekly offs changed) instead of whole departments.
     employeeIds?: string[],
+    // The attendance rules themselves changed: every recorded day is judged again, not just these two months. Locked and
+    // paid months still stay as they are, and pending overtime is re-checked for the two months only.
+    allHistory = false,
   ): Promise<{ updated: number }> {
     try {
       if (departmentIds.length === 0 && !employeeIds?.length) return { updated: 0 };
@@ -1133,7 +1136,7 @@ export class AttendanceService {
       const lockedRuns = await this.scopedPrisma.payrollRun.findMany({
         where: {
           organizationId,
-          OR: [{ month, year }, { month: prevMonth, year: prevYear }],
+          ...(allHistory ? {} : { OR: [{ month, year }, { month: prevMonth, year: prevYear }] }),
           employeeId: { in: employees.map((e) => e.id) },
           status: { in: [PayrollRunStatus.LOCKED, PayrollRunStatus.PAID] },
         },
@@ -1157,9 +1160,29 @@ export class AttendanceService {
         where: {
           organizationId,
           employeeId: { in: eligible.map((e) => e.id) },
-          date: { gte: monthStart, lte: today },
+          date: { ...(allHistory ? {} : { gte: monthStart }), lte: today },
         },
       });
+      // Checking all history: holidays and approved leave are read once instead of twice per day checked.
+      const [holidays, leaves] = allHistory
+        ? await Promise.all([
+            this.scopedPrisma.holiday.findMany({ where: { organizationId, AND: [holidayInEffect] } }),
+            this.scopedPrisma.leave.findMany({ where: { organizationId, status: LeaveStatus.APPROVED, employeeId: { in: eligible.map((e) => e.id) } } }),
+          ])
+        : [null, null];
+      const holidaysOn = new Map<string, Holiday[]>();
+      for (const h of holidays ?? []) holidaysOn.set(h.date, [...(holidaysOn.get(h.date) ?? []), h]);
+      const leavesOf = new Map<string, Leave[]>();
+      for (const l of leaves ?? []) leavesOf.set(l.employeeId, [...(leavesOf.get(l.employeeId) ?? []), l]);
+      const prefetched = (employeeId: string, departmentId: string | null, date: string): { holiday?: Holiday | null; approvedLeave?: Leave | null } => {
+        if (!allHistory) return {};
+        const onDay = (leavesOf.get(employeeId) ?? []).filter((l) => l.startDate <= date && l.endDate >= date);
+        return {
+          holiday: holidaysOn.get(date)?.find((h) => !h.departmentId || h.departmentId === departmentId) ?? null,
+          // Two leaves on one day (both halves) are left to the usual lookup.
+          ...(onDay.length > 1 ? {} : { approvedLeave: onDay[0] ?? null }),
+        };
+      };
       let updated = 0;
       const changedEmployees = new Set<string>();
       await mapWithConcurrency(rows, 8, async (row) => {
@@ -1189,6 +1212,7 @@ export class AttendanceService {
           shiftConfig,
           inTime: row.inTime,
           outTime: row.outTime,
+          ...prefetched(row.employeeId, employee.departmentId, row.date),
         });
         if (
           outcome.status === row.status &&
@@ -1998,7 +2022,7 @@ export class AttendanceService {
         {
           employeeId: job.employeeId,
           punchTime: job.punchTime,
-          ...(job.outPunchTime ? { outPunchTime: job.outPunchTime } : {}),
+          outPunchTime: job.outPunchTime,
           ...(dto.location ? { location: dto.location } : {}),
         },
         organizationId,
@@ -5350,10 +5374,11 @@ export class AttendanceService {
       }
       const inRaw = asString(row.inTime).trim();
       const outRaw = asString(row.outTime).trim();
-      if (!inRaw && !outRaw) {
+      // Both times are compulsory, as on the manual punch form.
+      if (!inRaw || !outRaw) {
         failed.push({
           row: rowNum,
-          error: 'At least one of inTime or outTime is required',
+          error: 'Both inTime and outTime are required',
         });
         return;
       }
@@ -5371,29 +5396,20 @@ export class AttendanceService {
         });
         return;
       }
-      if (inRaw && outRaw) {
-        const spanMs =
-          (parseImportTimestampUtc(outRaw, importZone)?.getTime() ?? 0) -
-          (parseImportTimestampUtc(inRaw, importZone)?.getTime() ?? 0);
-        if (spanMs <= 0) {
-          failed.push({
-            row: rowNum,
-            error: 'outTime must be after inTime',
-          });
-          return;
-        }
-        if (spanMs > 24 * 3600000) {
-          failed.push({
-            row: rowNum,
-            error: 'inTime and outTime are more than 24 hours apart',
-          });
-          return;
-        }
-      }
-      if (!inRaw && outRaw) {
+      const spanMs =
+        (parseImportTimestampUtc(outRaw, importZone)?.getTime() ?? 0) -
+        (parseImportTimestampUtc(inRaw, importZone)?.getTime() ?? 0);
+      if (spanMs <= 0) {
         failed.push({
           row: rowNum,
-          error: 'inTime is required when outTime is given',
+          error: 'outTime must be after inTime',
+        });
+        return;
+      }
+      if (spanMs > 24 * 3600000) {
+        failed.push({
+          row: rowNum,
+          error: 'inTime and outTime are more than 24 hours apart',
         });
         return;
       }

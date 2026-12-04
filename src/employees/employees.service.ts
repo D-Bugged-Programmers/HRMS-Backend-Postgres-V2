@@ -18,7 +18,8 @@ import { isBuiltinSwitchedOff, resolveChosenStatus } from '../organizations/empl
 const MAIN_COMPANY_KEY = '__MAIN__';
 import { inReviewerScope, reviewerScope } from '../common/dept-scope';
 import { summarizeDocumentReview, type DocumentReview } from './document-review';
-import { featureEnabledFor, sisterCompaniesOn } from '../module-access/module-gate';
+import { disabledModulesOf, featureEnabledFor, sisterCompaniesOn } from '../module-access/module-gate';
+import { checkValue, type FieldDef } from '../custom-fields/custom-field-values';
 import { FieldTrackingService } from '../field-tracking/field-tracking.service';
 import { LettersService } from '../letters/letters.service';
 import { handleEventLetter, handleHiringLetters } from '../letters/auto-letter';
@@ -685,6 +686,7 @@ export class EmployeesService {
       employeeType?: unknown;
       liveTracking?: unknown;
       overtime?: unknown;
+      customFields?: unknown;
     }>,
     actor: Actor & { id: string; role: Role },
     organizationId: string,
@@ -721,6 +723,10 @@ export class EmployeesService {
     // A Live tracking column asking for Yes needs the feature on for the company - refused up front, before any row is created.
     if (rows.some((r) => wantsTracking(asString(r.liveTracking)))) await this.assertMayTrack(actor, organizationId);
     const brandsOn = await sisterCompaniesOn(organizationId);
+    // The company's own fields, read now so a field made compulsory later is enforced on the very next upload.
+    const customDefs = (await featureEnabledFor(organizationId, 'feature.custom_fields')) && !(await disabledModulesOf(organizationId)).has('module.org_custom_fields')
+      ? ((await this.scopedPrisma.customFieldDefinition.findMany({ where: { organizationId, isActive: true } })) as unknown as FieldDef[])
+      : [];
     const allowNoEmail = readLoginPolicy(
       (await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { policies: true } }))?.policies,
     ).allowNoEmail;
@@ -1041,6 +1047,22 @@ export class EmployeesService {
           return;
         }
       }
+      const givenCustom = (row.customFields ?? {}) as Record<string, unknown>;
+      const customValues: Record<string, string | number | boolean> = {};
+      for (const def of customDefs) {
+        const typed = asString(givenCustom[def.key]).trim();
+        if (!typed && def.required && lacks(def.label)) continue;
+        let value: unknown = typed;
+        if (typed && def.type === 'CHECKBOX') value = ['yes', 'y', 'true', '1'].includes(typed.toLowerCase()) ? true : ['no', 'n', 'false', '0'].includes(typed.toLowerCase()) ? false : typed;
+        if (typed && def.type === 'DROPDOWN') value = ((def.options ?? []) as string[]).find((o) => o.toLowerCase() === typed.toLowerCase()) ?? typed;
+        // A blank checkbox is "not ticked".
+        const checked = checkValue(def, value);
+        if ('error' in checked) {
+          failed.push({ row, error: checked.error });
+          return;
+        }
+        if (checked.value !== null) customValues[def.key] = checked.value;
+      }
       const dto = {
         name,
         email: email || undefined,
@@ -1102,6 +1124,9 @@ export class EmployeesService {
           organizationId,
           { sendWelcomeEmail, prepareHiringLetters: false, ...(employeeCode ? { employeeCode } : {}) },
         );
+        if (Object.keys(customValues).length > 0) {
+          await this.scopedPrisma.user.updateMany({ where: { id: employee.id, organizationId }, data: { customFields: customValues } });
+        }
         created.push({
           employeeId: employee.employeeId,
           name: employee.name,
