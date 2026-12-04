@@ -145,6 +145,15 @@ describe('StatutoryConfigService setup', () => {
     expect((await service.getSetupStatus('o')).needsSetup).toBe(false);
   });
 
+  it('starting later keeps the version in force and adds one from that date (no gap)', async () => {
+    const { service, store } = build(allSeeds());
+    await service.applySetup(dto({ effectiveFrom: '2099-01-01' }), 'u', 'o');
+    const pf = store.filter((r) => r.module === 'PF');
+    expect(pf.map((r) => r.effectiveFrom).sort()).toEqual(['2026-10-01', '2099-01-01']);
+    // Scheduled counts as set up.
+    expect((await service.getSetupStatus('o')).needsSetup).toBe(false);
+  });
+
   it('replaces an untouched default in place so the date can reach back', async () => {
     const { service, store } = build(allSeeds());
     const res = await service.applySetup(dto(), 'u', 'o');

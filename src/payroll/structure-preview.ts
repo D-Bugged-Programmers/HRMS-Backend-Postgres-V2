@@ -575,30 +575,19 @@ export function computeStructurePreview(args: {
     );
   }
   const employerMonthly = result.employerTotal;
-  // Whole-rupee amounts cannot add up to a package that is not a multiple of 12 (a 12,00,000 CTC less 1,00,000 variable
-  // is 91,666.67 a month): rounding every line made the total drift by a few rupees (12,00,004). So the Special
-  // Allowance - the balancing component - carries the leftover fraction, and the package adds up exactly. Everything
-  // else, and every statutory figure, stays in whole rupees; payroll rounds each month's pay to the rupee as it always did.
-  const exactGross = hasSpecial
-    ? input.mode === 'CTC'
-      ? target - employerMonthly
-      : target
-    : null;
-  const hraExact = hraEnabled ? (basic * hraPercent) / 100 : 0;
-  const specialExact =
-    exactGross === null
-      ? null
-      : Math.round(
-          (exactGross - basic - daAmount - hraExact - allowancesTotal) * 10000,
-        ) / 10000;
-  const exact = specialExact !== null && specialExact >= 0;
-  const grossMonthlyOut = exact
-    ? Math.round(exactGross! * 10000) / 10000
-    : finalGross;
-  const ctcMonthlyRounded = exact
-    ? grossMonthlyOut + employerMonthly
-    : finalGross + employerMonthly;
-  const ctcAnnualOut = Math.round(ctcMonthlyRounded * 12);
+  // Whole rupees only: payroll pays each line to the rupee, so the structure saves and states exactly what is paid. A
+  // package that is not a multiple of 12 then differs from the figure entered by a few rupees a year, and says so.
+  const ctcMonthlyRounded = finalGross + employerMonthly;
+  const ctcAnnualOut = ctcMonthlyRounded * 12;
+  const enteredFixedAnnual =
+    input.mode === 'CTC' && hasSpecial && special >= 0 ? target * 12 : null;
+  const roundingDifference =
+    enteredFixedAnnual === null ? 0 : Math.round(ctcAnnualOut - enteredFixedAnnual);
+  if (roundingDifference !== 0) {
+    notes.push(
+      `Pay is in whole rupees each month, so the fixed pay for the year is ₹${ctcAnnualOut.toLocaleString('en-IN')}, ₹${Math.abs(roundingDifference).toLocaleString('en-IN')} ${roundingDifference > 0 ? 'more' : 'less'} than entered.`,
+    );
+  }
   const variableAnnual = Math.max(0, Math.round(num(input.variableAnnual)));
   if (input.cityClass === 'RURAL' && hraEnabled) {
     notes.push('HRA is switched on for a village location by choice.');
@@ -672,7 +661,7 @@ export function computeStructurePreview(args: {
     lines.push({
       componentCode: 'SPECIAL_ALLOWANCE',
       valueType: 'FIXED',
-      fixedAmount: exact ? specialExact! : Math.max(0, special),
+      fixedAmount: Math.max(0, special),
       amountBasis: 'MONTHLY',
       isEnabled: true,
     });
@@ -704,36 +693,16 @@ export function computeStructurePreview(args: {
   // A line that comes to nothing (Overtime Pay, which is paid for hours worked) is not part of a package.
   const earningsOut: PreviewLine[] = result.earnedLines
     .filter((l) => l.amount > 0 || l.code === 'BASIC')
-    .map((l) => {
-      // HRA and the Special Allowance carry their exact (fractional) monthly amounts; see above.
-      const monthly = !exact
-        ? l.amount
-        : l.code === 'HRA'
-          ? hraExact
-          : l.code === 'SPECIAL_ALLOWANCE'
-            ? specialExact!
-            : l.amount;
-      return {
-        code: l.code,
-        name: l.name,
-        monthly,
-        annual: Math.round(monthly * 12),
-        ...(l.code === 'HRA' ? { note: `${hraPercent}% of Basic` } : {}),
-        ...(l.code === 'BASIC'
-          ? { note: `${basicPercent}% of the package` }
-          : {}),
-      };
-    });
-  if (exact) {
-    // The yearly figures add up to the yearly pay exactly: the Special Allowance takes whatever rounding is left.
-    const special = earningsOut.find((l) => l.code === 'SPECIAL_ALLOWANCE');
-    if (special) {
-      const others = earningsOut
-        .filter((l) => l !== special)
-        .reduce((sum, l) => sum + l.annual, 0);
-      special.annual = Math.round(grossMonthlyOut * 12) - others;
-    }
-  }
+    .map((l) => ({
+      code: l.code,
+      name: l.name,
+      monthly: l.amount,
+      annual: l.amount * 12,
+      ...(l.code === 'HRA' ? { note: `${hraPercent}% of Basic` } : {}),
+      ...(l.code === 'BASIC'
+        ? { note: `${basicPercent}% of the package` }
+        : {}),
+    }));
   const employerOut: PreviewLine[] = result.employerLines.map((l) => ({
     code: l.code,
     name: l.name,
@@ -747,7 +716,7 @@ export function computeStructurePreview(args: {
   return {
     earnings: earningsOut,
     employer: employerOut,
-    grossMonthly: grossMonthlyOut,
+    grossMonthly: finalGross,
     employerMonthly,
     ctcMonthly: ctcMonthlyRounded,
     ctcAnnual: ctcAnnualOut,

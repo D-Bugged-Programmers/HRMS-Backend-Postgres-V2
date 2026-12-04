@@ -1578,6 +1578,10 @@ export class PayrollService {
           : taxableForTax + (options?.supplementary?.extraTaxable ?? 0),
         finalMonth: !!fs,
         refundExcess: !!fs && settingsRow.refundExcessTdsOnExit,
+        refundableTds:
+          fs && settingsRow.refundExcessTdsOnExit
+            ? await this.undepositedTds(employeeId, getFinancialYear(month, year, settingsRow.financialYearStartMonth), month, year, organizationId)
+            : undefined,
         employmentMonthsInFY: employmentMonths,
         professionalTaxAnnual: (() => {
           const ptThisMonth = deductionsResults
@@ -1675,13 +1679,14 @@ export class PayrollService {
         : taxableGross > 0
           ? Math.max(0, taxDetails.monthlyTDS || 0)
           : 0;
-      // Section 206AA (switch in Payroll Settings): no valid PAN -> at least 20% of the month's taxable pay.
+      // Section 397(2) (old 206AA): no valid PAN -> at least 20% of the month's taxable pay. It is the law, not a company
+      // choice. Applied only where tax is payable for the year: nothing is taken from pay the rebate leaves tax-free.
       const panRaw = (employee.personalData as Record<string, unknown> | null)
         ?.panNumber;
       const validPan =
         typeof panRaw === 'string' &&
         /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panRaw.trim().toUpperCase());
-      if (settingsRow.higherTdsWithoutPan && !validPan && taxableGross > 0) {
+      if (!validPan && taxableGross > 0 && (taxDetails.totalAnnualTax ?? 0) > 0) {
         incomeTaxAmount = Math.max(
           incomeTaxAmount,
           Math.round(taxableGross * 0.2),
@@ -1959,7 +1964,8 @@ export class PayrollService {
   // statutory versions as of today, saves nothing.
   // Today's payroll settings with the statutory versions in force, and the active components: what a package is worked
   // out on, whether it is being built or only read back.
-  private async packageContext(organizationId: string) {
+  // `from`: work with the statutory rules in force on that later date instead of today's.
+  private async packageContext(organizationId: string, from?: string) {
     const settingsRow =
       await this.payrollSettingsService.getOrCreate(organizationId);
     const org = await this.scopedPrisma.organization.findFirst({
@@ -1971,7 +1977,7 @@ export class PayrollService {
     for (const statutoryModule of Object.values(StatutoryModule)) {
       const { version } = await this.statutoryConfigService.getEffective(
         statutoryModule,
-        today,
+        from && from > today ? from : today,
         organizationId,
       );
       if (version) {
@@ -2132,14 +2138,18 @@ export class PayrollService {
 
   // A statutory change already scheduled for later is not part of a breakup worked out today; say so, so the take-home
   // and the CTC do not move on that date without warning.
-  private async scheduledStatutoryWarnings(organizationId: string): Promise<string[]> {
-    const summary = await this.statutoryConfigService.getSummary(organizationId);
-    const names: Record<string, string> = { pf: 'PF', esi: 'ESI', pt: 'Professional Tax', lwf: 'Labour Welfare Fund', nps: 'NPS', gratuity: 'Gratuity', bonus: 'Bonus' };
-    return Object.entries(names).flatMap(([key, name]) => {
-      const on = summary[key]?.nextChangeOn;
-      if (!on) return [];
-      const [y, m, d] = on.split('-');
-      return [`${name} settings change on ${d}-${m}-${y}. This breakup uses today's rules, so take-home and CTC can differ from that date.`];
+  private async scheduledStatutoryWarnings(organizationId: string, today: string, asOf: string): Promise<string[]> {
+    const names: Partial<Record<StatutoryModule, string>> = { PF: 'PF', ESI: 'ESI', PT: 'Professional Tax', LWF: 'Labour Welfare Fund', NPS: 'NPS', GRATUITY: 'Gratuity', BONUS: 'Bonus' };
+    const later = await this.scopedPrisma.statutoryConfigVersion.findMany({
+      where: { organizationId, effectiveFrom: { gt: asOf } },
+      select: { module: true, effectiveFrom: true },
+      orderBy: { effectiveFrom: 'asc' },
+    });
+    const dmy = (d: string) => d.split('-').reverse().join('-');
+    const rules = asOf === today ? "today's rules" : `the rules in force on ${dmy(asOf)}`;
+    return Object.entries(names).flatMap(([module, name]) => {
+      const on = later.find((v) => v.module === module)?.effectiveFrom;
+      return on ? [`${name} settings change on ${dmy(on)}. This breakup uses ${rules}, so take-home and CTC can differ from that date.`] : [];
     });
   }
 
@@ -2565,8 +2575,8 @@ export class PayrollService {
     context?: Awaited<ReturnType<PayrollService['packageContext']>>,
   ) {
     const { settings, components, today } =
-      context ?? (await this.packageContext(organizationId));
-    void today;
+      context ?? (await this.packageContext(organizationId, dto.effectiveDate));
+    const asOf = dto.effectiveDate && dto.effectiveDate > today ? dto.effectiveDate : today;
 
     // Where the employee is hired: their own work location, else the department's, else what was sent.
     let cityClass: CityClassName = dto.cityClass ?? 'NON_METRO';
@@ -2609,7 +2619,7 @@ export class PayrollService {
       components,
       settings,
     });
-    const scheduled = await this.scheduledStatutoryWarnings(organizationId);
+    const scheduled = await this.scheduledStatutoryWarnings(organizationId, today, asOf);
     return { ...preview, warnings: [...preview.warnings, ...scheduled], cityClass, cityClassSource };
   }
 
@@ -3271,7 +3281,7 @@ export class PayrollService {
         ),
       );
     }
-    // Section 206AA switch: no valid PAN -> at least 20% of the taxable payment.
+    // Section 397(2) (old 206AA): no valid PAN -> at least 20% of the taxable payment, where tax is payable for the year.
     const panRaw = (employee.personalData as Record<string, unknown> | null)
       ?.panNumber;
     const validPan =
@@ -3279,7 +3289,7 @@ export class PayrollService {
       /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panRaw.trim().toUpperCase());
     if (
       withExtra.taxDetails &&
-      settingsRow.higherTdsWithoutPan &&
+      (withExtra.taxDetails.totalAnnualTax ?? 0) > 0 &&
       !validPan &&
       taxableExtra > 0
     ) {
@@ -5107,7 +5117,7 @@ export class PayrollService {
       ]),
       exits: new Map(exitCases.map((c) => [c.employeeId, c.lastWorkingDay])),
       statutoryOff,
-      higherTdsWithoutPan: payrollSettings.higherTdsWithoutPan,
+      higherTdsWithoutPan: true,
       npsOn: payrollSettings.npsEnabled,
       loansUntaxed,
     });
@@ -6607,6 +6617,39 @@ export class PayrollService {
   // earlier month and over-withheld TDS for the rest of the year. Runs saved
   // before taxableGross existed are re-derived from their stored lines'
   // `taxable` flags, or fall back to grossSalary if the lines carry none.
+  // This year's tax withheld from the employee that is in no challan yet: the only part an employer can hand back. Tax
+  // already deposited (and an opening balance, deducted before payroll started here) is claimed in the income-tax return.
+  private async undepositedTds(
+    employeeId: string,
+    financialYear: string,
+    month: number,
+    year: number,
+    organizationId: string,
+  ): Promise<number> {
+    const [runs, challans] = await Promise.all([
+      this.scopedPrisma.payrollRun.findMany({
+        where: {
+          organizationId,
+          employeeId,
+          financialYear,
+          status: { not: PayrollRunStatus.DRAFT },
+        },
+        select: { month: true, year: true, brandId: true, isFinalSettlement: true, deductions: true },
+      }),
+      this.scopedPrisma.tdsChallan.findMany({
+        where: { organizationId, financialYear },
+        select: { month: true, year: true, brandId: true },
+      }),
+    ]);
+    const key = (r: { month: number; year: number; brandId: string | null }) => `${r.year}-${r.month}-${r.brandId ?? ''}`;
+    const deposited = new Set(challans.map(key));
+    return runs
+      .filter((r) => !r.isFinalSettlement && r.year * 12 + r.month <= year * 12 + month && !deposited.has(key(r)))
+      .flatMap((r) => (r.deductions ?? []) as unknown as { code: string; amount: number }[])
+      .filter((d) => d.code === SALARY_COMPONENT_CODES.INCOME_TAX)
+      .reduce((sum, d) => sum + d.amount, 0);
+  }
+
   private async getYtdFigures(
     employeeId: string,
     financialYear: string,

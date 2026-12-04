@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -59,6 +60,14 @@ export class StructurePreviewDto {
   @ApiProperty({ enum: ['CTC', 'GROSS'] })
   @IsIn(['CTC', 'GROSS'])
   mode!: 'CTC' | 'GROSS';
+
+  @ApiPropertyOptional({
+    description:
+      'YYYY-MM-DD the structure starts (joining or revision date). A future date uses the statutory rules in force then.',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  effectiveDate?: string;
 
   @ApiPropertyOptional({ description: 'Annual fixed CTC (mode CTC).' })
   @IsOptional()

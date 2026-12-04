@@ -1786,7 +1786,7 @@ model PayrollSettings {
 
   pfEmployeeRate  Float @default(12)
   pfEmployerRate  Float @default(12)
-  pfWageCeiling   Float @default(15000)
+  pfWageCeiling   Float @default(25000)
   esiEmployeeRate Float @default(0.75)
   esiEmployerRate Float @default(3.25)
   esiWageCeiling  Float @default(21000)
@@ -1795,7 +1795,7 @@ model PayrollSettings {
 
   lwfEmployeeAmount Float @default(25)
   lwfEmployerAmount Float @default(75)
-  npsEmployerRate   Float @default(10)
+  npsEmployerRate   Float @default(14)
   gratuityRate      Float @default(4.81)
   compOffExpiryDays Int   @default(90)
   // How many days back a comp-off may be claimed for (the worked day is at most this many days before today). null = no limit of its
@@ -1840,12 +1840,12 @@ model PayrollSettings {
 
   // Section 206AA: when on, an employee with no valid PAN is withheld at the higher of the normal TDS and 20% of
   // the month's taxable pay. Off by default — whether it applies to salary is the employer's CA's call.
-  higherTdsWithoutPan Boolean @default(false)
+  higherTdsWithoutPan Boolean @default(true)
 
   // Final settlement: when the tax withheld through the year (on a full-year projection) exceeds the tax on the income
   // actually earned, give the excess back in the settlement (section 192(3) lets the employer adjust within the year)
   // instead of leaving the employee to claim it through the income-tax return. On by default.
-  refundExcessTdsOnExit Boolean @default(true)
+  refundExcessTdsOnExit Boolean @default(false)
 
   // SBI benchmark lending rate (%) used to value the perquisite of a concessional employer loan: outstanding balance
   // x (benchmark - loan rate) / 12 each month is added to taxable income (not to pay). 0 = off.

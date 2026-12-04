@@ -205,41 +205,24 @@ describe('salary structure preview', () => {
     }
   });
 
-  describe('the package adds up exactly', () => {
-    // A CTC that is not a multiple of 12 used to drift by a few rupees (12,00,000 came out as 12,00,004).
-    const monthlyOf = (p: ReturnType<typeof preview>) =>
-      p.lines
-        .filter(
-          (l) =>
-            l.isEnabled &&
-            l.valueType === 'FIXED' &&
-            l.amountBasis === 'MONTHLY',
-        )
-        .reduce((sum, l) => sum + (l.fixedAmount ?? 0), 0);
-
+  describe('the structure states what payroll pays, in whole rupees', () => {
+    // Payroll pays each line to the rupee, so nothing fractional is saved and every column is a month x 12 (BUG-01/02/03).
     it.each([1100000, 1200000, 999999, 1234567, 2400001, 600000, 720000])(
-      'CTC %s: the lines, the yearly column and the CTC all agree',
+      'CTC %s: whole-rupee lines, a yearly column of twelve months, within a few rupees of the figure entered',
       (annualCtc) => {
         const p = preview({ mode: 'CTC', annualCtc, cityClass: 'METRO' });
-        expect(p.ctcAnnual).toBe(annualCtc);
-        expect(p.totalAnnual).toBe(annualCtc);
-        const hra = p.lines.find((l) => l.componentCode === 'HRA')!;
-        const basic = p.lines.find((l) => l.componentCode === 'BASIC')!;
-        const hraAmount =
-          ((basic.fixedAmount ?? 0) * (hra.percentageValue ?? 0)) / 100;
-        // Saved monthly amounts: Basic and the percentage HRA, plus the rest.
-        const savedMonthly = monthlyOf(p) + hraAmount;
-        // CTC = the monthly pay plus what the employer pays on top (PF and the like), for twelve months.
-        expect(
-          Math.abs((savedMonthly + p.employerMonthly) * 12 - annualCtc),
-        ).toBeLessThan(0.01);
-        // The yearly column adds up to the yearly pay.
-        const yearlySum = p.earnings.reduce((s, l) => s + l.annual, 0);
-        expect(yearlySum).toBe(p.ctcAnnual - p.employerMonthly * 12);
+        for (const l of p.lines) expect(Number.isInteger(l.fixedAmount ?? 0)).toBe(true);
+        for (const l of p.earnings) {
+          expect(Number.isInteger(l.monthly)).toBe(true);
+          expect(l.annual).toBe(l.monthly * 12);
+        }
+        expect(p.ctcAnnual).toBe((p.grossMonthly + p.employerMonthly) * 12);
+        expect(Math.abs(p.ctcAnnual - annualCtc)).toBeLessThanOrEqual(12);
+        expect(p.notes.some((n) => n.includes('than entered'))).toBe(p.ctcAnnual !== annualCtc);
       },
     );
 
-    it('HRA is a whole-rupee amount, so only the balancing allowance is ever fractional', () => {
+    it('HRA is a whole-rupee amount, so a percentage line never needs rounding', () => {
       for (const annualCtc of [1100000, 1234567, 999999]) {
         const p = preview({ mode: 'CTC', annualCtc, cityClass: 'NON_METRO' });
         const basic = p.lines.find(
@@ -418,7 +401,7 @@ describe('salary structure preview', () => {
     it.each(cases)('%s', async (_name, input) => {
       const p = preview(input);
       const run = await engine(p.lines);
-      // The structure carries the exact amount; payroll pays the nearest rupee of it.
+      // What the structure says is what payroll pays.
       expect(run.grossSalary).toBe(Math.round(p.grossMonthly));
       expect(Math.abs(run.ctcMonthly - p.ctcMonthly)).toBeLessThanOrEqual(1);
       expect(

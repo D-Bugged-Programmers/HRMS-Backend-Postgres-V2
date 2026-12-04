@@ -588,6 +588,11 @@ describe('refund of excess TDS on exit (audit)', () => {
     expect(calculateTax({ ...base, refundExcess: false }).monthlyTDS).toBe(0);
   });
 
+  it('never refunds tax already deposited', () => {
+    expect(calculateTax({ ...base, refundExcess: true, refundableTds: 500 }).monthlyTDS).toBe(-500);
+    expect(calculateTax({ ...base, refundExcess: true, refundableTds: 0 }).monthlyTDS).toBe(0);
+  });
+
   it('never refunds more than this employer withheld', () => {
     const r = calculateTax({
       ...base,

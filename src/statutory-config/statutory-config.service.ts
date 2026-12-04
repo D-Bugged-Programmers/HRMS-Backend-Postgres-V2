@@ -380,10 +380,21 @@ export class StatutoryConfigService {
       }),
     ]);
     return {
-      needsSetup: off,
+      // A module switched on from a later date is set up already.
+      needsSetup: off && !(await this.hasScheduledStatutory(organizationId)),
       activeEmployees,
       suggested: suggestedAnswers(activeEmployees),
     };
+  }
+
+  private async hasScheduledStatutory(organizationId: string): Promise<boolean> {
+    const today = localDateStr(await this.getOrgTimezone(organizationId));
+    const versions = await Promise.all(
+      SETUP_MODULES.map((module) =>
+        this.scopedPrisma.statutoryConfigVersion.findMany({ where: { organizationId, module }, orderBy: { effectiveFrom: 'desc' } }),
+      ),
+    );
+    return versions.flat().some((v) => v.isEnabled && v.effectiveFrom > today);
   }
 
   // Switches on the chosen modules with India defaults from `effectiveFrom`. Modules already on are left alone (never
@@ -412,7 +423,8 @@ export class StatutoryConfigService {
         alreadyOn.push(item.module);
         continue;
       }
-      if (versions.length === 1) {
+      // Moved in place only to reach further back; a later start gets its own version, so the days in between keep one.
+      if (versions.length === 1 && dto.effectiveFrom <= latest.effectiveFrom) {
         await this.assertNotFinalized(
           item.module,
           dto.effectiveFrom,

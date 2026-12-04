@@ -157,12 +157,12 @@ describe('payroll settings: saving', () => {
     });
   });
 
-  it('turning PF on here also turns on its open-ended statutory version, so the two never disagree', async () => {
+  it('turning PF on here also turns on the statutory version in force today, not one scheduled for later', async () => {
     const { service, versionUpdates } = build();
     await service.update({ pfEnabled: true } as never, 'u1', 'org');
     expect(versionUpdates).toHaveLength(1);
     expect(versionUpdates[0]).toMatchObject({
-      where: { module: 'PF', effectiveTo: null },
+      where: { module: 'PF', effectiveFrom: { lte: expect.any(String) } },
       data: { isEnabled: true },
     });
   });

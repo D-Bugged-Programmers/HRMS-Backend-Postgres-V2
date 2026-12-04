@@ -165,6 +165,8 @@ export interface CalculateTaxInput {
   // With finalMonth: when the tax already withheld exceeds the tax due, return the excess (a negative monthlyTDS,
   // limited to what this employer actually withheld) instead of stopping at zero.
   refundExcess?: boolean;
+  // The most that can be returned: tax withheld but not yet deposited. Omitted = everything this employer withheld.
+  refundableTds?: number;
   // Months of this FY the income base covers (months already paid by this employer + this month and the months
   // still to come). basicAnnual / hraReceivedAnnual are expected to span the same months, and the declared annual
   // rent is scaled to them — a part-year employee must not get a 12-month HRA exemption against 6 months of pay.
@@ -247,6 +249,7 @@ export function calculateTax({
   financialYearStartMonth = 4,
   finalMonth = false,
   refundExcess = false,
+  refundableTds,
   employmentMonthsInFY = 12,
   ageAtFYEnd = null,
   professionalTaxAnnual = 0,
@@ -475,9 +478,11 @@ export function calculateTax({
   // and whatever the previous employer deducted.
   const owed = totalAnnualTax - ytdTDS - previousEmployerTDS;
   const remainingTax = Math.max(0, owed);
-  // A leaver's excess comes back (only this employer's own withholding can be returned by this employer).
+  // A leaver's excess comes back (only this employer's own withholding, and only what is not yet deposited).
   const refund =
-    finalMonth && refundExcess && owed < 0 ? -Math.min(-owed, ytdTDS) : 0;
+    finalMonth && refundExcess && owed < 0
+      ? 0 - Math.min(-owed, ytdTDS, refundableTds ?? ytdTDS)
+      : 0;
   const monthlyTDS =
     refund < 0
       ? Math.round(refund)

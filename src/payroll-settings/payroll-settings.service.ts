@@ -12,7 +12,7 @@ import {
 } from '../attendance/attendance-shift-config';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
-import { assertValidWorkCompensation } from '../overtime/work-compensation';
+import { assertValidWorkCompensation, resolveWorkCompensation } from '../overtime/work-compensation';
 import { orgToday } from '../common/org-today';
 
 // Read once per employee inside a payroll batch, rarely written — same
@@ -169,7 +169,10 @@ export class PayrollSettingsService {
     const processingDay = typeof cfg.processingDay === 'number' ? cfg.processingDay : settings.processingDay;
     const paymentDay = typeof cfg.paymentDay === 'number' ? cfg.paymentDay : settings.paymentDay;
     return {
-      settings,
+      // Options saved before "comp-off and pay together" was disallowed are left out, or no setting could be saved.
+      settings: settings.workCompensation
+        ? { ...settings, workCompensation: resolveWorkCompensation(settings.workCompensation) as unknown as Prisma.JsonValue }
+        : settings,
       calendarDays: { processingDay, paymentDay },
       // False when the Overtime Pay salary component is off. The settings screen locks the Overtime Rates then (they
       // feed only that component), and update() below ignores edits to them.
@@ -245,14 +248,20 @@ export class PayrollSettingsService {
     });
     await this.cache.invalidate(this.cacheKey(organizationId));
 
-    // A switch that was actually flipped carries over to the open-ended statutory version of its module, otherwise the
-    // version keeps overriding it and e.g. PF stays off after being turned on here. Switches merely resent unchanged
+    // A switch that was actually flipped carries over to the statutory version in force today for its module (not one
+    // scheduled for later), otherwise the version keeps overriding it and e.g. PF stays off after being turned on here. Switches merely resent unchanged
     // leave a deliberately different version alone.
     for (const [flag, module] of STATUTORY_SWITCHES) {
       const next = effective[flag];
       if (typeof next !== 'boolean' || next === before[flag]) continue;
+      const today = await orgToday(this.scopedPrisma, organizationId);
       await this.scopedPrisma.statutoryConfigVersion.updateMany({
-        where: { organizationId, module, effectiveTo: null },
+        where: {
+          organizationId,
+          module,
+          effectiveFrom: { lte: today },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gte: today } }],
+        },
         data: { isEnabled: next },
       });
       await this.cache.invalidatePrefix(

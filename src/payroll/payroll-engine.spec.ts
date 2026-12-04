@@ -716,21 +716,24 @@ describe('payroll engine: income tax (TDS)', () => {
     expect(r.taxDetails?.regime).toBe('NEW');
   });
 
-  it('Section 206AA: with no valid PAN at least 20% of the month taxable pay is withheld', async () => {
-    const settings = defaultSettings({ higherTdsWithoutPan: true });
-    const noPan = await run({ settings, overrides: structure(40000) });
+  it('with no valid PAN at least 20% of the month taxable pay is withheld, whatever the old switch says', async () => {
+    const settings = defaultSettings({ higherTdsWithoutPan: false });
+    const noPan = await run({ settings, overrides: structure(100000) });
     expect(line(noPan.deductions, 'INCOME_TAX')).toBe(
       Math.round(noPan.taxableGross * 0.2),
     );
     const withPan = await run({
       settings,
-      overrides: structure(40000),
+      overrides: structure(100000),
       employee: {
         ...makeWorld().employee,
         personalData: { panNumber: 'ABCDE1234F' },
       },
     });
-    expect(line(withPan.deductions, 'INCOME_TAX')).toBe(0);
+    expect(line(withPan.deductions, 'INCOME_TAX')).toBeLessThan(line(noPan.deductions, 'INCOME_TAX')!);
+    // No tax payable for the year: nothing is deducted, PAN or not.
+    const low = await run({ settings, overrides: structure(15000) });
+    expect(line(low.deductions, 'INCOME_TAX')).toBe(0);
   });
 
   it('fails clearly when no tax slabs exist for the year', async () => {
