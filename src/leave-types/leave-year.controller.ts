@@ -1,5 +1,5 @@
 // Purpose: The organisation's leave year (the period a leave balance belongs to) and its one-off transition.
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role, User } from '@prisma/client';
 import { LeaveYearService } from './leave-year.service';
@@ -18,8 +18,8 @@ export class LeaveYearController {
 
   // No @Roles(): every employee sees which leave year their balance belongs to.
   @Get()
-  get(@CurrentUser() caller: Caller) {
-    return this.leaveYearService.get(caller.organizationId);
+  get(@CurrentUser() caller: Caller, @Query('period') period?: string) {
+    return this.leaveYearService.get(caller.organizationId, period);
   }
 
   // Admin only; send dryRun to preview what it would change.

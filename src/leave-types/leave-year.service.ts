@@ -26,6 +26,7 @@ import { AuditLogService } from '../audit-log/audit-log.service';
 import { LeaveBalanceService } from '../leave-balances/leave-balance.service';
 import {
   currentLeaveYear,
+  leaveYearOf,
   LeaveYearConfig,
   leaveYearBounds,
   leaveYearLabel,
@@ -63,7 +64,8 @@ export class LeaveYearService {
     };
   }
 
-  async get(organizationId: string) {
+  // `period` (YYYY-MM) also returns `selected`: the leave year that contains that month.
+  async get(organizationId: string, period?: string) {
     const [cfg, org] = await Promise.all([
       getLeaveYearConfig(this.scopedPrisma, organizationId),
       this.scopedPrisma.organization.findFirst({
@@ -77,6 +79,9 @@ export class LeaveYearService {
       startMonth: cfg.startMonth,
       anchorYear: cfg.anchorYear,
       current: this.describe(key, cfg),
+      ...(typeof period === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(period)
+        ? { selected: this.describe(leaveYearOf(`${period}-01`, cfg), cfg) }
+        : {}),
       // No leave data yet: the year can still be set freely (see transition()).
       fresh: await this.hasNoLeaveData(organizationId),
     };

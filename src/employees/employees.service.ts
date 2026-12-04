@@ -884,15 +884,15 @@ export class EmployeesService {
         });
         return;
       }
-      // Mirrors the manual "Add Employee" form, which requires these same
-      // five fields — personalEmail is also what makes the welcome email
+      // Mirrors the manual "Add Employee" form's required fields (personal email is optional where the company
+      // allows people with no email) — personalEmail is also what makes the welcome email
       // actually go out for bulk-imported rows (it was previously never
       // collected, so bulk-imported employees never got one).
       if (personalEmail && !isEmail(personalEmail)) {
         failed.push({ row, error: 'A valid personal email is required.' });
         return;
       }
-      if (!personalEmail && !(allowNoEmail && !email) && !lacks('Personal email', 'personalEmail')) {
+      if (!personalEmail && !allowNoEmail && !lacks('Personal email', 'personalEmail')) {
         failed.push({ row, error: 'A valid personal email is required.' });
         return;
       }

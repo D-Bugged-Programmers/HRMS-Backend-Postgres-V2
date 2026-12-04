@@ -103,7 +103,7 @@ describe('offboarding: exit rules', () => {
     ).rejects.toThrow(/reason is required to record a termination/);
   });
 
-  it('an exit cannot start without a personal email to send the final documents to', async () => {
+  it('an exit can start without a personal email', async () => {
     const { service } = build({ personalEmail: null });
     await expect(
       service.initiate(
@@ -115,7 +115,7 @@ describe('offboarding: exit rules', () => {
         actor,
         'org',
       ),
-    ).rejects.toThrow(/no personal email on file/);
+    ).rejects.toThrow(/offboardingCase\.create/); // past every check, up to the save this mock does not have
   });
 
   it('the last working day cannot precede the joining date', async () => {

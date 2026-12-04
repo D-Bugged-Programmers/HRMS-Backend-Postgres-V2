@@ -1,7 +1,6 @@
 // Purpose: the employee's personal e-mail address (personalData.personalEmail), validated.
 // Responsibilities: one reading of it for everything that must reach someone after their company mailbox is closed
-//   - the final settlement documents, Form 130 / Form 16, the exit confirmation - and the offboarding guard that
-//   refuses to start an exit without one.
+//   - the final settlement documents, Form 130 / Form 16, the exit confirmation. An exit does not require one.
 // Important: the company e-mail is locked once the exit completes, so this is the only address that still works.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 

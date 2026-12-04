@@ -1,8 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsInt, Max, Min } from 'class-validator';
+import { DeletePayrollDto } from './delete-payroll.dto';
 
 /** Body of POST /payroll/delete-month - which month's not-yet-locked regular runs to delete. */
-export class DeleteMonthPayrollDto {
+export class DeleteMonthPayrollDto extends DeletePayrollDto {
   @ApiProperty({ minimum: 1, maximum: 12 })
   @IsInt()
   @Min(1)

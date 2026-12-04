@@ -8,6 +8,7 @@ import { LeaveBalanceAdjustmentService } from './leave-balance-adjustment.servic
 import { LeaveBalanceService } from './leave-balance.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { AdjustLeaveBalanceDto } from './dto/adjust-leave-balance.dto';
+import { BulkSetLeaveBalancesDto } from './dto/bulk-set-leave-balances.dto';
 
 type Caller = Omit<User, 'password'>;
 
@@ -35,6 +36,14 @@ export class LeaveBalancesController {
       details: { added: result.added, removed: result.removed, keptInUse: result.keptInUse, creditsFixed: result.creditsFixed, types: result.types },
     });
     return result;
+  }
+
+  // Excel upload of balances: each line sets one balance to the given number (dryRun = check only). HR/Admin only.
+  @Post('bulk')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  bulk(@Body() dto: BulkSetLeaveBalancesDto, @CurrentUser() caller: Caller) {
+    return this.adjustment.bulkSet(dto, caller, caller.organizationId);
   }
 
   // Manual correction of one balance, with a mandatory reason; audited. HR/Admin only.

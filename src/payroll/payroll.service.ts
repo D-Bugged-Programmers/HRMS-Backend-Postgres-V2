@@ -228,6 +228,8 @@ const PAYROLL_HISTORY_ACTIONS = [
   'PAYROLL_LOCKED',
   'PAYROLL_PAID',
   'PAYROLL_UNLOCKED',
+  'PAYROLL_RUN_DELETED',
+  'PAYROLL_MONTH_DELETED',
 ];
 
 // Separation of duties: a non-Admin (HR) can never change or sign off their OWN payslip. An Admin is exempt, the
@@ -4042,9 +4044,19 @@ export class PayrollService {
     PayrollRunStatus.APPROVED,
   ];
 
+  // Deleting a signed-off payroll needs a recorded reason, like unlocking one.
+  private static assertDeleteRemark(remark: string) {
+    if (remark.length < 5) {
+      throw new BadRequestException('Give a remark of at least 5 characters to delete an approved payroll.');
+    }
+  }
+
   /** Deletes one payroll run (not a final settlement) that has not been locked, so it can be calculated again. */
-  async removeRun(id: string, actor: Actor, organizationId: string) {
-    const run = await this.scopedPrisma.payrollRun.findFirst({ where: { id, organizationId } });
+  async removeRun(id: string, actor: Actor, organizationId: string, remark?: string) {
+    const run = await this.scopedPrisma.payrollRun.findFirst({
+      where: { id, organizationId },
+      include: { employee: { select: { name: true } } },
+    });
     if (!run) throw new NotFoundException('Payroll run not found.');
     if (run.isFinalSettlement) {
       throw new BadRequestException('A final settlement payroll is managed from Settlements and cannot be deleted here.');
@@ -4053,8 +4065,11 @@ export class PayrollService {
     if (!PayrollService.DELETABLE_RUN_STATUSES.includes(run.status)) {
       throw new BadRequestException('Locked or paid payroll cannot be deleted. Unlock it first, then delete it.');
     }
+    const note = remark?.trim() ?? '';
+    if (run.status === PayrollRunStatus.APPROVED) PayrollService.assertDeleteRemark(note);
+    // Only in the status just checked: one approved meanwhile must not be deleted without a remark.
     const { count } = await this.scopedPrisma.payrollRun.deleteMany({
-      where: { id, organizationId, status: { in: PayrollService.DELETABLE_RUN_STATUSES } },
+      where: { id, organizationId, status: run.status },
     });
     if (count === 0) throw new BadRequestException('This payroll changed status while you were deleting it. Reload and try again.');
     await this.auditLogService.log({
@@ -4063,13 +4078,13 @@ export class PayrollService {
       module: 'PAYROLL',
       organizationId,
       targetId: id,
-      details: { employeeId: run.employeeId, month: run.month, year: run.year, runSequence: run.runSequence, status: run.status },
+      details: { employeeId: run.employeeId, employeeName: run.employee?.name, month: run.month, year: run.year, runSequence: run.runSequence, status: run.status, ...(note && { remark: note }) },
     });
     return { id };
   }
 
   /** Deletes every not-yet-locked regular run of a month in one go, ready for a fresh Run Payroll. Locked/paid ones stay. */
-  async removeMonthRuns(month: number, year: number, actor: Actor, organizationId: string) {
+  async removeMonthRuns(month: number, year: number, actor: Actor, organizationId: string, remark?: string) {
     const runs = await this.scopedPrisma.payrollRun.findMany({
       where: {
         organizationId,
@@ -4081,12 +4096,19 @@ export class PayrollService {
         // An HR user cannot delete their own payslip; an Admin can.
         ...(actor.role !== Role.ADMIN ? { employeeId: { not: actor.id } } : {}),
       },
-      select: { id: true },
+      select: { id: true, status: true },
     });
     const ids = runs.map((r) => r.id);
     if (ids.length === 0) return { deleted: 0, kept: 0 };
+    const note = remark?.trim() ?? '';
+    if (runs.some((r) => r.status === PayrollRunStatus.APPROVED)) PayrollService.assertDeleteRemark(note);
     const { count } = await this.scopedPrisma.payrollRun.deleteMany({
-      where: { id: { in: ids }, organizationId, status: { in: PayrollService.DELETABLE_RUN_STATUSES } },
+      where: {
+        id: { in: ids },
+        organizationId,
+        // Without a remark, a run approved meanwhile is left alone.
+        status: { in: PayrollService.DELETABLE_RUN_STATUSES.filter((s) => note || s !== PayrollRunStatus.APPROVED) },
+      },
     });
     const kept = await this.scopedPrisma.payrollRun.count({
       where: { organizationId, month, year, runSequence: 0, isFinalSettlement: false },
@@ -4097,7 +4119,7 @@ export class PayrollService {
       module: 'PAYROLL',
       organizationId,
       targetId: `${year}-${String(month).padStart(2, '0')}`,
-      details: { month, year, deleted: count, keptLocked: kept },
+      details: { month, year, deleted: count, keptLocked: kept, ...(note && { remark: note }) },
     });
     return { deleted: count, kept };
   }

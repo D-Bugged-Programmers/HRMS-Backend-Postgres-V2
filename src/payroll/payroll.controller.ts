@@ -26,6 +26,7 @@ import { PayslipPdfService } from './payslip-pdf.service';
 import { PrivacyAuditService } from '../privacy/privacy-audit.service';
 import { auditSensitive } from '../common/sensitive-audit';
 import { DeleteMonthPayrollDto } from './dto/delete-month-payroll.dto';
+import { DeletePayrollDto } from './dto/delete-payroll.dto';
 import { DraftPayrollDto } from './dto/draft-payroll.dto';
 import { AttendanceGapsQueryDto } from './dto/attendance-gaps-query.dto';
 import { StructurePreviewDto } from './dto/structure-preview.dto';
@@ -495,14 +496,14 @@ export class PayrollController {
   @Roles(Role.ADMIN, Role.HR)
   @UseGuards(RolesGuard)
   removeMonth(@Body() dto: DeleteMonthPayrollDto, @CurrentUser() caller: Caller) {
-    return this.payrollService.removeMonthRuns(dto.month, dto.year, caller, caller.organizationId);
+    return this.payrollService.removeMonthRuns(dto.month, dto.year, caller, caller.organizationId, dto.remark);
   }
 
   @Delete(':id')
   @Roles(Role.ADMIN, Role.HR)
   @UseGuards(RolesGuard)
-  removeRun(@Param('id') id: string, @CurrentUser() caller: Caller) {
-    return this.payrollService.removeRun(id, caller, caller.organizationId);
+  removeRun(@Param('id') id: string, @Body() dto: DeletePayrollDto, @CurrentUser() caller: Caller) {
+    return this.payrollService.removeRun(id, caller, caller.organizationId, dto.remark);
   }
 
   @Delete('supplementary/:id')

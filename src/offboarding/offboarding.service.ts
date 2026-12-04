@@ -11,10 +11,7 @@
 // the employee still holds ALLOCATED assets unless HR records an explicit assetOverrideNote.
 import { EVENT_LETTER_LABELS, eventLetterMode } from '../letters/auto-letter';
 import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
-import {
-  PERSONAL_EMAIL_REQUIRED_MESSAGE,
-  personalEmailOf,
-} from '../common/personal-email';
+import { personalEmailOf } from '../common/personal-email';
 import {
   BadRequestException,
   Inject,
@@ -473,11 +470,8 @@ export class OffboardingService {
     );
     // A termination or an abscondment is a company decision that has to say why - it is what the record, the
     // relieving letter and any later dispute rest on. (A resignation's reason is the employee's own.)
-    // Once the exit completes the company mailbox is closed; the personal address is the only way the final payslip,
-    // settlement statement and tax certificate can reach them - so there has to be one before the exit starts.
-    if (!personalEmailOf(employee.personalData)) {
-      throw new BadRequestException(PERSONAL_EMAIL_REQUIRED_MESSAGE);
-    }
+    // A personal email is not required: without one the exit still goes through, the final documents are just not
+    // emailed (HR is told, and can hand them over).
     // A resignation ends as RELEASED: RESIGNED is the notice stage, not a final status (an older client may still send
     // RESIGNED as the exit type).
     const exit =
@@ -959,14 +953,6 @@ export class OffboardingService {
     // without a second query.
     const record = await this.assertOpenCase(id, organizationId);
     await assertAccountCanLeave(this.scopedPrisma, record.employeeId, organizationId);
-
-    const leaver = await this.scopedPrisma.user.findFirst({
-      where: { id: record.employeeId, organizationId },
-      select: { personalData: true },
-    });
-    if (!personalEmailOf(leaver?.personalData)) {
-      throw new BadRequestException(PERSONAL_EMAIL_REQUIRED_MESSAGE);
-    }
 
     const missing: string[] = [];
     if (!record.assetsReturned) missing.push('assetsReturned');
