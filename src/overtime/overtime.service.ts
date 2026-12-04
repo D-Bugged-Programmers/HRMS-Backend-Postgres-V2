@@ -182,7 +182,8 @@ export async function getEffectiveOvertime(
 }
 
 // Waiting overtime of people who are not eligible any more (their own setting, else their rule set, else the company
-// policy). It stays on record but is not offered for approval, counted or chased; it returns if they become eligible.
+// policy), or shorter than the minimum now in force for that date. It stays on record but is not offered for approval,
+// counted or chased; it returns if they become eligible or the minimum is lowered.
 export async function notEligibleOvertimeIds(
   db: Pick<
     Prisma.TransactionClient,
@@ -193,7 +194,7 @@ export async function notEligibleOvertimeIds(
   const pending =
     (await db.overtimeRecord.findMany({
       where: { organizationId, status: OvertimeStatus.PENDING },
-      select: { id: true, employeeId: true, date: true },
+      select: { id: true, employeeId: true, date: true, hours: true, type: true },
     })) ?? [];
   if (pending.length === 0) return [];
   const [companyPolicy, sets, owners] = await Promise.all([
@@ -209,8 +210,9 @@ export async function notEligibleOvertimeIds(
     .filter((r) => {
       const owner = ownerById.get(r.employeeId);
       if (!owner) return false;
-      if (owner.overtimeEligibility) return owner.overtimeEligibility !== 'ELIGIBLE';
-      return !applyRuleSetPolicy(companyPolicy, pickRuleSet(sets, owner, r.date)).eligible;
+      const policy = applyRuleSetPolicy(companyPolicy, pickRuleSet(sets, owner, r.date));
+      const eligible = owner.overtimeEligibility ? owner.overtimeEligibility === 'ELIGIBLE' : policy.eligible;
+      return !eligible || r.hours * 60 < thresholdsFor(policy, r.type).minMinutes - 0.01;
     })
     .map((r) => r.id);
 }
