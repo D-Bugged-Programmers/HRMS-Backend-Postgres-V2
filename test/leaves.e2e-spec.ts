@@ -401,10 +401,10 @@ describe('Leaves (e2e)', () => {
       .expect(400);
   });
 
-  it('EMPLOYEE cancels the approved leave; availed is reversed', async () => {
+  it('HR cancels the approved leave; availed is reversed', async () => {
     await request(app.getHttpServer())
       .patch(`/leaves/${elLeaveId}/cancel`)
-      .set('Authorization', `Bearer ${employeeToken}`)
+      .set('Authorization', `Bearer ${hrToken}`)
       .send({ reason: 'e2e: cancelling an approved leave needs a reason' })
       .expect(200);
 
@@ -1158,22 +1158,29 @@ describe('Leaves (e2e)', () => {
     });
 
     it("LV-5: a leave across New Year takes each year's days from that year's balance, and gives them back on cancel", async () => {
-      // 2030-12-30 is a Monday: Mon + Tue in 2030, Wed + Thu in 2031 (Sunday is the only weekly off).
+      // This year end: leave can only be applied up to one year ahead. The days charged to each year depend on that year's weekdays.
+      const Y = new Date().getUTCFullYear();
+      const held = async (y: number) =>
+        (await prisma.leaveBalance.findFirst({ where: { employeeId, leaveTypeId: elLeaveTypeId, year: y } }))?.pending ?? 0;
+      const [heldFirst, heldSecond] = [await held(Y), await held(Y + 1)];
       const created = await apply(employeeToken, {
         leaveType: elLeaveTypeId,
-        startDate: '2030-12-30',
-        endDate: '2031-01-02',
+        startDate: `${Y}-12-30`,
+        endDate: `${Y + 1}-01-02`,
       }).expect(201);
       const id = (created.body as LeaveBody).id;
-      expect((created.body as LeaveBody).totalDays).toBe(4);
-      expect(await pendingOf(elLeaveTypeId, 2030)).toBeGreaterThanOrEqual(2);
+      const split = (created.body as { yearSplit: { year: number; days: number }[] }).yearSplit;
+      expect(split.map((p) => p.year)).toEqual([Y, Y + 1]);
+      const [first, second] = split.map((p) => p.days);
+      expect(first + second).toBe((created.body as LeaveBody).totalDays);
+      expect(await pendingOf(elLeaveTypeId, Y)).toBeGreaterThanOrEqual(first);
       const row = (y: number) =>
         prisma.leaveBalance.findFirstOrThrow({
           where: { employeeId, leaveTypeId: elLeaveTypeId, year: y },
         });
-      const before = { a: await row(2030), b: await row(2031) };
-      expect(before.a.pending).toBe(2);
-      expect(before.b.pending).toBe(2);
+      const before = { a: await row(Y), b: await row(Y + 1) };
+      expect(before.a.pending - heldFirst).toBe(first);
+      expect(before.b.pending - heldSecond).toBe(second);
 
       await request(app.getHttpServer())
         .patch(`/leaves/${id}/review`)
@@ -1185,21 +1192,15 @@ describe('Leaves (e2e)', () => {
         .set('Authorization', `Bearer ${hrToken}`)
         .send({ decision: 'APPROVED' })
         .expect(200);
-      expect([(await row(2030)).availed, (await row(2031)).availed]).toEqual([
-        2, 2,
-      ]);
-      expect([(await row(2030)).pending, (await row(2031)).pending]).toEqual([
-        0, 0,
-      ]);
+      expect([(await row(Y)).availed - before.a.availed, (await row(Y + 1)).availed - before.b.availed]).toEqual([first, second]);
+      expect([(await row(Y)).pending, (await row(Y + 1)).pending]).toEqual([heldFirst, heldSecond]);
 
       await request(app.getHttpServer())
         .patch(`/leaves/${id}/cancel`)
-        .set('Authorization', `Bearer ${employeeToken}`)
+        .set('Authorization', `Bearer ${hrToken}`)
         .send({ reason: 'e2e: cancelling an approved leave needs a reason' })
         .expect(200);
-      expect([(await row(2030)).availed, (await row(2031)).availed]).toEqual([
-        0, 0,
-      ]);
+      expect([(await row(Y)).availed, (await row(Y + 1)).availed]).toEqual([before.a.availed, before.b.availed]);
     });
 
     it('LV-5b: HR can approve a two-level leave without the manager only with an override and a reason, and it is audited', async () => {
@@ -1253,19 +1254,19 @@ describe('Leaves (e2e)', () => {
     it('LV-6: leave cannot start before the joining date', async () => {
       await prisma.user.update({
         where: { id: employeeId },
-        data: { joiningDate: new Date('2031-06-01T00:00:00.000Z') },
+        data: { joiningDate: new Date(`${offsetDate(offsetToWeekday(330, 1))}T00:00:00.000Z`) },
       });
       try {
         const refused = await apply(employeeToken, {
           leaveType: elLeaveTypeId,
-          startDate: '2031-05-05',
-          endDate: '2031-05-05',
+          startDate: offsetDate(offsetToWeekday(170, 1)),
+          endDate: offsetDate(offsetToWeekday(170, 1)),
         }).expect(400);
         expect(JSON.stringify(refused.body)).toContain('joining date');
         await apply(employeeToken, {
           leaveType: elLeaveTypeId,
-          startDate: '2031-06-03',
-          endDate: '2031-06-03',
+          startDate: offsetDate(offsetToWeekday(330, 1) + 1),
+          endDate: offsetDate(offsetToWeekday(330, 1) + 1),
         }).expect(201);
       } finally {
         await prisma.user.update({

@@ -378,6 +378,12 @@ describe('QA sheet fixes (e2e)', () => {
 
   describe('reports', () => {
     it('statutory returns and the journal answer without month/year (they default to last month)', async () => {
+      // Returns are available only while their module is switched on.
+      await prisma.statutoryConfigVersion.updateMany({ data: { isEnabled: true, effectiveFrom: '2025-04-01' } });
+      const on = { pfEnabled: true, esiEnabled: true, ptEnabled: true, lwfEnabled: true, bonusEnabled: true };
+      for (const { id } of await prisma.organization.findMany()) {
+        await prisma.payrollSettings.upsert({ where: { organizationId: id }, create: { organizationId: id, ...on }, update: on });
+      }
       for (const url of [
         '/reports/payroll/pf-ecr/preview',
         '/reports/payroll/esic-return/preview',

@@ -8,6 +8,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
+import { EmailService } from '../src/notifications/email.service';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 
@@ -49,6 +50,8 @@ describe('Letters (e2e)', () => {
       }),
     );
     await app.init();
+    // The test addresses are reserved ones the app refuses to mail, so sending is stubbed.
+    jest.spyOn(app.get(EmailService), 'send').mockResolvedValue({ dryRun: false });
     prisma = app.get(PrismaService);
 
     await request(app.getHttpServer()).post('/auth/register').send({
@@ -238,6 +241,7 @@ describe('Letters (e2e)', () => {
     expect(saved.body).toEqual({
       title: 'Saved Custom Title',
       body: 'This paragraph was saved as the employee-specific default.',
+      bodyHtml: 'This paragraph was saved as the employee-specific default.',
       isCustomized: true,
     });
 
@@ -249,6 +253,7 @@ describe('Letters (e2e)', () => {
     expect(content.body).toEqual({
       title: 'Saved Custom Title',
       body: 'This paragraph was saved as the employee-specific default.',
+      bodyHtml: '<p>This paragraph was saved as the employee-specific default.</p>',
       isCustomized: true,
     });
 
@@ -377,9 +382,9 @@ describe('Letters (e2e)', () => {
   it('the Increment (Revised CTC) letter is written from the revised salary structure, with no payroll run needed', async () => {
     // The employee has no processed payroll run in this spec; the old behaviour 400'd here.
     await request(app.getHttpServer())
-      .get(`/employees/${employeeId}/letters/incrementLetter/content`)
+      .get(`/employees/${employeeId}/letters/incrementLetter`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .expect(400); // no structure yet
+      .expect(400); // no structure yet: the letter itself cannot be produced
 
     await request(app.getHttpServer())
       .post(`/employee-salary/${employeeId}/structure`)
@@ -439,22 +444,13 @@ describe('Letters (e2e)', () => {
         .expect(403);
     });
 
-    it("the employee's own list shows it locked, with no restricted/accessEnabled fields", async () => {
+    it("the employee's own list does not include it", async () => {
       const res = await request(app.getHttpServer())
         .get(`/employees/${employeeId}/letters`)
         .set('Authorization', `Bearer ${employeeToken}`)
         .expect(200);
-      const row = (
-        res.body as {
-          key: string;
-          unlocked: boolean;
-          reason: string | null;
-          restricted?: boolean;
-        }[]
-      ).find((r) => r.key === 'warningLetter')!;
-      expect(row.unlocked).toBe(false);
-      expect(row.reason).toBe('Not yet made available to you — contact HR.');
-      expect(row.restricted).toBeUndefined();
+      // Only Admin / HR see a locked letter; an employee sees just the letters they can get.
+      expect((res.body as { key: string }[]).some((r) => r.key === 'warningLetter')).toBe(false);
     });
 
     it("HR/Admin's own list shows restricted/accessEnabled for it, unaffected by the employee-only gate", async () => {
@@ -494,6 +490,11 @@ describe('Letters (e2e)', () => {
     it('HR can revoke and re-grant a non-restricted key too — every letter is toggleable now, not just the disciplinary ones', async () => {
       // 'nda' rather than a hiring letter: those are blocked outright once the employee is leaving (see hiringLetterBlocked).
       // Visible by default with no grant row — same as any other non-restricted letter.
+      await request(app.getHttpServer())
+        .patch(`/employees/${employeeId}/letters/nda/access`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ enabled: true })
+        .expect(200);
       const before = await request(app.getHttpServer())
         .get(`/employees/${employeeId}/letters`)
         .set('Authorization', `Bearer ${employeeToken}`)
@@ -514,15 +515,8 @@ describe('Letters (e2e)', () => {
         .get(`/employees/${employeeId}/letters`)
         .set('Authorization', `Bearer ${employeeToken}`)
         .expect(200);
-      const row = (
-        revoked.body as {
-          key: string;
-          unlocked: boolean;
-          reason: string | null;
-        }[]
-      ).find((r) => r.key === 'nda')!;
-      expect(row.unlocked).toBe(false);
-      expect(row.reason).toBe('Not yet made available to you — contact HR.');
+      // A letter the employee cannot get is left off their list.
+      expect((revoked.body as { key: string }[]).some((r) => r.key === 'nda')).toBe(false);
 
       await request(app.getHttpServer())
         .get(`/employees/${employeeId}/letters/nda`)

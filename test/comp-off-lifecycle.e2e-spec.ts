@@ -182,7 +182,8 @@ describe('Comp-off balance across its whole life (e2e)', () => {
     });
   });
 
-  it('the audit query finds records that do not add up, and leaves them as they are', async () => {
+  // Runs only when AUDIT_SQL names the audit query file.
+  (process.env.AUDIT_SQL ? it : it.skip)('the audit query finds records that do not add up, and leaves them as they are', async () => {
     await reset();
     const mk = (data: object) => prisma.compOff.create({ data: { organizationId: org, employeeId: people.emp.id, earnedForDate: ymd(-20 - Math.floor(Math.random() * 500)), daysEarned: 1, ...data } as never });
     await mk({ status: 'APPROVED', daysAvailed: 2 });                                        // used more than earned

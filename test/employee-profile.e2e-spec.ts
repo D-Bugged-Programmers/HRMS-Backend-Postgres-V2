@@ -290,7 +290,9 @@ describe('Employee Rich Profile (e2e)', () => {
         .expect(400);
     });
 
-    it('profileCompleted flips true once all 9 required fields are present, and stays stamped', async () => {
+    it('profileCompleted flips true once the required fields are present, and stays stamped', async () => {
+      // Completion also needs a contact number and a profile photo on the employee record.
+      await prisma.user.update({ where: { id: empId }, data: { contactNumber: '9876500099', profileImage: 'e2e-photo.png' } });
       const res = await request(app.getHttpServer())
         .patch(`/employees/${empId}/personal-data`)
         .set('Authorization', `Bearer ${empToken}`)
@@ -319,6 +321,7 @@ describe('Employee Rich Profile (e2e)', () => {
             bankName: 'HDFC Bank',
             bankAccountNo: '123456789',
             bankIFSC: 'HDFC0001234',
+            panNumber: 'ABCDE1234F',
           },
         })
         .expect(200);
@@ -428,20 +431,29 @@ describe('Employee Rich Profile (e2e)', () => {
         create: { organizationId: emp.organizationId },
         update: {},
       });
+      // The dated statutory version decides over the settings row, so both are switched.
+      const setPfVersion = (isEnabled: boolean) =>
+        prisma.statutoryConfigVersion.updateMany({
+          where: { organizationId: emp.organizationId, module: 'PF', effectiveTo: null },
+          data: { isEnabled },
+        });
       await prisma.payrollSettings.updateMany({
         where: { organizationId: emp.organizationId },
         data: { pfEnabled: false },
       });
+      await setPfVersion(false);
       expect(await flags()).toEqual([false, false]);
       await prisma.payrollSettings.updateMany({
         where: { organizationId: emp.organizationId },
         data: { pfEnabled: true },
       });
+      await setPfVersion(true);
       expect(await flags()).toEqual([true, true]);
       await prisma.payrollSettings.updateMany({
         where: { organizationId: emp.organizationId },
         data: { pfEnabled: false },
       });
+      await setPfVersion(false);
     });
 
     it('EMPLOYEE is forbidden from full-profile, role-history, and employment-status-history', async () => {

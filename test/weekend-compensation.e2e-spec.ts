@@ -300,7 +300,7 @@ describe('Weekend work compensation (e2e)', () => {
     const sunday = await otFor('2026-09-20');
     await admin()
       .patch(`/overtime/${sunday.id}/review`)
-      .send({ status: 'REJECTED' })
+      .send({ status: 'REJECTED', comments: 'e2e' })
       .expect(200);
     await admin()
       .post('/comp-offs')

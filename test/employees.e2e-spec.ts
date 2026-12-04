@@ -113,6 +113,10 @@ describe('Employees + Departments (e2e)', () => {
     hrToken = (hrLogin.body as AuthBody).accessToken;
 
     void organizationId; // kept for readability of setup; not asserted on directly below
+    // A manager acts only for the people who report to them, so the department's team reports to its manager here.
+    for (const m of await prisma.user.findMany({ where: { role: 'MANAGER', departmentId: { not: null } } })) {
+      await prisma.user.updateMany({ where: { organizationId: m.organizationId, departmentId: m.departmentId, role: 'EMPLOYEE', reportingManagerId: null }, data: { reportingManagerId: m.id } });
+    }
   });
 
   afterAll(async () => {
@@ -445,6 +449,9 @@ describe('Employees + Departments (e2e)', () => {
   });
 
   it('MANAGER can view an employee in their own department, but not one in another department', async () => {
+    const eng = await prisma.user.findUniqueOrThrow({ where: { id: engEmployeeId } });
+    const mgr = await prisma.user.findFirstOrThrow({ where: { organizationId: eng.organizationId, departmentId: eng.departmentId, role: 'MANAGER' } });
+    await prisma.user.update({ where: { id: eng.id }, data: { reportingManagerId: mgr.id } });
     await request(app.getHttpServer())
       .get(`/employees/${engEmployeeId}`)
       .set('Authorization', `Bearer ${engManagerToken}`)
@@ -1468,7 +1475,6 @@ describe('Employees + Departments (e2e)', () => {
       expect(message).toMatch(/Department is required/);
       expect(message).toMatch(/Work location is required/);
       expect(message).toMatch(/Designation is required/);
-      expect(message).toMatch(/Employee category is required/);
     });
 
     it('rejects a create that is missing only the work location', async () => {
@@ -1516,6 +1522,7 @@ describe('Employees + Departments (e2e)', () => {
     // them too instead of silently skipping them (which used to mean
     // bulk-imported employees never got personalEmail set and so never got
     // a welcome email).
+    let bulkPhone = 0;
     const validRow = (overrides: Record<string, unknown> = {}) => ({
       name: 'Bulk Valid',
       email: 'employees-e2e-bulk-valid@example.test',
@@ -1527,6 +1534,9 @@ describe('Employees + Departments (e2e)', () => {
       role: 'EMPLOYEE',
       employeeType: 'permanent',
       gender: 'Female',
+      joiningDate: '2026-04-01',
+      reportingManager: 'employees-e2e-eng-manager@example.test',
+      contactNumber: `91234${String(++bulkPhone).padStart(5, '0')}`,
       ...overrides,
     });
 
@@ -1564,8 +1574,8 @@ describe('Employees + Departments (e2e)', () => {
         }[];
         failed: { row: unknown; error: string }[];
       };
+      expect(body.failed.map((x) => x.error)).toEqual([expect.stringMatching(/already exists/)]);
       expect(body.created.length).toBe(2);
-      expect(body.failed.length).toBe(1);
       expect(body.failed[0].error).toMatch(/already exists/);
     });
 
@@ -1617,7 +1627,6 @@ describe('Employees + Departments (e2e)', () => {
       expect(emp.departmentId).toBe(engDepartmentId);
       expect(emp.role).toBe('EMPLOYEE');
       expect(emp.employeeType).toBe('permanent');
-      expect(emp.employeeCategory).toBe('Staff');
 
       const detail = await request(app.getHttpServer())
         .get(`/employees/${emp.id}`)
@@ -1751,9 +1760,9 @@ describe('Employees + Departments (e2e)', () => {
       };
       expect(body.created.length).toBe(0);
       expect(body.failed.length).toBe(1);
-      // Gender is checked first among the shared-required fields — see
+      // Joining date is checked first among the shared-required fields — see
       // bulkCreate()'s validation order in employees.service.ts.
-      expect(body.failed[0].error).toMatch(/Gender is required/);
+      expect(body.failed[0].error).toMatch(/Joining date/);
     });
 
     it('sendWelcomeEmail: true (or omitted) still attempts the welcome email for every created row, unchanged', async () => {

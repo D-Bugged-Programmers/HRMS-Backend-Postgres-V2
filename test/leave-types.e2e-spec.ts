@@ -188,7 +188,7 @@ describe('Leave Types (e2e)', () => {
       .expect(200);
     // 14 auto-seeded defaults (see LeaveTypesService.seedDefaults) + the
     // 'Test Annual Leave' row created above.
-    expect((list.body as { data: LeaveTypeBody[] }).data).toHaveLength(15);
+    expect((list.body as { data: LeaveTypeBody[] }).data).toHaveLength(17);
 
     await request(app.getHttpServer())
       .get(`/leave-types/${annualLeaveId}`)

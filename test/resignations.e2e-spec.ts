@@ -152,7 +152,7 @@ describe('Resignations & exit lifecycle (e2e)', () => {
     await request(app.getHttpServer())
       .post('/resignations')
       .set('Authorization', `Bearer ${empToken}`)
-      .send({ requestedLwd: '2020-01-01' })
+      .send({ reason: 'e2e', requestedLwd: '2020-01-01' })
       .expect(400);
   });
 
@@ -171,7 +171,7 @@ describe('Resignations & exit lifecycle (e2e)', () => {
       const res = await request(app.getHttpServer())
         .post('/resignations')
         .set('Authorization', `Bearer ${empToken}`)
-        .send({ requestedLwd: dateOffset(10), noticePeriodDays: 5 })
+        .send({ reason: 'e2e', requestedLwd: dateOffset(10), noticePeriodDays: 5 })
         .expect(400);
       expect(
         JSON.stringify((res.body as { message: unknown }).message),
@@ -200,7 +200,7 @@ describe('Resignations & exit lifecycle (e2e)', () => {
     await request(app.getHttpServer())
       .post('/resignations')
       .set('Authorization', `Bearer ${empToken}`)
-      .send({ requestedLwd: dateOffset(50) })
+      .send({ reason: 'e2e', requestedLwd: dateOffset(50) })
       .expect(400);
 
     const timeline = await prisma.employeeTimeline.findMany({
@@ -299,7 +299,7 @@ describe('Resignations & exit lifecycle (e2e)', () => {
     await request(app.getHttpServer())
       .post('/resignations')
       .set('Authorization', `Bearer ${empToken}`)
-      .send({ requestedLwd: dateOffset(60) })
+      .send({ reason: 'e2e', requestedLwd: dateOffset(60) })
       .expect(400);
   });
 
@@ -430,6 +430,7 @@ describe('Resignations & exit lifecycle (e2e)', () => {
     await request(app.getHttpServer())
       .patch(`/offboarding/${id}/cancel`)
       .set('Authorization', `Bearer ${hrToken}`)
+      .send({ reason: 'e2e' })
       .expect(200);
     expect(
       (await prisma.user.findFirstOrThrow({ where: { id: emp2Id } }))
@@ -442,7 +443,7 @@ describe('Resignations & exit lifecycle (e2e)', () => {
     const sub = await request(app.getHttpServer())
       .post('/resignations')
       .set('Authorization', `Bearer ${emp2Token}`)
-      .send({ requestedLwd: dateOffset(40), noticePeriodDays: 30 })
+      .send({ reason: 'e2e', requestedLwd: dateOffset(40), noticePeriodDays: 30 })
       .expect(201);
     const rejected = await request(app.getHttpServer())
       .patch(`/resignations/${(sub.body as ResignationBody).id}/reject`)
@@ -455,7 +456,7 @@ describe('Resignations & exit lifecycle (e2e)', () => {
     const hrSub = await request(app.getHttpServer())
       .post('/resignations')
       .set('Authorization', `Bearer ${hrToken}`)
-      .send({ requestedLwd: dateOffset(40), noticePeriodDays: 30 })
+      .send({ reason: 'e2e', requestedLwd: dateOffset(40), noticePeriodDays: 30 })
       .expect(201);
     const hrResId = (hrSub.body as ResignationBody).id;
     await request(app.getHttpServer())
@@ -627,7 +628,7 @@ describe('Resignations & exit lifecycle (e2e)', () => {
       const submitted = await request(app.getHttpServer())
         .post('/resignations')
         .set('Authorization', `Bearer ${report.token}`)
-        .send({ requestedLwd: dateOffset(40), noticePeriodDays: 30 })
+        .send({ reason: 'e2e', requestedLwd: dateOffset(40), noticePeriodDays: 30 })
         .expect(201);
       const id = (submitted.body as ResignationBody).id;
 

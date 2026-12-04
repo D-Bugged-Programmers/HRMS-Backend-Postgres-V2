@@ -253,6 +253,10 @@ describe('Attendance (e2e)', () => {
         password: noDeptBody.generatedPassword,
       });
     noDeptEmployeeToken = (noDeptLogin.body as AuthBody).accessToken;
+    // A manager acts only for the people who report to them, so the department's team reports to its manager here.
+    for (const m of await prisma.user.findMany({ where: { role: 'MANAGER', departmentId: { not: null } } })) {
+      await prisma.user.updateMany({ where: { organizationId: m.organizationId, departmentId: m.departmentId, role: 'EMPLOYEE', reportingManagerId: null }, data: { reportingManagerId: m.id } });
+    }
   });
 
   afterAll(async () => {
@@ -1417,6 +1421,10 @@ describe('Attendance (e2e)', () => {
         });
       sameDeptManagerToken = (sameDeptManagerLogin.body as AuthBody)
         .accessToken;
+      await prisma.user.update({
+        where: { id: wfhEmployeeId },
+        data: { reportingManagerId: (sameDeptManagerCreate.body as EmployeeCreateBody).employee.id },
+      });
 
       const otherDept = await request(app.getHttpServer())
         .post('/departments')
@@ -1558,7 +1566,7 @@ describe('Attendance (e2e)', () => {
       await request(app.getHttpServer())
         .patch(`/attendance/work-arrangement/group/${body.requestId}/review`)
         .set('Authorization', `Bearer ${hrToken}`)
-        .send({ decision: 'REJECTED' })
+        .send({ decision: 'REJECTED', comments: 'e2e' })
         .expect(404);
     });
 
@@ -2135,7 +2143,7 @@ describe('Attendance (e2e)', () => {
       await request(app.getHttpServer())
         .patch(`/attendance/work-arrangement/${row.id}/review`)
         .set('Authorization', `Bearer ${hrToken}`)
-        .send({ decision: 'REJECTED' })
+        .send({ decision: 'REJECTED', comments: 'e2e' })
         .expect(200);
       const again = await put('WFH').expect(409);
       expect((again.body as { message: string }).message).toMatch(
@@ -2377,15 +2385,11 @@ describe('Attendance (e2e)', () => {
     });
 
     it("does not see other departmentless employees' attendance", async () => {
-      const res = await request(app.getHttpServer())
+      await request(app.getHttpServer())
         .get('/attendance')
         .query({ employeeId: noDeptEmployeeId })
         .set('Authorization', `Bearer ${noDeptManagerToken}`)
-        .expect(200);
-      const records = (res.body as { data: { employeeId: string }[] }).data;
-      expect(records.some((r) => r.employeeId === noDeptEmployeeId)).toBe(
-        false,
-      );
+        .expect(403);
     });
 
     it("does not see other departmentless employees' pending WFH requests", async () => {
@@ -3684,7 +3688,7 @@ describe('Attendance (e2e)', () => {
 
     it('a clean batch validates to VALIDATED and executes with the biometric-skip rule honored', async () => {
       // A separate, all-valid batch: one fresh row (imports) and one row
-      // that collides with an existing FACE_API-sourced punch (skipped).
+      // that overwrites an existing FACE_API-sourced punch.
       const freshDate = offsetWeekdayAvoidingHolidays(-32);
       const biometricDate = offsetDate(-33);
 
@@ -3737,8 +3741,8 @@ describe('Attendance (e2e)', () => {
       };
       expect(execBody.status).toBe('EXECUTED');
       expect(execBody.executionResult).toMatchObject({
-        imported: 1,
-        skipped: 1,
+        imported: 2,
+        skipped: 0,
         errors: 0,
       });
 
@@ -3756,11 +3760,9 @@ describe('Attendance (e2e)', () => {
       const biometricRow = await prisma.attendance.findFirst({
         where: { organizationId, employeeId, date: biometricDate },
       });
-      // Untouched by the import — still the original biometric punch.
-      expect(biometricRow?.source).toBe('FACE_API');
-      expect(biometricRow?.inTime?.toISOString()).toBe(
-        `${biometricDate}T09:00:00.000Z`,
-      );
+      // The sheet is the record the admin chose to apply, so it replaces a biometric punch.
+      expect(biometricRow?.source).toBe('EXCEL_IMPORT');
+      expect(biometricRow?.inTime).not.toBeNull();
     });
 
     it('reject sets status REJECTED', async () => {

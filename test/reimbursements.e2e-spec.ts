@@ -169,6 +169,10 @@ describe('Reimbursements (e2e)', () => {
       where: { email: { startsWith: 'reimb-e2e-' } },
       data: { joiningDate: new Date('2020-01-01T00:00:00.000Z') },
     });
+    // A manager acts only for the people who report to them, so the department's team reports to its manager here.
+    for (const m of await prisma.user.findMany({ where: { role: 'MANAGER', departmentId: { not: null } } })) {
+      await prisma.user.updateMany({ where: { organizationId: m.organizationId, departmentId: m.departmentId, role: 'EMPLOYEE', reportingManagerId: null }, data: { reportingManagerId: m.id } });
+    }
   });
 
   afterAll(async () => {
@@ -182,7 +186,7 @@ describe('Reimbursements (e2e)', () => {
     await request(app.getHttpServer())
       .post('/reimbursements')
       .set('Authorization', `Bearer ${employeeToken}`)
-      .send({ amount: 20000000, claimDate: '2026-06-10' })
+      .send({ category: 'OTHER', amount: 20000000, claimDate: '2026-06-10' })
       .expect(400);
   });
 
@@ -190,7 +194,7 @@ describe('Reimbursements (e2e)', () => {
     await request(app.getHttpServer())
       .post('/reimbursements')
       .set('Authorization', `Bearer ${employeeToken}`)
-      .send({ amount: 0, claimDate: '2026-06-10' })
+      .send({ category: 'OTHER', amount: 0, claimDate: '2026-06-10' })
       .expect(400);
   });
 
@@ -200,7 +204,7 @@ describe('Reimbursements (e2e)', () => {
     const res = await request(app.getHttpServer())
       .post('/reimbursements')
       .set('Authorization', `Bearer ${employeeToken}`)
-      .send({ amount: 1500, claimDate: '2026-06-10', description: 'Taxi' })
+      .send({ category: 'OTHER', amount: 1500, claimDate: '2026-06-10', description: 'Taxi' })
       .expect(201);
     const body = res.body as ReimbursementBody;
     claimId = body.id;
@@ -241,7 +245,7 @@ describe('Reimbursements (e2e)', () => {
     const created = await request(app.getHttpServer())
       .post('/reimbursements')
       .set('Authorization', `Bearer ${employeeToken}`)
-      .send({
+      .send({ category: 'OTHER',
         amount: 250,
         claimDate: '2026-06-12',
         receiptUrl: 'documents/some-org/receipt.pdf',
@@ -276,7 +280,7 @@ describe('Reimbursements (e2e)', () => {
     const res = await request(app.getHttpServer())
       .post('/reimbursements')
       .set('Authorization', `Bearer ${otherEmployeeToken}`)
-      .send({
+      .send({ category: 'OTHER',
         amount: 300,
         claimDate: '2026-06-10',
         description: 'Before joining',
@@ -287,7 +291,7 @@ describe('Reimbursements (e2e)', () => {
     await request(app.getHttpServer())
       .post('/reimbursements')
       .set('Authorization', `Bearer ${otherEmployeeToken}`)
-      .send({
+      .send({ category: 'OTHER',
         amount: 301,
         claimDate: '2026-06-20',
         description: 'On joining day',
@@ -392,7 +396,7 @@ describe('Reimbursements (e2e)', () => {
       const managerClaim = await request(app.getHttpServer())
         .post('/reimbursements')
         .set('Authorization', `Bearer ${managerToken}`)
-        .send({
+        .send({ category: 'OTHER',
           amount: 800,
           claimDate: '2026-06-12',
           description: 'Manager cab',
@@ -403,7 +407,7 @@ describe('Reimbursements (e2e)', () => {
       const deptEmpClaim = await request(app.getHttpServer())
         .post('/reimbursements')
         .set('Authorization', `Bearer ${deptEmployeeToken}`)
-        .send({
+        .send({ category: 'OTHER',
           amount: 600,
           claimDate: '2026-06-12',
           description: 'Dept employee lunch',

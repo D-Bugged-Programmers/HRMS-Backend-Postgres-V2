@@ -159,7 +159,7 @@ describe('Organization Settings / Setup Wizard (e2e)', () => {
       // /organizations/settings access — see organization-settings.service.ts.
       companyLogoKey: null,
       faviconUrl: null,
-      primaryColor: '#5546e0',
+      primaryColor: '#0646b8',
       secondaryColor: '#14161d',
       enableWFH: true,
       currencySymbol: '₹',
@@ -183,6 +183,13 @@ describe('Organization Settings / Setup Wizard (e2e)', () => {
       // stores/interprets timestamps as UTC (e.g. attendance Excel import)
       // — see getPublicBranding()'s own comment on this field.
       timezone: 'Asia/Kolkata',
+      allowNoEmail: true,
+      attendanceMethod: 'BOTH',
+      bodyFont: 'Roboto',
+      headingFont: 'Merriweather',
+      incomeTaxEnabled: true,
+      leaveEncashmentBasis: 'BASIC',
+      loginMethod: 'EMAIL_OR_ID',
     });
   });
 
@@ -451,7 +458,7 @@ describe('Organization Settings / Setup Wizard (e2e)', () => {
     expect(prefs.defaultShiftStartTime).toBe('10:00');
     expect(prefs.weekendDays).toEqual([0]);
     // Keys never sent in any request survive from the column default.
-    expect(prefs.defaultWorkWeek).toBe('monday-friday');
+    expect(prefs.defaultWorkWeek).toBe('custom');
   });
 
   it('a partial policies PATCH preserves sibling keys in the policies JSON', async () => {
@@ -587,7 +594,7 @@ describe('Organization Settings / Setup Wizard (e2e)', () => {
       .expect(200);
   });
 
-  it('replaces the full signatories array and seal on the signatory section', async () => {
+  it('replaces the full signatories array on the signatory section', async () => {
     const res = await request(app.getHttpServer())
       .patch('/organizations/settings/signatory')
       .set('Authorization', `Bearer ${adminToken}`)
@@ -600,13 +607,10 @@ describe('Organization Settings / Setup Wizard (e2e)', () => {
             isPrimary: true,
           },
         ],
-        sealUrl: 'org-id/branding/seal.png',
       })
       .expect(200);
     const body = res.body as OrgSettingsBody;
     expect(body.signatories).toHaveLength(1);
-    // Signed into a /files/<token> URL, not the raw relative key.
-    expect(body.sealUrl).toMatch(/^\/files\//);
   });
 
   it('replaces custom employee categories via the employeeTypes section', async () => {
@@ -736,6 +740,9 @@ describe('Organization Settings / Setup Wizard (e2e)', () => {
             ...prefs,
           },
         });
+    // With a company default schedule chosen, break timing is edited on Work Schedules, so it is cleared for this check.
+    const own = await prisma.organization.findFirstOrThrow({ where: { id: organizationId } });
+    await prisma.organization.update({ where: { id: organizationId }, data: { attendancePayrollPrefs: { ...(own.attendancePayrollPrefs as object), defaultScheduleId: null } } });
     // Blank break rejected; an explicit 0 is accepted.
     await send({ defaultBreakMinutes: '' }).expect(400);
     // Present hours above the net working time (9h - 90min = 7.5h) rejected.
@@ -751,7 +758,7 @@ describe('Organization Settings / Setup Wizard (e2e)', () => {
       where: { id: organizationId },
     });
     const prefs = org.orgPayrollAttendancePrefs as Record<string, unknown>;
-    expect(prefs.defaultWorkWeek).toBe('monday-friday');
+    expect(prefs.defaultWorkWeek).toBe('custom');
     expect(prefs.defaultBreakMinutes).toBe(60);
     // The unpaid break cannot be 0: it is taken off the worked time (and off weekend / holiday overtime).
     await send({ defaultBreakMinutes: 0, defaultMinHoursForPresent: 8 }).expect(

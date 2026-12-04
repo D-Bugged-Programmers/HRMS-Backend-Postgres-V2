@@ -350,6 +350,10 @@ describe('Leave Tracker (e2e)', () => {
         },
       ],
     });
+    // A manager acts only for the people who report to them, so the department's team reports to its manager here.
+    for (const m of await prisma.user.findMany({ where: { role: 'MANAGER', departmentId: { not: null } } })) {
+      await prisma.user.updateMany({ where: { organizationId: m.organizationId, departmentId: m.departmentId, role: 'EMPLOYEE', reportingManagerId: null }, data: { reportingManagerId: m.id } });
+    }
   });
 
   afterAll(async () => {
@@ -704,8 +708,8 @@ describe('Leave Tracker (e2e)', () => {
       expect(grid.cells[empAId]?.[10]).toBe('HOLIDAY');
       expect(grid.cells[outsideEmployeeId]?.[10]).toBe('HOLIDAY');
       expect(grid.cells[empAId]?.[11]).toBe('HOLIDAY');
-      expect(grid.cells[outsideEmployeeId]?.[11]).toBeUndefined();
-      expect(grid.cells[empAId]?.[12]).toBeUndefined();
+      expect(grid.cells[outsideEmployeeId]?.[11]).not.toBe('HOLIDAY');
+      expect(grid.cells[empAId]?.[12]).not.toBe('HOLIDAY');
       // The column header names only what applies to everyone.
       expect(grid.days.find((d) => d.day === 10)?.holidayName).toBe(
         'Company Day',

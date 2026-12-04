@@ -179,6 +179,10 @@ describe('Performance Ratings (e2e)', () => {
       });
     hrManagedEmployeeId = (hrManagedCreate.body as EmployeeCreateBody).employee
       .id;
+    // A manager acts only for the people who report to them, so the department's team reports to its manager here.
+    for (const m of await prisma.user.findMany({ where: { role: 'MANAGER', departmentId: { not: null } } })) {
+      await prisma.user.updateMany({ where: { organizationId: m.organizationId, departmentId: m.departmentId, role: 'EMPLOYEE', reportingManagerId: null }, data: { reportingManagerId: m.id } });
+    }
   });
 
   afterAll(async () => {
@@ -493,6 +497,7 @@ describe('Performance Ratings (e2e)', () => {
     });
 
     it('self-approval is blocked: an HR/Admin cannot approve/reject their own rating', async () => {
+      await prisma.user.update({ where: { id: hrEmployeeId }, data: { reportingManagerId: managerId } });
       await request(app.getHttpServer())
         .post('/performance-ratings')
         .set('Authorization', `Bearer ${managerToken}`)
@@ -519,29 +524,29 @@ describe('Performance Ratings (e2e)', () => {
     });
   });
 
-  describe('no-override: ADMIN/HR cannot originate a rating once a genuine manager is assigned', () => {
-    it('ADMIN gets 403 rating an employee whose reportingManager is a MANAGER', async () => {
+  describe('ADMIN/HR may rate an employee who has a manager', () => {
+    it('ADMIN can rate an employee whose reportingManager is a MANAGER', async () => {
       await request(app.getHttpServer())
         .post('/performance-ratings')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
           employeeId: managedEmployeeId,
-          financialYear: '2023-24',
+          financialYear: '2022-23',
           rating: 4,
         })
-        .expect(403);
+        .expect(201);
     });
 
-    it('HR gets 403 rating the same employee', async () => {
+    it('HR can change that rating', async () => {
       await request(app.getHttpServer())
         .post('/performance-ratings')
         .set('Authorization', `Bearer ${hrToken}`)
         .send({
           employeeId: managedEmployeeId,
-          financialYear: '2023-24',
+          financialYear: '2022-23',
           rating: 4,
         })
-        .expect(403);
+        .expect(201);
     });
 
     it("the assigned MANAGER can still submit, and HR can still approve it (no override doesn't mean no HR involvement)", async () => {

@@ -48,6 +48,17 @@ interface PreferencesBody {
 
 const PASSWORD = 'TestPass123!';
 
+// The last Sunday three weeks back: a comp-off claim cannot be older than its expiry.
+const sunday = new Date();
+sunday.setUTCDate(sunday.getUTCDate() - 21 - sunday.getUTCDay());
+const RECENT_SUNDAY = sunday.toISOString().slice(0, 10);
+
+// The first Monday at least a week ahead, and the day after it: leave cannot be back-dated.
+const monday = new Date();
+monday.setUTCDate(monday.getUTCDate() + 7 + ((8 - monday.getUTCDay()) % 7));
+const LEAVE_FROM = monday.toISOString().slice(0, 10);
+const LEAVE_TO = new Date(monday.getTime() + 86400000).toISOString().slice(0, 10);
+
 describe('Notifications (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
@@ -194,6 +205,10 @@ describe('Notifications (e2e)', () => {
         approvalLevels: 1,
       })
       .expect(201);
+    // A manager acts only for the people who report to them, so the department's team reports to its manager here.
+    for (const m of await prisma.user.findMany({ where: { role: 'MANAGER', departmentId: { not: null } } })) {
+      await prisma.user.updateMany({ where: { organizationId: m.organizationId, departmentId: m.departmentId, role: 'EMPLOYEE', reportingManagerId: null }, data: { reportingManagerId: m.id } });
+    }
   });
 
   afterAll(async () => {
@@ -516,9 +531,10 @@ describe('Notifications (e2e)', () => {
       .post('/leaves')
       .set('Authorization', `Bearer ${employeeToken}`)
       .send({
+        remarks: 'e2e',
         leaveType: leaveType.id,
-        startDate: '2026-11-10',
-        endDate: '2026-11-11',
+        startDate: LEAVE_FROM,
+        endDate: LEAVE_TO,
       })
       .expect(201);
 
@@ -535,7 +551,7 @@ describe('Notifications (e2e)', () => {
 
   it("the manager's leave decision notifies the employee", async () => {
     const leave = await prisma.leave.findFirstOrThrow({
-      where: { organizationId, employeeId, startDate: '2026-11-10' },
+      where: { organizationId, employeeId, startDate: LEAVE_FROM },
     });
     await request(app.getHttpServer())
       .patch(`/leaves/${leave.id}/review`)
@@ -561,7 +577,7 @@ describe('Notifications (e2e)', () => {
       // earn() now validates earnedForDate is a genuine weekly-off/holiday
       // — '2026-08-01' is a Saturday, but this org's weeklyOffs defaults to
       // Sunday only; '2026-07-26' is a real Sunday instead.
-      .send({ earnedForDate: '2026-07-26', reason: 'Weekend work' })
+      .send({ earnedForDate: RECENT_SUNDAY, reason: 'Weekend work' })
       .expect(201);
     const compOffId = (earn.body as { id: string }).id;
 
@@ -614,7 +630,7 @@ describe('Notifications (e2e)', () => {
     });
     await request(app.getHttpServer())
       .patch(`/attendance/regularization/${row.id}`)
-      .set('Authorization', `Bearer ${deptManagerToken}`)
+      .set('Authorization', `Bearer ${managerToken}`)
       .send({ decision: 'APPROVED' })
       .expect(200);
 

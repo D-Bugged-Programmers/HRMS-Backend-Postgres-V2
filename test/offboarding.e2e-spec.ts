@@ -353,6 +353,7 @@ describe('Offboarding (e2e)', () => {
     const res = await request(app.getHttpServer())
       .patch(`/offboarding/${otherCaseId}/cancel`)
       .set('Authorization', `Bearer ${hrToken}`)
+      .send({ reason: 'e2e' })
       .expect(200);
     expect((res.body as OffboardingBody).status).toBe('CANCELLED');
   });

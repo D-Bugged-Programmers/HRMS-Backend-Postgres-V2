@@ -222,6 +222,7 @@ describe('Approval Delegation (e2e)', () => {
       .post('/leaves')
       .set('Authorization', `Bearer ${employeeToken}`)
       .send({
+        remarks: 'e2e',
         leaveType: leaveType.id,
         startDate: offsetDate(mondayOffset(10) + 0),
         endDate: offsetDate(mondayOffset(10) + 1),
@@ -244,6 +245,7 @@ describe('Approval Delegation (e2e)', () => {
       .post('/leaves')
       .set('Authorization', `Bearer ${employeeToken}`)
       .send({
+        remarks: 'e2e',
         leaveType: leaveType.id,
         startDate: offsetDate(mondayOffset(10) + 7),
         endDate: offsetDate(mondayOffset(10) + 8),
@@ -277,6 +279,7 @@ describe('Approval Delegation (e2e)', () => {
       .post('/leaves')
       .set('Authorization', `Bearer ${employeeToken}`)
       .send({
+        remarks: 'e2e',
         leaveType: leaveType.id,
         startDate: offsetDate(mondayOffset(10) + 14),
         endDate: offsetDate(mondayOffset(10) + 15),
@@ -358,6 +361,7 @@ describe('Approval Delegation (e2e)', () => {
       .post('/leaves')
       .set('Authorization', `Bearer ${employeeToken}`)
       .send({
+        remarks: 'e2e',
         leaveType: leaveType.id,
         startDate: offsetDate(mondayOffset(10) + 21),
         endDate: offsetDate(mondayOffset(10) + 22),
@@ -385,6 +389,7 @@ describe('Approval Delegation (e2e)', () => {
       .post('/leaves')
       .set('Authorization', `Bearer ${employeeToken}`)
       .send({
+        remarks: 'e2e',
         leaveType: leaveType.id,
         startDate: offsetDate(mondayOffset(10) + 28),
         endDate: offsetDate(mondayOffset(10) + 29),

@@ -206,7 +206,7 @@ describe('Leave year (e2e)', () => {
     request(app.getHttpServer())
       .post('/leaves')
       .set('Authorization', `Bearer ${token}`)
-      .send(body);
+      .send({ remarks: 'e2e', ...body });
   const row = (year: number) =>
     prisma.leaveBalance.findFirst({
       where: { employeeId, leaveTypeId: elLeaveTypeId, year },
@@ -286,14 +286,14 @@ describe('Leave year (e2e)', () => {
     });
     expect(body.nextYear.start).toBe(ymd(anchor, 4, 1));
     expect(body.leavesRefiled).toBe(1);
-    // 24 days a year over 15 months = 30.
-    expect(body.topUps.some((t) => t.from === 24 && t.to === 30)).toBe(true);
+    // A type that is not prorated stays at its quota, even in the 15-month year.
+    expect(body.topUps.some((t) => t.to > 24)).toBe(false);
     const org = await prisma.organization.findFirstOrThrow({});
     expect(org.leaveYearStartMonth).toBe(1);
     expect((await row(todayYear))?.credited).toBe(24);
   });
 
-  it('the move: the current year is extended and topped up, the February leave is re-filed into it', async () => {
+  it('the move: the current year is extended, the February leave is re-filed into it', async () => {
     await transition(adminToken, { startMonth: 4 }).expect(201);
     const org = await prisma.organization.findFirstOrThrow({});
     expect([org.leaveYearStartMonth, org.leaveYearAnchorYear]).toEqual([
@@ -302,7 +302,7 @@ describe('Leave year (e2e)', () => {
     ]);
 
     const ext = await row(todayYear);
-    expect(ext?.credited).toBe(30);
+    expect(ext?.credited).toBe(24);
     expect(ext?.pending).toBe(2); // the February leave, now in the extended year
     expect((await row(anchor))?.pending).toBe(0);
     const leave = await prisma.leave.findUniqueOrThrow({

@@ -132,6 +132,10 @@ describe('Comp-Offs (e2e)', () => {
       where: { email: { startsWith: 'compoffs-e2e-' } },
       data: { joiningDate: new Date('2020-01-01T00:00:00.000Z') },
     });
+    // A manager acts only for the people who report to them, so the department's team reports to its manager here.
+    for (const m of await prisma.user.findMany({ where: { role: 'MANAGER', departmentId: { not: null } } })) {
+      await prisma.user.updateMany({ where: { organizationId: m.organizationId, departmentId: m.departmentId, role: 'EMPLOYEE', reportingManagerId: null }, data: { reportingManagerId: m.id } });
+    }
   });
 
   afterAll(async () => {
@@ -549,8 +553,8 @@ describe('Comp-Offs (e2e)', () => {
   });
 
   it('previews the days of several dates, then earns one request per date in one call', async () => {
-    const sunday1 = pastDate(20);
-    const sunday2 = pastDate(21);
+    const sunday1 = pastDate(8);
+    const sunday2 = pastDate(9);
     const monday = new Date(`${sunday1}T00:00:00.000Z`);
     monday.setUTCDate(monday.getUTCDate() + 1);
     const workingDay = monday.toISOString().slice(0, 10);

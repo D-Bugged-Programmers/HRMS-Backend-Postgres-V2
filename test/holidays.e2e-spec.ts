@@ -88,10 +88,10 @@ describe('Holidays (e2e)', () => {
     const res = await request(app.getHttpServer())
       .post('/holidays')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ name: 'Diwali', date: '2026-11-08', type: 'NATIONAL' })
+      .send({ name: 'Diwali', date: '2027-11-08', type: 'NATIONAL' })
       .expect(201);
     const body = res.body as HolidayBody;
-    expect(body.year).toBe(2026);
+    expect(body.year).toBe(2027);
     holidayId = body.id;
   });
 
@@ -99,7 +99,7 @@ describe('Holidays (e2e)', () => {
     await request(app.getHttpServer())
       .post('/holidays')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ name: 'Diwali', date: '2026-11-08' })
+      .send({ name: 'Diwali', date: '2027-11-08' })
       .expect(409);
   });
 
@@ -114,7 +114,7 @@ describe('Holidays (e2e)', () => {
   it('any authenticated caller can list holidays', async () => {
     const res = await request(app.getHttpServer())
       .get('/holidays')
-      .query({ year: 2026 })
+      .query({ year: 2027 })
       .set('Authorization', `Bearer ${employeeToken}`)
       .expect(200);
     // Holiday Calendar starts empty for a new org (holidays are no longer
@@ -254,13 +254,12 @@ describe('Holidays (e2e)', () => {
     expect(body.attendance.warning).toBeNull();
     expect(await statusOn(day)).toBe('HOLIDAY');
 
-    // Deleted again: the day goes back to Absent.
-    const removed = await request(app.getHttpServer())
+    // A past holiday is read-only: it cannot be deleted, so the day stays a holiday.
+    await request(app.getHttpServer())
       .delete(`/holidays/${body.id}`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .expect(200);
-    expect((removed.body as { attendance: { updated: number } }).attendance.updated).toBeGreaterThanOrEqual(1);
-    expect(await statusOn(day)).toBe('ABSENT');
+      .expect(400);
+    expect(await statusOn(day)).toBe('HOLIDAY');
 
     // Payroll for that month is locked: the holiday is saved, attendance is left as it was, and a warning names the person.
     await prisma.payrollRun.create({
@@ -321,18 +320,15 @@ describe('Holidays (e2e)', () => {
       .send({ name: 'Late Holiday On Import', date, type: 'COMPANY' })
       .expect(201);
     const body = created.body as HolidayBody & { attendance: { updated: number } };
-    expect(body.attendance.updated).toBe(1);
-    const asHoliday = await row();
-    expect(asHoliday.status).toBe('HOLIDAY');
-    // The imported times stay.
-    expect(asHoliday.inTime?.toISOString()).toBe(inTime.toISOString());
-    expect(asHoliday.outTime?.toISOString()).toBe(outTime.toISOString());
+    // A day actually worked on a holiday stays Present with its times, so nothing changes.
+    expect(body.attendance.updated).toBe(0);
+    const asWorked = await row();
+    expect(asWorked.status).toBe('PRESENT');
+    expect(asWorked.inTime?.toISOString()).toBe(inTime.toISOString());
+    expect(asWorked.outTime?.toISOString()).toBe(outTime.toISOString());
 
-    await request(app.getHttpServer())
-      .delete(`/holidays/${body.id}`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .expect(200);
-    expect((await row()).status).toBe('PRESENT');
+    // Removed directly (a past holiday is read-only): late and early-out are never set on a holiday.
+    await prisma.holiday.delete({ where: { id: body.id } });
 
     // A shift rule that moves the day to 11:30-20:30 makes the same imported times early (a rule is laid over a department's shift).
     const dept = await prisma.department.create({

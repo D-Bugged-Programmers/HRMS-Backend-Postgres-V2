@@ -153,7 +153,8 @@ describe('Scheduled reminders (e2e)', () => {
 
     await prisma.statutoryConfigVersion.updateMany({
       where: { organizationId, module: 'PF' },
-      data: { isEnabled: true },
+      // In force before the reminder date asked about below.
+      data: { isEnabled: true, effectiveFrom: '2026-04-01' },
     });
     const sent = await service.remindForOrg(organizationId, '2026-11-10');
     expect(sent).toBe(2); // HR + admin

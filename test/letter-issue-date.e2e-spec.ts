@@ -104,7 +104,7 @@ describe("Letter issue date in the organisation's time zone (e2e)", () => {
     const saved = await row();
     // The saved value is the real moment, not a day moved into the zone.
     expect(Math.abs(saved.issuedAt.getTime() - Date.parse(moment))).toBeLessThan(60_000);
-    expect(saved.documentNumber).toContain(`/${day.slice(0, 4)}/`);
+    expect(saved.documentNumber).toContain(`_${day.slice(0, 4)}-`);
 
     expect(await listed('admin')).toBe(day);
     expect(await listed('emp')).toBe(day);

@@ -224,6 +224,7 @@ describe('Dashboard (e2e)', () => {
       .post('/leaves')
       .set('Authorization', `Bearer ${employeeToken}`)
       .send({
+        remarks: 'e2e',
         leaveType: leaveTypeId,
         startDate: offsetDate(mondayOffset(10) + 0),
         endDate: offsetDate(mondayOffset(10) + 1),
@@ -239,7 +240,7 @@ describe('Dashboard (e2e)', () => {
     await request(app.getHttpServer())
       .post('/reimbursements')
       .set('Authorization', `Bearer ${employeeToken}`)
-      .send({ amount: 1000, claimDate: '2026-06-01' })
+      .send({ category: 'OTHER', amount: 1000, claimDate: '2026-06-01' })
       .expect(201);
   });
 
@@ -511,6 +512,7 @@ describe('Dashboard (e2e)', () => {
         email: 'dash-team-member@example.test',
         joiningDate: '2026-01-01',
         departmentId: manager.departmentId,
+        reportingManagerId: manager.id,
       })
       .expect(201);
     const memberId = (created.body as { employee: { id: string } }).employee.id;
