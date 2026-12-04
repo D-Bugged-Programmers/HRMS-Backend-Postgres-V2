@@ -1645,7 +1645,8 @@ export class EmployeesService {
       const statusOnly =
         touchedFields.length > 0 &&
         touchedFields.every(
-          (k) => k === 'employmentStatus' || k === 'isActive',
+          // employmentStatusKey is filled in by applyChosenStatus whenever the status changes.
+          (k) => k === 'employmentStatus' || k === 'employmentStatusKey' || k === 'isActive',
         );
       const isReactivationOnly =
         touchedFields.length === 1 &&
