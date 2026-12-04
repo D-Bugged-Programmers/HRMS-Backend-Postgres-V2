@@ -7,7 +7,7 @@
 // the end of the company's leave year.
 // Important: respects the org-wide carry-forward/encashment switches; unlimited, no-allocation and comp-off types
 // never lapse; the title carries the date so a re-run the same day is a no-op.
-import { keepModuleEnabled } from '../module-access/module-gate';
+import { compOffOn, keepModuleEnabled } from '../module-access/module-gate';
 import { getLeaveYearConfig } from '../leave-balances/leave-year-config';
 import {
   currentLeaveYear,
@@ -186,7 +186,7 @@ export class LeaveExpiryReminderService {
 
     // Comp-off about to expire (in the next 7 days) with days still unused: added to the same message.
     const weekAhead = new Date(new Date(`${today}T00:00:00.000Z`).getTime() + 7 * 86400000).toISOString().slice(0, 10);
-    const expiringCompOffs = await this.scopedPrisma.compOff.findMany({
+    const expiringCompOffs = !(await compOffOn(organizationId)) ? [] : await this.scopedPrisma.compOff.findMany({
       where: {
         organizationId,
         status: { in: [CompOffStatus.APPROVED, CompOffStatus.PARTIALLY_AVAILED] },

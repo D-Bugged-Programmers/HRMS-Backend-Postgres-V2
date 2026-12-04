@@ -30,6 +30,7 @@ import { ReminderNotifier, ReminderUser } from './reminder-notifier.service';
 import { isEscalationDue } from './reminder-dates';
 import { formatDateDisplay } from '../payroll/format-date';
 import { dateStrInOrgTz } from '../common/org-date';
+import { formatHours } from '../common/format-hours';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_LISTED = 5;
@@ -298,7 +299,7 @@ export class ApprovalEscalationService {
     // Overtime of people who are no longer eligible is not offered for approval, so nobody is chased for it.
     const notEligible = new Set(overtime.length ? await notEligibleOvertimeIds(p, organizationId) : []);
     for (const o of overtime.filter((x: { id: string }) => !notEligible.has(x.id)))
-      add('OVERTIME', o.employee, `Overtime (${o.hours}h)`, o.createdAt);
+      add('OVERTIME', o.employee, `Overtime (${formatHours(o.hours)})`, o.createdAt);
     for (const c of compOffs)
       add(
         'COMP_OFF',
