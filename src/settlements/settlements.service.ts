@@ -358,6 +358,13 @@ export class SettlementsService {
       );
     }
 
+    const adjustmentAmount = dto.adjustmentAmount ?? 0;
+    if (adjustmentAmount !== 0 && !dto.adjustmentReason?.trim()) {
+      throw new BadRequestException(
+        'Say what the adjustment is for (adjustmentReason).',
+      );
+    }
+
     const basicMonthly =
       await this.employeeSalaryComponentsService.getCurrentMonthlyValue(
         dto.employeeId,
@@ -534,7 +541,8 @@ export class SettlementsService {
       leaveEncashmentAmount -
       leaveEncashmentExempt +
       noticePayAmount +
-      gratuity.taxable;
+      gratuity.taxable +
+      adjustmentAmount;
     // HR's own bonus figure (0 included) wins; otherwise the statutory bonus due on exit is worked out below.
     let bonusResolved = dto.bonusAmount ?? 0;
     let calc = await calculateExitMonth(taxableBase + bonusResolved);
@@ -639,6 +647,20 @@ export class SettlementsService {
             })),
           };
 
+    // A deduction is a reduction of taxable pay, so it cannot be more than the taxable pay this settlement has.
+    if (adjustmentAmount < 0) {
+      const monthTaxable = monthAlreadyPaid
+        ? 0
+        : calc.earnings
+            .filter((e) => e.taxable !== false)
+            .reduce((sum, e) => sum + e.amount, 0);
+      if (monthTaxable + taxableBase + bonusResolved < 0) {
+        throw new BadRequestException(
+          'The adjustment deducts more than the taxable pay in this settlement. Reduce it, or use Recoveries.',
+        );
+      }
+    }
+
     const gratuityAmount = gratuity.amount;
 
     const reimbursementAmount = await this.sumApprovedReimbursements(
@@ -658,7 +680,8 @@ export class SettlementsService {
       bonusAmount +
       noticePayAmount +
       gratuityAmount +
-      reimbursementAmount;
+      reimbursementAmount +
+      adjustmentAmount;
     const otherDeductions =
       recoveriesAmount + noticePeriodRecovery + settlementTds;
     // The loan balance is recovered in full unless HR allowed a partial recovery: then it is limited to what is left
@@ -804,6 +827,9 @@ export class SettlementsService {
       recoveriesReason:
         recoveriesAmount > 0 ? dto.recoveriesReason?.trim() : null,
       loanBalanceUnrecovered,
+      adjustmentAmount,
+      adjustmentReason:
+        adjustmentAmount !== 0 ? dto.adjustmentReason?.trim() : null,
       gratuityAmount,
       gratuityTaxableAmount: gratuity.taxable,
       reimbursementAmount,
@@ -1591,6 +1617,15 @@ export class SettlementsService {
         code: 'BONUS',
         name: 'Bonus',
         amount: settlement.bonusAmount,
+        taxable: true,
+      });
+    }
+    // Negative for a deduction, so taxable gross (and Form 16) come down with it.
+    if ((settlement.adjustmentAmount ?? 0) !== 0) {
+      earnings.push({
+        code: 'ADJUSTMENT',
+        name: 'Settlement Adjustment',
+        amount: settlement.adjustmentAmount,
         taxable: true,
       });
     }

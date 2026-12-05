@@ -11,6 +11,7 @@ import { ModuleAccessService } from '../module-access/module-access.service';
 import { resolveAttendanceRules, type AttendanceRules } from './attendance-rules';
 import { keepModuleEnabled } from '../module-access/module-gate';
 import { LEAVE_TYPE_CODES } from '../common/reserved-codes';
+import { MarkAbsentDto } from './dto/mark-absent.dto';
 import { BulkManualPunchDto } from './dto/bulk-manual-punch.dto';
 import { MAX_BULK_MANUAL_PUNCHES, runInBatches } from './manual-punch-batch';
 import { holidayInEffect } from '../holidays/holiday-in-effect';
@@ -760,7 +761,7 @@ export class AttendanceService {
     // Marked always-present: a working day with no approved leave is Present, never Absent, and - with no punches - shows the
     // person's own shift timings. A day of approved leave stays leave (balance and pay follow the normal leave rules). A real punch keeps its times. Weekly offs and holidays stay as the schedule says.
     let autoPresent = false;
-    if (alwaysPresentApplies(employee, dateStr, status)) {
+    if (!existing?.absentReason && alwaysPresentApplies(employee, dateStr, status)) {
       autoPresent = true;
       status = AttendanceStatus.PRESENT;
       isLate = false;
@@ -1018,6 +1019,21 @@ export class AttendanceService {
         : AttendanceStatus.ABSENT;
     }
 
+    // A manual punch HR marked as a half day stays one. The latest manual entry for those times decides, so a later full-day
+    // entry replaces it.
+    if (params.inTime && params.outTime) {
+      const manual = await db.punch.findFirst({
+        where: { organizationId, employeeId, source: PunchSource.MANUAL, punchTime: { gte: params.inTime, lte: params.outTime } },
+        orderBy: { createdAt: 'desc' },
+        select: { halfDay: true },
+      });
+      if (manual?.halfDay) {
+        status = AttendanceStatus.HALF_DAY;
+        isLate = false;
+        isEarlyOut = false;
+      }
+    }
+
     // Overrides, in priority order: a holiday wins even over an approved-leave-derived status. A weekly off with nothing
     // worked (no punch, a stray single punch, or too little time) stays a Weekly Off; a day actually worked on it shows
     // Present or Half Day, keeps its times and raises Weekend overtime (suggestOvertimeFromPunchOut), and approved leave
@@ -1047,6 +1063,20 @@ export class AttendanceService {
       }
       isLate = false;
       isEarlyOut = false;
+    }
+
+    // A day HR marked Absent stays Absent, unless the calendar or an approved leave now says it was not a working day.
+    if (status === AttendanceStatus.PRESENT || status === AttendanceStatus.HALF_DAY || status === AttendanceStatus.INCOMPLETE || status === AttendanceStatus.ABSENT) {
+      const marked = await db.attendance.findFirst({
+        where: { organizationId, employeeId, date: dateStr, absentReason: { not: null } },
+        select: { absentReason: true },
+      });
+      if (marked?.absentReason) {
+        status = AttendanceStatus.ABSENT;
+        workDurationMinutes = 0;
+        isLate = false;
+        isEarlyOut = false;
+      }
     }
 
     // A flexible shift has no start or end to be late for or to leave before.
@@ -1940,6 +1970,7 @@ export class AttendanceService {
         employeeId: user.id,
         punchTime,
         source: PunchSource.MANUAL,
+        halfDay: dto.halfDay === true,
         location: dto.location ?? null,
         latitude: dto.latitude ?? null,
         longitude: dto.longitude ?? null,
@@ -1954,6 +1985,7 @@ export class AttendanceService {
             employeeId: user.id,
             punchTime: outPunchTime,
             source: PunchSource.MANUAL,
+            halfDay: dto.halfDay === true,
             location: dto.location ?? null,
             latitude: dto.latitude ?? null,
             longitude: dto.longitude ?? null,
@@ -1968,6 +2000,11 @@ export class AttendanceService {
       }
     }
 
+    // The punch replaces an Absent mark made earlier for this day.
+    await this.scopedPrisma.attendance.updateMany({
+      where: { organizationId, employeeId: user.id, date: attendanceDate, absentReason: { not: null } },
+      data: { absentReason: null },
+    });
     const attendance = await this.recalculateAttendanceForDay(
       this.scopedPrisma,
       user.id,
@@ -1988,6 +2025,7 @@ export class AttendanceService {
         punchTime: punchTime.toISOString(),
         ...(outPunch && { outPunchTime: outPunch.punchTime.toISOString() }),
         attendanceDate,
+        ...(dto.halfDay && { halfDay: true }),
         attendanceId: attendance?.id ?? null,
       },
     });
@@ -2023,6 +2061,7 @@ export class AttendanceService {
           employeeId: job.employeeId,
           punchTime: job.punchTime,
           outPunchTime: job.outPunchTime,
+          ...(job.halfDay && { halfDay: true }),
           ...(dto.location ? { location: dto.location } : {}),
         },
         organizationId,
@@ -2048,6 +2087,71 @@ export class AttendanceService {
       failed: failures.length,
       failures,
     };
+  }
+
+  // HR marks days Absent by hand. Each person-day passes the same rules as a manual punch; a holiday, weekly off or day of
+  // approved leave is refused (none of them is a day the person was due to work).
+  private async markAbsent(employeeId: string, date: string, reason: string, organizationId: string, actorId: string) {
+    const user = await this.scopedPrisma.user.findFirst({ where: { id: employeeId, organizationId }, include: { department: true, workSchedule: true } });
+    if (!user) throw new NotFoundException('Employee not found.');
+    if (!user.isActive) throw new BadRequestException('This employee is inactive. Attendance cannot be added for an inactive employee.');
+    if (date > todayInOrgTz(await this.getOrgTimezone(organizationId))) throw new BadRequestException('A future day cannot be marked absent.');
+    if (date < utcDateStrOf(user.joiningDate)) {
+      throw new BadRequestException(`The date ${dmyText(date)} is before this employee's joining date (${dmyText(utcDateStrOf(user.joiningDate))}).`);
+    }
+    if (!isEmployedOn(user.exitDate, date)) {
+      throw new BadRequestException(`The date ${dmyText(date)} is after this employee's last working day (${dmyText(user.exitDate!)}).`);
+    }
+    const actor = await this.scopedPrisma.user.findFirst({ where: { id: actorId, organizationId }, select: { role: true } });
+    const windowStart = await this.manualPunchWindowStart(organizationId, actor?.role);
+    if (windowStart && date < windowStart) {
+      throw new BadRequestException(this.manualPunchWindowMessage(windowStart, (await this.getAttendanceRules(organizationId)).manualPunchWindowDays));
+    }
+    await assertPayrollPeriodUnlocked(this.scopedPrisma, organizationId, user.id, date);
+    const [holiday, leave, shiftConfig] = await Promise.all([
+      this.scopedPrisma.holiday.findFirst({
+        where: { organizationId, AND: [holidayInEffect], date, OR: [{ departmentId: null }, ...(user.departmentId ? [{ departmentId: user.departmentId }] : [])] },
+      }),
+      this.scopedPrisma.leave.findFirst({ where: { organizationId, employeeId, status: LeaveStatus.APPROVED, startDate: { lte: date }, endDate: { gte: date } } }),
+      this.resolveEmployeeShiftConfig(user.id, organizationId),
+    ]);
+    if (holiday || isWeeklyOff(date, shiftConfig.weeklyOffs)) {
+      throw new BadRequestException(`${dmyText(date)} is a ${holiday ? 'holiday' : 'weekly off'} for this employee, so it cannot be marked absent.`);
+    }
+    if (leave) throw new BadRequestException(`There is approved leave on ${dmyText(date)}. Cancel the leave first.`);
+
+    const absent = { status: AttendanceStatus.ABSENT, workDurationMinutes: 0, isLate: false, isEarlyOut: false, absentReason: reason };
+    const existing = await this.scopedPrisma.attendance.findFirst({ where: { organizationId, employeeId, date } });
+    if (existing) {
+      await this.scopedPrisma.attendance.updateMany({ where: { id: existing.id, organizationId }, data: absent });
+    } else {
+      await this.scopedPrisma.attendance.create({ data: { organizationId, employeeId, date, departmentId: user.departmentId, ...absent } });
+    }
+    const attendance = await this.recalculateAttendanceForDay(this.scopedPrisma, user.id, date, organizationId);
+    await this.auditLogService.log({
+      actorId,
+      action: 'ATTENDANCE_MARKED_ABSENT',
+      module: 'ATTENDANCE',
+      organizationId,
+      targetId: attendance.id,
+      details: { employeeId, attendanceDate: date, reason, previousStatus: existing?.status ?? null },
+    });
+  }
+
+  async markAbsentBulk(dto: MarkAbsentDto, organizationId: string, actorId: string) {
+    const jobs = dto.employeeIds.flatMap((employeeId) => dto.dates.map((date) => ({ employeeId, date })));
+    if (jobs.length > MAX_BULK_MANUAL_PUNCHES) {
+      throw new BadRequestException(`That is ${jobs.length} days in one go. The most one request can mark is ${MAX_BULK_MANUAL_PUNCHES} (people × days); please split it.`);
+    }
+    const people = await this.scopedPrisma.user.findMany({ where: { id: { in: dto.employeeIds }, organizationId }, select: { id: true, name: true, employeeId: true } });
+    const byId = new Map(people.map((p) => [p.id, p]));
+    const outcomes = await runInBatches(jobs, (job) => this.markAbsent(job.employeeId, job.date, dto.reason.trim(), organizationId, actorId));
+    const failures = outcomes.flatMap((o, i) =>
+      o.ok
+        ? []
+        : [{ employeeId: jobs[i].employeeId, employeeName: byId.get(jobs[i].employeeId)?.name ?? null, employeeCode: byId.get(jobs[i].employeeId)?.employeeId ?? null, punchTime: `${jobs[i].date}T12:00:00.000Z`, message: o.message }],
+    );
+    return { total: jobs.length, succeeded: jobs.length - failures.length, failed: failures.length, failures };
   }
 
   async selfPunch(dto: SelfPunchDto, actor: Actor, organizationId: string) {
@@ -4472,6 +4576,7 @@ export class AttendanceService {
             source,
             isLate,
             isEarlyOut,
+            absentReason: null,
           }),
         },
       });
@@ -5110,6 +5215,7 @@ export class AttendanceService {
       data.isLate = outcome.isLate;
       data.isEarlyOut = outcome.isEarlyOut;
       data.source = AttendanceSource.REGULARIZED;
+      data.absentReason = null;
     }
 
     // Guarded compare-and-swap: `regularization` is a JSON blob (not a
@@ -5791,6 +5897,9 @@ export class AttendanceService {
           orgPrefs,
           org?.timezone ?? DEFAULT_ORG_TIMEZONE,
         );
+        if (existing?.absentReason) {
+          await this.scopedPrisma.attendance.updateMany({ where: { id: existing.id, organizationId }, data: { absentReason: null } });
+        }
         // Same status/duration rules as punch-derived attendance
         // (shift thresholds, break, holiday, leave, weekly-off) — holiday/
         // approvedLeave come from the whole-file prefetch above instead of
@@ -6919,6 +7028,7 @@ export class AttendanceService {
           isLate: outcome.isLate,
           isEarlyOut: outcome.isEarlyOut,
           source: AttendanceSource.REGULARIZED,
+          absentReason: null,
         };
 
         // Same compare-and-swap guarantee as reviewRegularization — a

@@ -20,6 +20,7 @@ import { Throttle } from '@nestjs/throttler';
 import { Role, User } from '@prisma/client';
 import { AttendanceService } from './attendance.service';
 import { IngestPunchDto } from './dto/ingest-punch.dto';
+import { MarkAbsentDto } from './dto/mark-absent.dto';
 import { BulkManualPunchDto } from './dto/bulk-manual-punch.dto';
 import { ManualPunchDto } from './dto/manual-punch.dto';
 import { SelfPunchDto } from './dto/self-punch.dto';
@@ -89,6 +90,15 @@ export class AttendanceController {
       caller.organizationId,
       caller.id,
     );
+  }
+
+  // Marks days Absent by hand (a reason is required).
+  @Post('punch/manual/absent')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  @ApiBearerAuth('access-token')
+  markAbsent(@Body() dto: MarkAbsentDto, @CurrentUser() caller: Caller) {
+    return this.attendanceService.markAbsentBulk(dto, caller.organizationId, caller.id);
   }
 
   // No @Roles() — any authenticated caller punches for themselves only.

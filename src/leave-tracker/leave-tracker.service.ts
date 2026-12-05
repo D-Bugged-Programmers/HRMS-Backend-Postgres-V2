@@ -900,6 +900,7 @@ export class LeaveTrackerService {
       department: string | null;
       designation: string;
       isActive: boolean;
+      exitDate: string | null;
       // Leave types with a quota but no balance for this person, and why.
       leaveBalanceGaps: { leaveTypeCode: string; reason: string }[];
       leaveBalances: {
@@ -1039,6 +1040,7 @@ export class LeaveTrackerService {
         department: employee.department?.name ?? null,
         designation: employee.designation,
         isActive: employee.isActive,
+        exitDate: employee.exitDate ?? null,
         leaveBalances,
         // Leave types that have a quota but no balance for this person, and why (shown instead of a bare "-").
         leaveBalanceGaps: activeLeaveTypes.flatMap((lt) => {

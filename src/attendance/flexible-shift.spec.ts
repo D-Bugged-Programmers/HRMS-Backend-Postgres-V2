@@ -28,6 +28,8 @@ const flex = {
 };
 const db = {
   holiday: { findFirst: async () => null },
+  punch: { findFirst: async () => null },
+  attendance: { findFirst: async () => null },
   leave: { findFirst: async () => null },
 };
 const derive = (

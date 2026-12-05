@@ -98,6 +98,31 @@ export class CalculateSettlementDto {
 
   @ApiPropertyOptional({
     description:
+      'A taxable adjustment on top of the calculated figures: positive adds to the payout, negative deducts.',
+  })
+  @IsOptional()
+  @IsNumber(
+    { maxDecimalPlaces: 2 },
+    { message: 'Adjustment must be an amount with at most 2 decimals.' },
+  )
+  @Min(-MAX_SETTLEMENT_AMOUNT, {
+    message: 'Adjustment cannot deduct more than Rs 1,00,00,000.',
+  })
+  @Max(MAX_SETTLEMENT_AMOUNT, {
+    message: 'Adjustment cannot be more than Rs 1,00,00,000.',
+  })
+  adjustmentAmount?: number;
+
+  @ApiPropertyOptional({
+    description: 'What the adjustment is for. Required when it is not zero.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  adjustmentReason?: string;
+
+  @ApiPropertyOptional({
+    description:
       'If the loan balance is more than what is payable, recover only what is payable and leave the rest as an open loan, instead of refusing the settlement.',
   })
   @IsOptional()

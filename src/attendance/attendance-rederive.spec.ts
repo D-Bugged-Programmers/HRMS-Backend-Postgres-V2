@@ -50,6 +50,7 @@ function build(rows: Record<string, unknown>[], locked: string[] = []) {
     },
     department: { findMany: async () => [dept] },
     attendance: {
+      findFirst: async () => null,
       findMany: async () => rows,
       updateMany: async (a: {
         where: { id: string };
@@ -61,6 +62,7 @@ function build(rows: Record<string, unknown>[], locked: string[] = []) {
     },
     shiftRule: { findMany: async () => [] },
     holiday: { findFirst: async () => null },
+    punch: { findFirst: async () => null },
     leave: { findFirst: async () => null },
   };
   const audit = { log: async () => undefined };

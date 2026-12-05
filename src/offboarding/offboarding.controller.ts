@@ -14,6 +14,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Role, User } from '@prisma/client';
 import { OffboardingService } from './offboarding.service';
+import { OffboardingAutomationService } from './offboarding-automation.service';
 import { UpdateLastWorkingDayDto } from './dto/update-last-working-day.dto';
 import { InitiateOffboardingDto } from './dto/initiate-offboarding.dto';
 import { UpdateChecklistDto } from './dto/update-checklist.dto';
@@ -38,7 +39,10 @@ type Caller = Omit<User, 'password'>;
 @Roles(Role.ADMIN, Role.HR)
 @UseGuards(RolesGuard)
 export class OffboardingController {
-  constructor(private readonly offboardingService: OffboardingService) {}
+  constructor(
+    private readonly offboardingService: OffboardingService,
+    private readonly exitAutomation: OffboardingAutomationService,
+  ) {}
 
   @Get()
   findAll(
@@ -77,8 +81,17 @@ export class OffboardingController {
   }
 
   @Post()
-  initiate(@Body() dto: InitiateOffboardingDto, @CurrentUser() caller: Caller) {
-    return this.offboardingService.initiate(dto, caller, caller.organizationId);
+  async initiate(@Body() dto: InitiateOffboardingDto, @CurrentUser() caller: Caller) {
+    const created = await this.offboardingService.initiate(dto, caller, caller.organizationId);
+    // The final settlement is estimated at once, so it can be seen from the first day of the exit.
+    await this.exitAutomation.prepareProvisional(created.id, caller.organizationId);
+    return created;
+  }
+
+  // Figures the final settlement of an open exit that has none yet; says why when it cannot.
+  @Post(':id/fnf')
+  async prepareFnf(@Param('id') id: string, @CurrentUser() caller: Caller) {
+    return { prepared: await this.exitAutomation.prepareForCase(id, caller.organizationId) };
   }
 
   @Patch(':id/checklist')
@@ -132,17 +145,14 @@ export class OffboardingController {
   }
 
   @Patch(':id/last-working-day')
-  updateLastWorkingDay(
+  async updateLastWorkingDay(
     @Param('id') id: string,
     @Body() dto: UpdateLastWorkingDayDto,
     @CurrentUser() caller: Caller,
   ) {
-    return this.offboardingService.updateLastWorkingDay(
-      id,
-      dto,
-      caller,
-      caller.organizationId,
-    );
+    await this.offboardingService.updateLastWorkingDay(id, dto, caller, caller.organizationId);
+    await this.exitAutomation.prepareProvisional(id, caller.organizationId);
+    return this.offboardingService.findOne(id, caller.organizationId);
   }
 
   @Patch(':id/complete')

@@ -122,33 +122,47 @@ export class OffboardingAutomationService {
     return !!s && s.status === 'DRAFT' && s.calculatedById === null && s.updatedAt.toISOString().slice(0, 10) <= lastWorkingDay.slice(0, 10);
   }
 
-  // Called when a resignation is approved: figures the final settlement now, as a provisional draft linked to the exit, so HR can see
-  // it at once. Quiet on failure (the approval stands; the normal draft after the last working day still happens).
+  // Called as soon as an exit is started (or its last working day moves): figures the final settlement now, as a provisional draft
+  // linked to the exit, so HR sees it at once. Quiet on failure (the exit stands; opening the case tries again and says why).
   async prepareProvisional(caseId: string, organizationId: string): Promise<boolean> {
     try {
-      const org = await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { policies: true } });
-      if (!readExitAutomation(org?.policies).autoPrepareFnf) return false;
-      const c = await this.scopedPrisma.offboardingCase.findFirst({
-        where: { id: caseId, organizationId },
-        include: { employee: { select: { id: true, name: true, employeeId: true } } },
-      });
-      if (!c || c.settlementId) return false;
-      const actor = (await this.scopedPrisma.user.findFirst({ where: { id: c.initiatedById, organizationId } })) as Actor | null;
-      if (!actor) return false;
-      const draft = await this.settlements.calculate({ employeeId: c.employeeId, lastWorkingDay: c.lastWorkingDay } as never, actor, organizationId, { system: true, provisional: true });
-      await this.scopedPrisma.offboardingCase.updateMany({ where: { id: c.id, organizationId }, data: { fnfPreparedAt: new Date(), settlementId: draft.id } });
-      await this.recordAutomatic(organizationId, actor, c.employeeId, c.id, 'FNF_PROVISIONAL_PREPARED', `A provisional final settlement for ${dmyText(c.lastWorkingDay)} was prepared when the resignation was approved. It is recalculated after the last working day.`);
-      await this.offboarding.notifyHr(
-        organizationId,
-        [c.initiatedById],
-        `Provisional final settlement ready: ${c.employee.name}`,
-        `A first estimate of ${c.employee.name}'s final settlement (${c.employee.employeeId}) is in Settlements. It is recalculated automatically after the last working day (${dmyText(c.lastWorkingDay)}); review it then.`,
-      );
-      return true;
+      return await this.prepareForCase(caseId, organizationId);
     } catch (err) {
       this.logger.warn(`Provisional settlement for case ${caseId} not prepared: ${(err as Error).message}`);
       return false;
     }
+  }
+
+  // The same, but a reason it cannot be figured (no salary structure, an open payroll run) reaches the caller.
+  async prepareForCase(caseId: string, organizationId: string): Promise<boolean> {
+    const org = await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { policies: true } });
+    if (!readExitAutomation(org?.policies).autoPrepareFnf) return false;
+    const c = await this.scopedPrisma.offboardingCase.findFirst({
+      where: { id: caseId, organizationId, status: { in: [OffboardingStatus.INITIATED, OffboardingStatus.IN_PROGRESS] } },
+      include: { employee: { select: { id: true, name: true, employeeId: true } } },
+    });
+    if (!c || c.settlementId) return false;
+    const actor = (await this.scopedPrisma.user.findFirst({ where: { id: c.initiatedById, organizationId } })) as Actor | null;
+    if (!actor) return false;
+    // A settlement someone already made for this last working day is linked, never recalculated over.
+    const made = await this.scopedPrisma.settlement.findFirst({
+      where: { organizationId, employeeId: c.employeeId, lastWorkingDay: c.lastWorkingDay },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (made && !(made.status === 'DRAFT' && made.calculatedById === null)) {
+      await this.scopedPrisma.offboardingCase.updateMany({ where: { id: c.id, organizationId }, data: { settlementId: made.id } });
+      return false;
+    }
+    const draft = await this.settlements.calculate({ employeeId: c.employeeId, lastWorkingDay: c.lastWorkingDay } as never, actor, organizationId, { system: true, provisional: true });
+    await this.scopedPrisma.offboardingCase.updateMany({ where: { id: c.id, organizationId }, data: { fnfPreparedAt: new Date(), settlementId: draft.id } });
+    await this.recordAutomatic(organizationId, actor, c.employeeId, c.id, 'FNF_PROVISIONAL_PREPARED', `A provisional final settlement for ${dmyText(c.lastWorkingDay)} was prepared for the exit.`);
+    await this.offboarding.notifyHr(
+      organizationId,
+      [c.initiatedById],
+      `Provisional final settlement ready: ${c.employee.name}`,
+      `A first estimate of ${c.employee.name}'s final settlement (${c.employee.employeeId}) is in Offboarding and Settlements. Check it again after the last working day (${dmyText(c.lastWorkingDay)}) before processing.`,
+    );
+    return true;
   }
 
   private async settleOrPrepare(

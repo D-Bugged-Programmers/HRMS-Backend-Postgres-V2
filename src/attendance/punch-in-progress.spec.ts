@@ -29,6 +29,8 @@ const shift = {
 
 const db = {
   holiday: { findFirst: async () => null },
+  punch: { findFirst: async () => null },
+  attendance: { findFirst: async () => null },
   leave: { findFirst: async () => null },
 };
 
@@ -92,5 +94,25 @@ describe('a punch-in with the shift still running', () => {
       outTime: new Date('2026-10-13T03:45:00Z'),
     });
     expect(r.status).toBe('ABSENT');
+  });
+});
+
+describe('a manual punch marked as a half day', () => {
+  const marked = { ...db, punch: { findFirst: async () => ({ halfDay: true }) } };
+
+  it('is Half Day, whatever the hours, and neither late nor early', async () => {
+    const service = Object.create(AttendanceService.prototype);
+    const result = await service.deriveDayOutcome(marked, {
+      organizationId: 'org',
+      employeeId: 'emp',
+      employeeDepartmentId: null,
+      dateStr: '2026-01-05',
+      shiftConfig: { shiftStartTime: '09:00', shiftEndTime: '18:00', timezone: 'Asia/Kolkata', weeklyOffs: [], lateInThresholdMinutes: 10, earlyOutThresholdMinutes: 10, breakDurationMinutes: 60, fullDayHours: 8, halfDayHours: 4 },
+      inTime: new Date('2026-01-05T05:00:00Z'),
+      outTime: new Date('2026-01-05T12:30:00Z'),
+      holiday: null,
+      approvedLeave: null,
+    });
+    expect(result).toMatchObject({ status: 'HALF_DAY', isLate: false, isEarlyOut: false });
   });
 });

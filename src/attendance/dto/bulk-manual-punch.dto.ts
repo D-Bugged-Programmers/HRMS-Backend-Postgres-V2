@@ -5,6 +5,7 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsISO8601,
   IsNotEmpty,
   IsOptional,
@@ -24,6 +25,11 @@ export class BulkManualPunchTimesDto {
   @IsNotEmpty()
   @IsISO8601()
   outPunchTime!: string;
+
+  @ApiPropertyOptional({ description: 'Record this day as a Half Day' })
+  @IsOptional()
+  @IsBoolean()
+  halfDay?: boolean;
 }
 
 export class BulkManualPunchDto {

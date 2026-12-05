@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsISO8601,
   IsLatitude,
   IsLongitude,
@@ -28,6 +29,11 @@ export class ManualPunchDto {
   @IsNotEmpty()
   @IsISO8601()
   outPunchTime!: string;
+
+  @ApiPropertyOptional({ description: 'Record this day as a Half Day' })
+  @IsOptional()
+  @IsBoolean()
+  halfDay?: boolean;
 
   @ApiPropertyOptional()
   @IsOptional()

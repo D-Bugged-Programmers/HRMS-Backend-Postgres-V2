@@ -1,0 +1,1 @@
+ALTER TABLE "punches" ADD COLUMN "halfDay" BOOLEAN NOT NULL DEFAULT false;

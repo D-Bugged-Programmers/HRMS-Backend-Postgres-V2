@@ -2286,6 +2286,8 @@ model Punch {
   batteryPercent    Int?
   // Raw Face API webhook payload, kept for audit.
   rawPayload        Json?
+  // HR marked this manual punch as a half day: the day stays Half Day however it is recalculated.
+  halfDay           Boolean     @default(false)
 
   createdAt DateTime @default(now())
 
@@ -2332,6 +2334,9 @@ model Attendance {
   checkoutLongitude   Float?
   checkoutSelfieUrl   String?
   workDurationMinutes Int       @default(0)
+  // HR marked the day Absent by hand: it stays Absent however it is recalculated, whatever punches it has. Cleared by a
+  // later manual punch, attendance upload or approved regularization for the day.
+  absentReason        String?
 
   status                        AttendanceStatus  @default(ABSENT)
   // Independent of status — a WFH day is still `status: PRESENT` via the
@@ -3163,6 +3168,10 @@ model Settlement {
   bonusDisqualified      Boolean @default(false)
   // Why recoveriesAmount was deducted — required whenever it is above zero.
   recoveriesReason       String?
+  // HR's own taxable line on top of the calculated figures: positive adds to the payout, negative deducts. The reason is
+  // required whenever it is not zero.
+  adjustmentAmount       Float   @default(0)
+  adjustmentReason       String?
   // Leave encashment: the part exempt under s.10(10AA) (not taxed) and the per-leave-type days behind the figure
   // [{leaveTypeId, year, days}], which process() debits from the balance and a reversal puts back.
   leaveEncashmentExempt  Float   @default(0)
