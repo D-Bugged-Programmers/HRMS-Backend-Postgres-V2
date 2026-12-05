@@ -7,6 +7,7 @@ import {
   completedYearsOfService,
   finalWagesDueBy,
   finalWagesStatus,
+  gratuityLateInterest,
   gratuityPayoutStatus,
   isFixedTermEmployeeType,
 } from './gratuity-math';
@@ -241,5 +242,17 @@ describe('gratuity for a deceased employee is pro rata (Code on Social Security 
     expect(calculateGratuity(26000, 0.5, { deceased: true })).toBe(7500);
     // Disablement alone still counts completed years.
     expect(calculateGratuity(26000, 1.4, { exemptFromMinimumService: true })).toBe(15000);
+  });
+});
+
+describe('gratuity late interest', () => {
+  it('is nothing up to the 30th day, then runs from the last working day', () => {
+    expect(gratuityLateInterest(100000, '2026-09-30', '2026-10-30')).toEqual({ rate: 12, interest: 0 });
+    // 31 days at 12% a year on 1,00,000.
+    expect(gratuityLateInterest(100000, '2026-09-30', '2026-10-31')).toEqual({ rate: 12, interest: 1019 });
+  });
+
+  it('uses 10% for an exit before the Code on Social Security', () => {
+    expect(gratuityLateInterest(100000, '2025-01-01', '2025-04-11')).toEqual({ rate: 10, interest: 2740 });
   });
 });

@@ -20,7 +20,7 @@ import { round2 } from '../common/round';
 import { isCleanDraft } from './settlement-clean';
 import { getLeaveYearConfig } from '../leave-balances/leave-year-config';
 import { leaveYearOf } from '../leave-balances/leave-year';
-import { todayInOrgTz } from '../common/org-date';
+import { todayInOrgTz, dateStrInOrgTz } from '../common/org-date';
 import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
 import {
   BadRequestException,
@@ -92,6 +92,7 @@ import {
   type GratuityPayoutFormula,
   calendarYearsOfService,
   finalWagesStatus,
+  gratuityLateInterest,
   gratuityPayoutStatus,
   isFixedTermEmployeeType,
 } from './gratuity-math';
@@ -181,7 +182,11 @@ export class SettlementsService {
       ...settlement,
       gratuityPayout:
         settlement.gratuityAmount > 0
-          ? gratuityPayoutStatus(settlement.lastWorkingDay, paidOn, new Date(), timeZone)
+          ? {
+              ...gratuityPayoutStatus(settlement.lastWorkingDay, paidOn, new Date(), timeZone),
+              // Up to the payment date, or to today while unpaid. Shown to HR only: it is not part of the payout.
+              ...gratuityLateInterest(settlement.gratuityAmount, settlement.lastWorkingDay, dateStrInOrgTz(timeZone, paidOn ?? new Date())),
+            }
           : null,
       // Final wages are due two working days after the last working day (Code on Wages s.17(2)).
       wagesPayout: finalWagesStatus(settlement.lastWorkingDay, paidOn, new Date(), timeZone),

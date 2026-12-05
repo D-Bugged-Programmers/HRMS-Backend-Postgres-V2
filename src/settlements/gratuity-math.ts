@@ -39,6 +39,17 @@ export function gratuityPayoutStatus(
   return { dueBy, overdue: compare > dueBy };
 }
 
+// Simple interest on gratuity paid after the 30 days, counted from the day it became payable (the last working day) to
+// the day it is paid. 12% a year under the Code on Social Security (S.O. 2698(E), in force from 21-Nov-2025); exits before
+// that fall under the 1972 Act's 10%. Days are YYYY-MM-DD; nothing is due when paid within the 30 days.
+export function gratuityLateInterest(amount: number, lastWorkingDay: string, paidOn: string): { rate: number; interest: number } {
+  const lwd = lastWorkingDay.slice(0, 10);
+  const rate = lwd >= '2025-11-21' ? 12 : 10;
+  const days = Math.round((Date.parse(paidOn) - Date.parse(lwd)) / 86400000);
+  const interest = days > GRATUITY_PAYOUT_DAYS ? Math.round((amount * rate * days) / 36500) : 0;
+  return { rate, interest };
+}
+
 // s.4(3): the statutory ceiling on gratuity payable, raised to 20 lakh in
 // 2018. There was no cap here at all, so a long-serving senior employee's
 // settlement could pay out well above it.
