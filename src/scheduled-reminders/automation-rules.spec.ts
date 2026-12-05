@@ -10,6 +10,15 @@ describe('readEscalationDays', () => {
 });
 
 describe('eventLetterMode', () => {
+  it('is off for every letter when the card is switched off', () => {
+    expect(eventLetterMode({ eventLettersEnabled: false, eventLetters: { relievingLetter: 'send' } }, 'relievingLetter')).toBe('off');
+  });
+
+  it('sends the resignation, probation and exit letters until the company chooses otherwise', () => {
+    expect(eventLetterMode({}, 'relievingLetter')).toBe('send');
+    expect(eventLetterMode({ eventLetters: { confirmationLetter: 'review' } }, 'confirmationLetter')).toBe('review');
+  });
+
   it('is review unless the company chose send or off', () => {
     expect(eventLetterMode({}, 'promotionLetter')).toBe('review');
     expect(eventLetterMode({ eventLetters: { promotionLetter: 'send', incrementLetter: 'off' } }, 'promotionLetter')).toBe('send');
