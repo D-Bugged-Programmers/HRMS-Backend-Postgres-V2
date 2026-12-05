@@ -2288,6 +2288,8 @@ model Punch {
   rawPayload        Json?
   // HR marked this manual punch as a half day: the day stays Half Day however it is recalculated.
   halfDay           Boolean     @default(false)
+  // Set when a later manual entry for the same day replaced this punch: kept for the record, ignored by attendance.
+  replacedAt        DateTime?
 
   createdAt DateTime @default(now())
 

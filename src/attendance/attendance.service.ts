@@ -668,6 +668,7 @@ export class AttendanceService {
         organizationId,
         employeeId,
         punchTime: shiftPunchWindow(dateStr, shiftConfig),
+        replacedAt: null,
       },
       orderBy: { punchTime: 'asc' },
     });
@@ -1023,7 +1024,7 @@ export class AttendanceService {
     // entry replaces it.
     if (params.inTime && params.outTime) {
       const manual = await db.punch.findFirst({
-        where: { organizationId, employeeId, source: PunchSource.MANUAL, punchTime: { gte: params.inTime, lte: params.outTime } },
+        where: { organizationId, employeeId, source: PunchSource.MANUAL, punchTime: { gte: params.inTime, lte: params.outTime }, replacedAt: null },
         orderBy: { createdAt: 'desc' },
         select: { halfDay: true },
       });
@@ -1846,6 +1847,7 @@ export class AttendanceService {
           gte: new Date(punchTime.getTime() - DUPLICATE_PUNCH_WINDOW_MS),
           lte: new Date(punchTime.getTime() + DUPLICATE_PUNCH_WINDOW_MS),
         },
+        replacedAt: null,
       },
       orderBy: { punchTime: 'desc' },
     });
@@ -2000,6 +2002,19 @@ export class AttendanceService {
       }
     }
 
+    // A manual entry overrides the day: punches already there are set aside (kept, but no longer counted). Done only
+    // after both new punches are saved, so a failed entry leaves the day as it was.
+    const replaced = await this.scopedPrisma.punch.updateMany({
+      where: {
+        organizationId,
+        employeeId: user.id,
+        punchTime: shiftPunchWindow(attendanceDate, manualShiftConfig),
+        replacedAt: null,
+        id: { notIn: [punch.id, ...(outPunch ? [outPunch.id] : [])] },
+      },
+      data: { replacedAt: new Date() },
+    });
+
     // The punch replaces an Absent mark made earlier for this day.
     await this.scopedPrisma.attendance.updateMany({
       where: { organizationId, employeeId: user.id, date: attendanceDate, absentReason: { not: null } },
@@ -2026,6 +2041,7 @@ export class AttendanceService {
         ...(outPunch && { outPunchTime: outPunch.punchTime.toISOString() }),
         attendanceDate,
         ...(dto.halfDay && { halfDay: true }),
+        ...(replaced?.count ? { replacedPunches: replaced.count } : {}),
         attendanceId: attendance?.id ?? null,
       },
     });
@@ -2412,6 +2428,7 @@ export class AttendanceService {
           todayInOrgTz(orgTimezone, punchTime),
           orgTimezone,
         ),
+        replacedAt: null,
       },
     });
 
@@ -2442,6 +2459,7 @@ export class AttendanceService {
           todayInOrgTz(orgTimezone, punchTime),
           orgTimezone,
         ),
+        replacedAt: null,
       },
     });
     const kind = before % 2 === 0 ? 'Check-in' : 'Check-out';
@@ -2812,6 +2830,7 @@ export class AttendanceService {
         organizationId,
         employeeId: actor.id,
         punchTime: dayRangeInOrgTz(todayInOrgTz(orgTimezone), orgTimezone),
+        replacedAt: null,
       },
     });
     return { punchCount };
