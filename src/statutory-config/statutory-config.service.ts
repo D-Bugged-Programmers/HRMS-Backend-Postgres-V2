@@ -36,6 +36,7 @@ import {
   SEED_DEFAULTS,
   validateModuleConfig,
 } from './statutory-config-validation';
+import { SETTINGS_SWITCH, STATUTORY_HISTORY } from './statutory-history';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { ApplyStatutorySetupDto } from './dto/apply-statutory-setup.dto';
 import {
@@ -95,7 +96,8 @@ export class StatutoryConfigService {
   // Every new org gets all 9 modules pre-seeded (most disabled,
   // payroll_calendar/rounding always enabled) so the payroll engine's
   // period-aware resolution has a row to resolve from day one — called
-  // from AuthService.register()'s existing transaction.
+  // from AuthService.register()'s existing transaction. Modules with known past revisions get each of them with its real
+  // effective date; the others start today.
   async seedDefaults(
     tx: Prisma.TransactionClient,
     organizationId: string,
@@ -103,16 +105,68 @@ export class StatutoryConfigService {
     const today = localDateStr(await this.getOrgTimezone(organizationId, tx));
     for (const module of Object.values(StatutoryModule)) {
       const { config, isEnabled } = SEED_DEFAULTS[module];
-      await tx.statutoryConfigVersion.create({
-        data: {
-          organizationId,
-          module,
-          effectiveFrom: today,
-          config: config,
-          isEnabled,
-        },
-      });
+      const revisions = STATUTORY_HISTORY[module] ?? [{ effectiveFrom: today, config, notes: '' }];
+      for (const [i, r] of revisions.entries()) {
+        const next = revisions[i + 1];
+        await tx.statutoryConfigVersion.create({
+          data: {
+            organizationId,
+            module,
+            effectiveFrom: r.effectiveFrom,
+            effectiveTo: next ? dayBefore(next.effectiveFrom) : null,
+            config: r.config as Prisma.InputJsonValue,
+            isEnabled,
+            notes: r.notes,
+          },
+        });
+      }
     }
+  }
+
+  // Past revisions from before the organization's first saved version. Saved versions are never touched, and anything
+  // newer than the first one is left to Add Version.
+  async missingHistory(module: StatutoryModule, organizationId: string) {
+    const earliest = await this.scopedPrisma.statutoryConfigVersion.findFirst({
+      where: { organizationId, module },
+      orderBy: { effectiveFrom: 'asc' },
+    });
+    if (!earliest) return [];
+    // State-wise rates the company added carry into the older rows, so those employees are not moved to the default.
+    const stateRates = (earliest.config as { stateRates?: unknown } | null)?.stateRates;
+    const older = (STATUTORY_HISTORY[module] ?? []).filter((r) => r.effectiveFrom < earliest.effectiveFrom);
+    return older.map((r, i) => ({
+      effectiveFrom: r.effectiveFrom,
+      effectiveTo: dayBefore(older[i + 1]?.effectiveFrom ?? earliest.effectiveFrom),
+      config: stateRates ? { ...r.config, stateRates } : r.config,
+      notes: r.notes,
+    }));
+  }
+
+  async addHistory(module: StatutoryModule, actorId: string, organizationId: string) {
+    const rows = await this.missingHistory(module, organizationId);
+    if (rows.length === 0) return { added: 0 };
+    // A date with no version follows the Payroll Settings switch, so the added rows keep that same on/off.
+    const key = SETTINGS_SWITCH[module as keyof typeof SETTINGS_SWITCH];
+    const settings = await this.scopedPrisma.payrollSettings.findFirst({ where: { organizationId } });
+    const isEnabled = Boolean(key && settings?.[key]);
+    await this.scopedPrisma.$transaction(async (tx) => {
+      for (const r of rows) {
+        await tx.statutoryConfigVersion.create({
+          data: { ...r, config: r.config as Prisma.InputJsonValue, organizationId, module, isEnabled },
+        });
+      }
+    });
+    await this.cache.invalidatePrefix(this.effectiveCacheKeyPrefix(organizationId, module));
+    await this.auditLogService.log({
+      actorId,
+      action: 'STATUTORY_CONFIG_VERSION_CREATED',
+      module: 'PAYROLL',
+      organizationId,
+      targetId: organizationId,
+      details: { module, historyFrom: rows.map((r) => r.effectiveFrom) },
+    });
+    await markOpenPayrollStale(this.scopedPrisma, organizationId, {}, undefined).catch(() => 0);
+    return { added: rows.length };
   }
 
   getHistory(module: StatutoryModule, organizationId: string) {
@@ -423,6 +477,13 @@ export class StatutoryConfigService {
         alreadyOn.push(item.module);
         continue;
       }
+      // Seeded history reaching back past the chosen date: switch on from that date onwards, each period keeping its own
+      // rates. Adding one version here would leave the later seeded ones switched off.
+      if (versions.length > 1 && versions.every((v) => !v.isEnabled && !v.createdById) && dto.effectiveFrom <= latest.effectiveFrom) {
+        await this.switchOnFrom(item.module, versions, dto.effectiveFrom, actorId, organizationId);
+        enabled.push(item.module);
+        continue;
+      }
       // Moved in place only to reach further back; a later start gets its own version, so the days in between keep one.
       if (versions.length === 1 && dto.effectiveFrom <= latest.effectiveFrom) {
         await this.assertNotFinalized(
@@ -469,6 +530,52 @@ export class StatutoryConfigService {
     // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
     await markOpenPayrollStale(this.scopedPrisma, organizationId, {}, undefined).catch(() => 0);
     return { enabled, alreadyOn, compulsorySkipped: compulsorySkipped(dto) };
+  }
+
+  // `versions` are newest first, all switched off.
+  private async switchOnFrom(
+    module: StatutoryModule,
+    versions: StatutoryConfigVersion[],
+    from: string,
+    actorId: string,
+    organizationId: string,
+  ) {
+    await this.assertNotFinalized(module, from, organizationId);
+    const covering = versions.find((v) => v.effectiveFrom <= from);
+    const first = covering ?? versions[versions.length - 1];
+    const on = { isEnabled: true, notes: 'Set up with the guide' };
+    const until = covering?.effectiveTo ?? null; // read before the row is closed below
+    await this.scopedPrisma.$transaction(async (tx) => {
+      for (const v of versions.filter((x) => x.effectiveFrom > from && x.id !== first.id)) {
+        await tx.statutoryConfigVersion.updateMany({ where: { id: v.id, organizationId }, data: { isEnabled: true } });
+      }
+      if (!covering || covering.effectiveFrom === from) {
+        // Nothing earlier than the chosen date: the first version is moved back to it.
+        await tx.statutoryConfigVersion.updateMany({ where: { id: first.id, organizationId }, data: { ...on, effectiveFrom: from } });
+        return;
+      }
+      await tx.statutoryConfigVersion.updateMany({ where: { id: covering.id, organizationId }, data: { effectiveTo: dayBefore(from) } });
+      await tx.statutoryConfigVersion.create({
+        data: {
+          ...on,
+          organizationId,
+          module,
+          effectiveFrom: from,
+          effectiveTo: until,
+          config: covering.config as Prisma.InputJsonValue,
+          createdById: actorId,
+        },
+      });
+    });
+    await this.cache.invalidatePrefix(this.effectiveCacheKeyPrefix(organizationId, module));
+    await this.auditLogService.log({
+      actorId,
+      action: 'STATUTORY_CONFIG_VERSION_CREATED',
+      module: 'PAYROLL',
+      organizationId,
+      targetId: first.id,
+      details: { module, effectiveFrom: from },
+    });
   }
 
   // Active headcount vs the usual ten-employee coverage line of the Payment of Gratuity Act.

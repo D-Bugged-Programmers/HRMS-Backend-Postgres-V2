@@ -109,6 +109,16 @@ export class StatutoryConfigController {
     );
   }
 
+  @Get(':module/history-missing')
+  missingHistory(@Param('module') module: string, @CurrentUser() caller: Caller) {
+    return this.statutoryConfigService.missingHistory(this.assertKnownModule(module), caller.organizationId);
+  }
+
+  @Post(':module/history')
+  addHistory(@Param('module') module: string, @CurrentUser() caller: Caller) {
+    return this.statutoryConfigService.addHistory(this.assertKnownModule(module), caller.id, caller.organizationId);
+  }
+
   @Post(':module')
   create(
     @Param('module') module: string,

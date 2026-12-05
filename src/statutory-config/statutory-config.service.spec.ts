@@ -1,5 +1,5 @@
 import { StatutoryConfigService } from './statutory-config.service';
-import { SEED_DEFAULTS } from './statutory-config-validation';
+import { SEED_DEFAULTS, validateModuleConfig } from './statutory-config-validation';
 
 type Row = Record<string, any>;
 
@@ -373,10 +373,19 @@ describe('statutory config: a new organisation', () => {
       } as never,
       'org',
     );
-    expect(created.map((c) => c.module).sort()).toEqual(
+    expect([...new Set(created.map((c) => c.module))].sort()).toEqual(
       Object.keys(SEED_DEFAULTS).sort(),
     );
-    expect(created.every((c) => c.effectiveFrom === '2026-10-10')).toBe(true);
+    // Exactly one open-ended (current) version per module, and every config passes validation.
+    expect(created.filter((c) => c.effectiveTo === null)).toHaveLength(Object.keys(SEED_DEFAULTS).length);
+    created.forEach((c) => expect(() => validateModuleConfig(c.module, c.config)).not.toThrow());
+    const pf = created.filter((c) => c.module === 'PF');
+    expect(pf.map((c) => [c.effectiveFrom, c.effectiveTo, c.config.wageCeiling])).toEqual([
+      ['2014-09-01', '2025-11-20', 15000],
+      ['2025-11-21', '2026-09-16', 15000],
+      ['2026-09-17', null, 25000],
+    ]);
+    expect(created.find((c) => c.module === 'LWF')!.effectiveFrom).toBe('2026-10-10');
   });
 
   it('new organisations start at the current PF wage ceiling of 25,000', () => {
@@ -400,5 +409,42 @@ describe('gratuity coverage hint', () => {
     expect((await make(10).gratuityCoverageHint('org')).likelyCovered).toBe(
       true,
     );
+  });
+});
+
+describe('adding earlier statutory revisions', () => {
+  const make = (earliest: Row, created: Row[], settings: Row) => {
+    const model = {
+      findFirst: async () => earliest,
+      create: async (a: Row) => created.push(a.data),
+    };
+    return new StatutoryConfigService(
+      {
+        statutoryConfigVersion: model,
+        payrollSettings: { findFirst: async () => settings },
+        payrollRun: { updateMany: async () => ({ count: 0 }) },
+        $transaction: async (fn: any) => fn({ statutoryConfigVersion: model }),
+      } as never,
+      { invalidatePrefix: async () => undefined } as never,
+      { log: async () => undefined } as never,
+    );
+  };
+
+  it('adds only what is older than the first saved version, ending the day before it, with the same on/off', async () => {
+    const created: Row[] = [];
+    const service = make({ effectiveFrom: '2026-04-01', config: {} }, created, { pfEnabled: true });
+    expect(await service.addHistory('PF', 'u', 'org')).toEqual({ added: 2 });
+    expect(created.map((c) => [c.effectiveFrom, c.effectiveTo, c.isEnabled, c.organizationId])).toEqual([
+      ['2014-09-01', '2025-11-20', true, 'org'],
+      ['2025-11-21', '2026-03-31', true, 'org'],
+    ]);
+  });
+
+  it('adds nothing when the history already reaches back', async () => {
+    const created: Row[] = [];
+    const service = make({ effectiveFrom: '2014-09-01', config: {} }, created, {});
+    expect(await service.addHistory('PF', 'u', 'org')).toEqual({ added: 0 });
+    expect(await service.addHistory('LWF', 'u', 'org')).toEqual({ added: 0 });
+    expect(created).toEqual([]);
   });
 });

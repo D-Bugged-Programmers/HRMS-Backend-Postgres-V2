@@ -168,6 +168,22 @@ describe('StatutoryConfigService setup', () => {
     expect(pf[0].config.wageCeiling).toBe(25000);
   });
 
+  it('switches seeded history on from the chosen date without leaving later periods off', async () => {
+    const { service, store } = build([
+      { module: 'PF', effectiveFrom: '2014-09-01', effectiveTo: '2025-11-20', isEnabled: false, config: { wageCeiling: 15000 } },
+      { module: 'PF', effectiveFrom: '2025-11-21', effectiveTo: '2026-09-16', isEnabled: false, config: { wageCeiling: 15000 } },
+      { module: 'PF', effectiveFrom: '2026-09-17', isEnabled: false, config: { wageCeiling: 25000 } },
+    ]);
+    await service.applySetup(dto({ effectiveFrom: '2026-04-01', esi: false, pt: false }), 'u', 'o');
+    const pf = store.filter((r) => r.module === 'PF').sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? -1 : 1));
+    expect(pf.map((r) => [r.effectiveFrom, r.effectiveTo, r.isEnabled, r.config.wageCeiling])).toEqual([
+      ['2014-09-01', '2025-11-20', false, 15000],
+      ['2025-11-21', '2026-03-31', false, 15000],
+      ['2026-04-01', '2026-09-16', true, 15000],
+      ['2026-09-17', null, true, 25000],
+    ]);
+  });
+
   it('leaves a module that is already on untouched', async () => {
     const { service, store } = build([
       { ...seed('PF', true), config: { employeeRate: 10 } },
