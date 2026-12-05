@@ -48,6 +48,8 @@ export interface EcrResult {
   };
   // Members left out because an error stops the portal from accepting them.
   skipped: EcrIssue[];
+  // What is still owed for them (A/c 01 and A/c 10), although the file does not carry it.
+  skippedDues: { epfAccount01: number; epsAccount10: number };
 }
 
 // The portal accepts letters, spaces and "." in names only.
@@ -69,6 +71,7 @@ export function buildEcr(
   const skipped: EcrIssue[] = [];
   const lines: string[] = [];
   const seen = new Set<string>();
+  const skippedDues = { epfAccount01: 0, epsAccount10: 0 };
   const totals = {
     members: 0,
     grossWages: 0,
@@ -150,6 +153,8 @@ export function buildEcr(
       };
       issues.push(e);
       skipped.push(e);
+      skippedDues.epfAccount01 += epf + diff;
+      skippedDues.epsAccount10 += eps;
       continue;
     }
     seen.add(uan);
@@ -178,5 +183,5 @@ export function buildEcr(
     totals.epfEpsDiff += diff;
     totals.ncpDays += ncp;
   }
-  return { lines, issues, totals, skipped };
+  return { lines, issues, totals, skipped, skippedDues };
 }

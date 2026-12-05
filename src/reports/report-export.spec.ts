@@ -219,3 +219,17 @@ describe('report times follow the 12 / 24-hour setting', () => {
   it('12-hour', async () => expect(await run('12')).toBe('27-11-2026 06:30 PM,09:30 AM - 06:30 PM'));
   it('24-hour', async () => expect(await run('24')).toBe('27-11-2026 18:30,09:30 - 18:30'));
 });
+
+describe('very wide tables', () => {
+  it('go on a larger sheet instead of splitting amounts', async () => {
+    const out = new PassThrough();
+    const chunks: Buffer[] = [];
+    out.on('data', (c: Buffer) => chunks.push(c));
+    const res = Object.assign(out, { setHeader: () => undefined });
+    const columns = Array.from({ length: 40 }, (_, i) => ({ header: `COLUMN_${i}`, key: `c${i}`, width: 10 }));
+    renderPdfTable(res as never, 'T', columns, [Object.fromEntries(columns.map((c) => [c.key, 1234567]))], 'f');
+    await new Promise((r) => out.on('end', r));
+    const box = /\/MediaBox \[0 0 ([\d.]+)/.exec(Buffer.concat(chunks).toString('latin1'));
+    expect(Number(box?.[1])).toBeGreaterThan(842);
+  });
+});

@@ -142,3 +142,14 @@ describe('ecr-builder', () => {
     );
   });
 });
+
+describe('members left out of the file', () => {
+  it('still reports what is owed for them', () => {
+    const r = buildEcr(
+      [{ uan: '', name: 'No Uan', grossWages: 80000, epfWages: 25000, epfContribution: 3000, epsContribution: 2083, employerEpfShare: 917, ncpDays: 0 }],
+      { wageCeiling: 25000, daysInMonth: 30 },
+    );
+    expect(r.lines).toEqual([]);
+    expect(r.skippedDues).toEqual({ epfAccount01: 3917, epsAccount10: 2083 });
+  });
+});

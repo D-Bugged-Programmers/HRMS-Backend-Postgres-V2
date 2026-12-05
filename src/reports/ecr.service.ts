@@ -262,6 +262,11 @@ export class EcrService {
     // The challan the same figures lead to (due on the 15th of the next month).
     const sumCode = (code: string) =>
       pfRuns.reduce((s, r) => s + amountOf(r.employerContributions, code), 0);
+    // Members the file leaves out (no UAN, say) are still owed, so the challan counts them and says so.
+    const leftOut = result.skippedDues.epfAccount01 + result.skippedDues.epsAccount10;
+    const warning = result.skipped.length
+      ? `Includes ${result.skipped.length} member(s) who are not in the upload file (${result.skipped.slice(0, 3).map((s) => s.name).join(', ')}${result.skipped.length > 3 ? ' and others' : ''}): A/c 01 and A/c 10 for them come to ₹${leftOut.toLocaleString('en-IN')}. Fix their details before filing, or file them separately.`
+      : undefined;
     const dueMonth = month === 12 ? 1 : month + 1;
     const dueYear = month === 12 ? year + 1 : year;
     const estCode =
@@ -287,8 +292,9 @@ export class EcrService {
       totals: result.totals,
       challan: {
         dueDate: `${dueYear}-${String(dueMonth).padStart(2, '0')}-15`,
-        epfAccount01: result.totals.epfContribution + result.totals.epfEpsDiff,
-        epsAccount10: result.totals.epsContribution,
+        epfAccount01: result.totals.epfContribution + result.totals.epfEpsDiff + result.skippedDues.epfAccount01,
+        epsAccount10: result.totals.epsContribution + result.skippedDues.epsAccount10,
+        warning,
         edliAccount21: sumCode('EDLI_EMPLOYER'),
         adminAccount02: sumCode('EPF_ADMIN_EMPLOYER'),
         // PF on arrears is paid with its own (arrear) return: not in the accounts above or in this file.

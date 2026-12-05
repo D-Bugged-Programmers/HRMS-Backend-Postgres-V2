@@ -22,6 +22,7 @@ export interface StatutoryDue {
   /** The upload file / return for this filing is ready (no blocking problems). Null where there is no upload file. */
   fileReady: boolean | null;
   note: string;
+  warning?: string;
 }
 
 const rupees = (n: number) => Math.round(n * 100) / 100;
@@ -31,7 +32,7 @@ export interface DuesInput {
   pf: {
     members: number;
     ready: boolean;
-    challan: { dueDate: string; epfAccount01: number; epsAccount10: number; edliAccount21: number; adminAccount02: number; arrearContribution?: number; arrearCharges?: number; note: string };
+    challan: { dueDate: string; epfAccount01: number; epsAccount10: number; edliAccount21: number; adminAccount02: number; arrearContribution?: number; arrearCharges?: number; note: string; warning?: string };
   };
   esi: { members: number; ready: boolean; dueDate: string; employeeContribution: number; employerContribution: number };
   pt: { states: { state: string; employees: number; totalPt: number; dueDate: string | null; dueNote: string }[] };
@@ -51,7 +52,7 @@ export function buildStatutoryDues(input: DuesInput): { dues: StatutoryDue[]; to
   if (arrearContribution > 0) pfLines.push({ label: 'Arrears - EPF and EPS (arrear return)', amount: arrearContribution });
   if (arrearCharges > 0) pfLines.push({ label: 'Arrears - EDLI and administration (arrear return)', amount: arrearCharges });
   if (input.pf.members > 0 || arrearContribution > 0) {
-    dues.push({ key: 'PF', label: 'Provident Fund', dueDate: input.pf.challan.dueDate, amount: sum(pfLines), lines: pfLines, members: input.pf.members, fileReady: input.pf.ready, note: input.pf.challan.note });
+    dues.push({ key: 'PF', label: 'Provident Fund', dueDate: input.pf.challan.dueDate, amount: sum(pfLines), lines: pfLines, members: input.pf.members, fileReady: input.pf.ready, note: input.pf.challan.note, warning: input.pf.challan.warning });
   }
 
   const esiLines: DueLine[] = [

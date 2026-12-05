@@ -212,9 +212,51 @@ export function renderPdfTable(
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename=${filename}.pdf`);
 
-  const doc = new PDFDocument({ margin: 30, size: 'A4', layout: 'landscape' });
+  // The first page is added once the columns are measured: a table too wide for A4 goes on a larger sheet.
+  const doc = new PDFDocument({ margin: 30, size: 'A4', layout: 'landscape', autoFirstPage: false });
   doc.pipe(res);
+  const cellText = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? ''));
+  const sample = rows.slice(0, 300);
+  const PAD = 6;
+  const measure = (size: number) => {
+    const mins: number[] = [];
+    const prefs: number[] = [];
+    columns.forEach((c) => {
+      doc.font('Helvetica-Bold').fontSize(size);
+      let min = Math.max(...c.header.split(/\s+/).map((w) => doc.widthOfString(w)));
+      let pref = Math.min(doc.widthOfString(c.header), 110);
+      doc.font('Helvetica').fontSize(size);
+      for (const row of sample) {
+        const t = cellText(row[c.key]);
+        if (!t) continue;
+        min = Math.max(min, ...t.split(/\s+/).map((w) => doc.widthOfString(w)));
+        pref = Math.max(pref, Math.min(doc.widthOfString(t), 160));
+      }
+      mins.push(min + PAD);
+      prefs.push(Math.max(min, pref) + PAD);
+    });
+    return { mins, prefs };
+  };
+  // Landscape widths in points. A4 is preferred; the font shrinks to 6 before moving up a sheet size.
+  const SHEETS = [['A4', 842], ['A3', 1191], ['A2', 1684], ['A1', 2384]] as const;
+  let sheet: string = 'A4';
+  let fontSize = 8;
+  let mins: number[] = [];
+  let prefs: number[] = [];
+  for (const [name, width] of SHEETS) {
+    sheet = name;
+    fontSize = 8;
+    ({ mins, prefs } = measure(fontSize));
+    while (mins.reduce((x, y) => x + y, 0) > width - 60 && fontSize > 6) {
+      fontSize -= 0.5;
+      ({ mins, prefs } = measure(fontSize));
+    }
+    if (mins.reduce((x, y) => x + y, 0) <= width - 60) break;
+  }
+  doc.options.size = sheet;
+  doc.addPage();
   if (watermarkEnabled) attachWatermark(doc, logoBuffer);
+  doc.font('Helvetica');
 
   if (logoBuffer) {
     try {
@@ -239,35 +281,7 @@ export function renderPdfTable(
 
   const pageWidth = doc.page.width - 60;
   // Column widths from what is in them: each is at least as wide as its longest word (so no word, ID or number is ever
-  // split) and the spare room goes to the columns with the most text. A wide table gets a smaller font until it fits.
-  const cellText = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? ''));
-  const sample = rows.slice(0, 300);
-  const PAD = 6;
-  const measure = (size: number) => {
-    const mins: number[] = [];
-    const prefs: number[] = [];
-    columns.forEach((c) => {
-      doc.font('Helvetica-Bold').fontSize(size);
-      let min = Math.max(...c.header.split(/\s+/).map((w) => doc.widthOfString(w)));
-      let pref = Math.min(doc.widthOfString(c.header), 110);
-      doc.font('Helvetica').fontSize(size);
-      for (const row of sample) {
-        const t = cellText(row[c.key]);
-        if (!t) continue;
-        min = Math.max(min, ...t.split(/\s+/).map((w) => doc.widthOfString(w)));
-        pref = Math.max(pref, Math.min(doc.widthOfString(t), 160));
-      }
-      mins.push(min + PAD);
-      prefs.push(Math.max(min, pref) + PAD);
-    });
-    return { mins, prefs };
-  };
-  let fontSize = 8;
-  let { mins, prefs } = measure(fontSize);
-  while (mins.reduce((x, y) => x + y, 0) > pageWidth && fontSize > 5) {
-    fontSize -= 0.5;
-    ({ mins, prefs } = measure(fontSize));
-  }
+  // split) and the spare room goes to the columns with the most text.
   const minTotal = mins.reduce((x, y) => x + y, 0);
   const prefTotal = prefs.reduce((x, y) => x + y, 0);
   const colWidths =
