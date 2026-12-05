@@ -19,6 +19,8 @@ import { LoansModule } from '../loans/loans.module';
 import { LeaveBalancesModule } from '../leave-balances/leave-balances.module';
 import { EmployeeSalaryComponentsModule } from '../employee-salary-components/employee-salary-components.module';
 import { SalaryStructureUploadService } from './salary-structure-upload.service';
+import { PayrollHistoryController } from './payroll-history.controller';
+import { PayrollHistoryService } from './payroll-history.service';
 
 @Module({
   imports: [
@@ -34,7 +36,7 @@ import { SalaryStructureUploadService } from './salary-structure-upload.service'
     PrivacyModule,
     CompanyBrandsModule,
   ],
-  controllers: [PayrollController, OpeningBalancesController, PayslipVerifyController],
+  controllers: [PayrollController, OpeningBalancesController, PayslipVerifyController, PayrollHistoryController],
   providers: [
     PayrollService,
     OpeningBalancesService,
@@ -42,6 +44,7 @@ import { SalaryStructureUploadService } from './salary-structure-upload.service'
     PayslipEmailQueueService,
     PayslipEmailWorker,
     SalaryStructureUploadService,
+    PayrollHistoryService,
   ],
   exports: [PayrollService, PayslipPdfService],
 })

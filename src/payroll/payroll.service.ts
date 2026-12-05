@@ -5425,6 +5425,12 @@ export class PayrollService {
         'Only locked or paid payroll can be unlocked.',
       );
     }
+    // An uploaded past payslip holds the salary sheet's figures; reopening it would let a recalculation replace them.
+    if (run.importedAt) {
+      throw new BadRequestException(
+        'This payslip was uploaded from a salary sheet and cannot be unlocked. To correct it, upload that month again.',
+      );
+    }
     // Salary already marked PAID has left the building — only an Admin may reopen it.
     if (run.status === PayrollRunStatus.PAID && actor.role !== Role.ADMIN) {
       throw new ForbiddenException(

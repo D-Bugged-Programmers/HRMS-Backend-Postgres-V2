@@ -2924,6 +2924,9 @@ model PayrollRun {
   // run where this is null had its process die between the status change and the side effects - see
   // PayrollService.lockEffectsPending / reapplyLockEffects.
   lockEffectsAppliedAt DateTime?
+  // Set when this is a past month's payslip uploaded from a salary sheet: the figures are the sheet's, so it is never
+  // recalculated or unlocked; uploading the month again replaces it.
+  importedAt           DateTime?
 
   // Point-in-time snapshot taken at calculation so a re-issued payslip keeps the designation/department/
   // grade the employee held that month. Nullable: older runs fall back to the live values.
