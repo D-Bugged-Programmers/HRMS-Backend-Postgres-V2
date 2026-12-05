@@ -4479,6 +4479,10 @@ export class PayrollService {
           .filter((c) => !c.isStatutory || worked.has(c.code))
           .map((c) => ({ code: c.code, name: c.name, amount: worked.get(c.code) ?? 0 })),
       }),
+      // LOP and Leave Without Pay days as attendance and leave give them now, which may differ from the saved run.
+      ...(today && {
+        attendanceDays: { lopDays: today.attendanceSummary.lopDays, lwpDays: today.attendanceSummary.unpaidLeaveDays },
+      }),
     };
   }
 
