@@ -1621,6 +1621,7 @@ export class DashboardService {
           employeeId: actor.id,
           // Final payslips only: an approved one can still change (see EMPLOYEE_VISIBLE_STATUSES in payroll.service.ts).
           status: { in: [PayrollRunStatus.LOCKED, PayrollRunStatus.PAID] },
+          publishedAt: { not: null },
           // The monthly salary: an arrears / off-cycle payment or the final settlement of the same month is not it, and
           // would otherwise be picked arbitrarily when the months tie.
           isFinalSettlement: false,

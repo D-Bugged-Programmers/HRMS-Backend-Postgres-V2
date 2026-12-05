@@ -181,7 +181,7 @@ export class AskHrService {
   /** The caller's own last 6 final payslips (locked or paid - the same ones they can open); never anyone else's, whatever the role. */
   private async payrollCard(actor: Actor, organizationId: string): Promise<AskHrCard> {
     const rows = await this.scopedPrisma.payrollRun.findMany({
-      where: { organizationId, employeeId: actor.id, status: { in: EMPLOYEE_VISIBLE_STATUSES } },
+      where: { organizationId, employeeId: actor.id, status: { in: EMPLOYEE_VISIBLE_STATUSES }, publishedAt: { not: null } },
       orderBy: [{ year: 'desc' }, { month: 'desc' }],
       take: 6,
       select: { month: true, year: true, earnings: true, deductions: true, grossSalary: true, totalDeductions: true, netPay: true, status: true, heldAt: true },

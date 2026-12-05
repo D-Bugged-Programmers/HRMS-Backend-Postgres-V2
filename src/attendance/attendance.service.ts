@@ -2055,19 +2055,21 @@ export class AttendanceService {
     const jobs = dto.employeeIds.flatMap((employeeId) =>
       dto.punches.map((p) => ({ employeeId, ...p })),
     );
-    const outcomes = await runInBatches(jobs, (job) =>
-      this.manualPunch(
+    const outcomes = await runInBatches(jobs, async (job) => {
+      const times = job.date
+        ? await this.shiftPunchTimes(job.employeeId, job.date, job.halfDay === true, organizationId)
+        : { punchTime: job.punchTime!, outPunchTime: job.outPunchTime! };
+      return this.manualPunch(
         {
           employeeId: job.employeeId,
-          punchTime: job.punchTime,
-          outPunchTime: job.outPunchTime,
+          ...times,
           ...(job.halfDay && { halfDay: true }),
           ...(dto.location ? { location: dto.location } : {}),
         },
         organizationId,
         actorId,
-      ),
-    );
+      );
+    });
     const failures = outcomes.flatMap((o, i) =>
       o.ok
         ? []
@@ -2076,7 +2078,8 @@ export class AttendanceService {
               employeeId: jobs[i].employeeId,
               employeeName: byId.get(jobs[i].employeeId)?.name ?? null,
               employeeCode: byId.get(jobs[i].employeeId)?.employeeId ?? null,
-              punchTime: jobs[i].punchTime,
+              // A shift-timed day has no time of its own: noon keeps it on the right date in the reply.
+              punchTime: jobs[i].punchTime ?? `${jobs[i].date}T12:00:00.000Z`,
               message: o.message,
             },
           ],
@@ -2087,6 +2090,23 @@ export class AttendanceService {
       failed: failures.length,
       failures,
     };
+  }
+
+  // In and Out for one day from the employee's own shift: start to end, or start to the middle for a half day.
+  private async shiftPunchTimes(employeeId: string, date: string, halfDay: boolean, organizationId: string) {
+    const config = await this.resolveEmployeeShiftConfig(employeeId, organizationId);
+    if (config.flexible) {
+      throw new BadRequestException('This employee has flexible hours, so there are no shift timings to use. Enter the In and Out times.');
+    }
+    const timeZone = config.timezone ?? DEFAULT_ORG_TIMEZONE;
+    const at = (day: string, time: string) => {
+      const [hour, minute] = time.split(':').map(Number);
+      return zonedWallTimeToUtc(day, hour, minute, 0, timeZone);
+    };
+    const start = at(date, config.shiftStartTime);
+    const end = at(config.crossesMidnight ? addDaysStr(date, 1) : date, config.shiftEndTime);
+    const out = halfDay ? new Date((start.getTime() + end.getTime()) / 2) : end;
+    return { punchTime: start.toISOString(), outPunchTime: out.toISOString() };
   }
 
   // HR marks days Absent by hand. Each person-day passes the same rules as a manual punch; a holiday, weekly off or day of

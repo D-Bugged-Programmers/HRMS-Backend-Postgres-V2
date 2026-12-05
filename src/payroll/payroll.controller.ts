@@ -38,6 +38,7 @@ import { AdjustPayrollDto, PreviewAdjustPayrollDto } from './dto/adjust-payroll.
 import { BulkTransitionPayrollDto } from './dto/bulk-transition-payroll.dto';
 import { BulkUnlockPayrollDto } from './dto/bulk-unlock-payroll.dto';
 import { UnlockPayrollDto } from './dto/unlock-payroll.dto';
+import { PublishPayrollDto } from './dto/publish-payroll.dto';
 import { HoldPayrollDto } from './dto/hold-payroll.dto';
 import { CreateSupplementaryPayrollDto } from './dto/create-supplementary-payroll.dto';
 import { ArrearLinePreviewDto, SaveArrearLinesDto } from './dto/arrear-lines.dto';
@@ -566,6 +567,15 @@ export class PayrollController {
     @CurrentUser() caller: Caller,
   ) {
     return this.payrollService.bulkUnlock(dto, caller, caller.organizationId);
+  }
+
+  // Show (or hide again) locked or paid payslips to their employees.
+  @Post('publish')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  @Throttle({ default: { limit: EXPENSIVE_OP_THROTTLE_LIMIT, ttl: 60_000 } })
+  publish(@Body() dto: PublishPayrollDto, @CurrentUser() caller: Caller) {
+    return this.payrollService.publish(dto, caller, caller.organizationId);
   }
 
   @Post(':id/verify')

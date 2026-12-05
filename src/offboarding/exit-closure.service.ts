@@ -135,7 +135,7 @@ export class ExitClosureService {
       return false;
     }
     const runs = await this.scopedPrisma.payrollRun.findMany({
-      where: { organizationId, employeeId: c.employeeId, status: { in: [PayrollRunStatus.LOCKED, PayrollRunStatus.PAID] } },
+      where: { organizationId, employeeId: c.employeeId, status: { in: [PayrollRunStatus.LOCKED, PayrollRunStatus.PAID] }, publishedAt: { not: null } },
       orderBy: [{ year: 'desc' }, { month: 'desc' }],
       take: PAYSLIPS_IN_PACK,
       select: { id: true },

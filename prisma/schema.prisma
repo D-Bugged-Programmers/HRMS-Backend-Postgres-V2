@@ -2887,6 +2887,9 @@ model PayrollRun {
   // sending, so a retried or duplicate-delivered BullMQ job for the same
   // run doesn't resend an already-delivered payslip email.
   payslipEmailSentAt DateTime?
+  // Employees see a final payslip only once HR publishes it; unlocking clears it.
+  publishedAt        DateTime?
+  publishedById      String?
 
   // Dead field carried for schema fidelity, same as the old model — no
   // upload endpoint writes this yet.

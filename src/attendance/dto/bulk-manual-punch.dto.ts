@@ -11,20 +11,31 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
-// One day's In/Out, the same for every employee in the request.
+// One day: either an In/Out that is the same for every employee in the request, or just the date, in which case each
+// employee's own shift timings are used.
 export class BulkManualPunchTimesDto {
-  @ApiProperty({ description: 'ISO 8601 check-in' })
-  @IsNotEmpty()
-  @IsISO8601()
-  punchTime!: string;
+  @ApiPropertyOptional({ description: "YYYY-MM-DD; use each employee's shift timings for this day" })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  date?: string;
 
-  @ApiProperty({ description: 'ISO 8601 check-out, after punchTime and in the same shift day' })
+  @ApiPropertyOptional({ description: 'ISO 8601 check-in (required without date)' })
+  @ValidateIf((o: BulkManualPunchTimesDto) => !o.date)
   @IsNotEmpty()
   @IsISO8601()
-  outPunchTime!: string;
+  punchTime?: string;
+
+  @ApiPropertyOptional({ description: 'ISO 8601 check-out, after punchTime and in the same shift day' })
+  @ValidateIf((o: BulkManualPunchTimesDto) => !o.date)
+  @IsNotEmpty()
+  @IsISO8601()
+  outPunchTime?: string;
 
   @ApiPropertyOptional({ description: 'Record this day as a Half Day' })
   @IsOptional()

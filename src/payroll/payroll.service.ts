@@ -185,6 +185,7 @@ import {
 } from './dto/bulk-transition-payroll.dto';
 import { BulkUnlockPayrollDto } from './dto/bulk-unlock-payroll.dto';
 import { UnlockPayrollDto } from './dto/unlock-payroll.dto';
+import { PublishPayrollDto } from './dto/publish-payroll.dto';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { EmployeeTimelineService } from '../employee-timeline/employee-timeline.service';
 import { PayslipPdfService } from './payslip-pdf.service';
@@ -4216,6 +4217,7 @@ export class PayrollService {
     // a manager never sees their reports' payslips.
     if (actor.role === Role.EMPLOYEE || actor.role === Role.MANAGER) {
       where.employeeId = actor.id;
+      where.publishedAt = { not: null };
       where.status = {
         in: query.status
           ? EMPLOYEE_VISIBLE_STATUSES.filter((st) => st === query.status)
@@ -4284,7 +4286,7 @@ export class PayrollService {
     }
     if (
       (actor.role === Role.EMPLOYEE || actor.role === Role.MANAGER) &&
-      !EMPLOYEE_VISIBLE_STATUSES.includes(run.status)
+      (!EMPLOYEE_VISIBLE_STATUSES.includes(run.status) || !run.publishedAt)
     ) {
       throw new NotFoundException('Payslip not found.');
     }
@@ -4806,6 +4808,8 @@ export class PayrollService {
         where: { id: run.employeeId, organizationId },
       });
       if (!employee) return;
+      // Nothing about a payslip goes out before HR publishes it.
+      if (!run.publishedAt) return;
       // Already delivered for this version of the payslip (unlocking clears the marker) — don't notify twice.
       if (run.payslipEmailSentAt) return;
 
@@ -5298,6 +5302,77 @@ export class PayrollService {
     return { updatedCount: unlocked.length, skipped, runs: unlocked };
   }
 
+  // Publishing is what lets an employee see a locked or paid payslip. A paid one is notified and e-mailed here (Mark Paid
+  // holds that back until published). Final settlement payslips are published as they are created and stay that way.
+  async publish(dto: PublishPayrollDto, actor: Actor, organizationId: string) {
+    const ids = [...new Set(dto.ids)];
+    const runs = await this.scopedPrisma.payrollRun.findMany({
+      where: { id: { in: ids }, organizationId },
+    });
+    const skipped: TransitionSkip[] = [];
+    let updatedCount = 0;
+    for (const id of ids) {
+      const run = runs.find((r) => r.id === id);
+      const refuse = (reason: string) =>
+        skipped.push({ id, status: 'publish_refused', reason });
+      if (!run) {
+        refuse('Payroll run not found.');
+        continue;
+      }
+      if (run.isFinalSettlement) {
+        refuse('Final settlement payslips are published automatically.');
+        continue;
+      }
+      if (!EMPLOYEE_VISIBLE_STATUSES.includes(run.status)) {
+        refuse('Only locked or paid payslips can be published.');
+        continue;
+      }
+      const publishedAt = dto.publish ? new Date() : null;
+      // Condition repeated in the write, so a double click or a simultaneous unlock cannot publish or notify twice.
+      const { count } = await this.scopedPrisma.payrollRun.updateMany({
+        where: {
+          id,
+          organizationId,
+          status: { in: EMPLOYEE_VISIBLE_STATUSES },
+          publishedAt: dto.publish ? null : { not: null },
+        },
+        data: { publishedAt, publishedById: dto.publish ? actor.id : null },
+      });
+      if (count === 0) {
+        refuse(dto.publish ? 'Already published.' : 'Not published.');
+        continue;
+      }
+      updatedCount++;
+      await this.auditLogService.log({
+        actorId: actor.id,
+        action: dto.publish ? 'PAYROLL_PUBLISHED' : 'PAYROLL_UNPUBLISHED',
+        module: 'PAYROLL',
+        organizationId,
+        targetId: id,
+        details: { month: run.month, year: run.year },
+      });
+      if (!dto.publish) continue;
+      if (run.status === PayrollRunStatus.PAID) {
+        await this.afterPay({ ...run, publishedAt }, organizationId);
+        continue;
+      }
+      try {
+        await this.notificationsService.create({
+          organizationId,
+          userId: run.employeeId,
+          title: `Payslip for ${run.month}/${run.year}`,
+          message: `Your payslip for ${run.month}/${run.year} is now available.`,
+          category: NotificationCategory.PAYROLL,
+        });
+      } catch (err) {
+        new Logger(PayrollService.name).warn(
+          `Payslip notification for run ${id} failed: ${(err as Error).message}`,
+        );
+      }
+    }
+    return { updatedCount, skipped };
+  }
+
   async unlock(
     id: string,
     dto: UnlockPayrollDto,
@@ -5359,6 +5434,9 @@ export class PayrollService {
           paidById: null,
           // A corrected payslip is a new payslip: allow the e-mail to go out again when it is re-paid.
           payslipEmailSentAt: null,
+          // A corrected payslip is hidden from the employee until it is published again.
+          publishedAt: null,
+          publishedById: null,
           // The bank reference, mode and date confirmed a payment of the amounts that are now being corrected. Left in place
           // they would sit on the corrected payslip and show up in the bank export as if it had been paid with that UTR.
           // The old values stay in the audit entry below.
@@ -5417,7 +5495,10 @@ export class PayrollService {
       },
     });
     // The employee was already paid and sent this payslip: tell them it has been taken back and a corrected one will follow.
-    if (run.status === PayrollRunStatus.PAID) {
+    if (
+      run.status === PayrollRunStatus.PAID &&
+      (run.publishedAt || run.payslipEmailSentAt)
+    ) {
       await this.notifyPayslipWithdrawn(run, organizationId);
     }
     return updated;

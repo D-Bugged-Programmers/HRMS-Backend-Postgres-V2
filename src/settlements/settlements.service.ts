@@ -1776,6 +1776,9 @@ export class SettlementsService {
           verifiedAt: now,
           approvedById: actor.id,
           approvedAt: now,
+          // The leaver has no publish step to wait for; it still shows only once locked or paid.
+          publishedAt: now,
+          publishedById: actor.id,
         },
       });
 

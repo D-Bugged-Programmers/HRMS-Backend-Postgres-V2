@@ -188,6 +188,7 @@ function build(
 }
 
 const run = (over: Row = {}): Row => ({
+  publishedAt: new Date('2026-10-01'),
   id: 'r1',
   employeeId: 'emp',
   month: 9,
@@ -481,6 +482,50 @@ describe('payroll pay: telling the employee', () => {
     );
     await service.pay('r1', hr, 'org');
     expect(notes).toHaveLength(0);
+  });
+});
+
+describe('payroll publish: what the employee can see', () => {
+  const emp = { id: 'emp', role: Role.EMPLOYEE } as never;
+
+  it('Mark Paid sends nothing until the payslip is published, and publishing sends it once', async () => {
+    const { service, notes, queued, runs } = build(
+      { runs: [run({ status: 'LOCKED', publishedAt: null })] },
+      { queue: true },
+    );
+    await expect(service.findOne('r1', emp, 'org')).rejects.toThrow(
+      'Payslip not found.',
+    );
+    await service.pay('r1', hr, 'org');
+    expect(notes).toHaveLength(0);
+    expect(queued).toHaveLength(0);
+
+    await service.publish({ ids: ['r1'], publish: true }, hr, 'org');
+    expect(runs[0].publishedAt).toBeInstanceOf(Date);
+    expect(notes).toHaveLength(1);
+    expect(queued).toHaveLength(1);
+    await expect(service.findOne('r1', emp, 'org')).resolves.toBeTruthy();
+  });
+
+  it('refuses a run that is not final, and unpublishing hides it again', async () => {
+    const { service, runs } = build({
+      runs: [run(), run({ id: 'r2', status: 'LOCKED' })],
+    });
+    const res = await service.publish(
+      { ids: ['r1'], publish: true },
+      hr,
+      'org',
+    );
+    expect(res.updatedCount).toBe(0);
+    expect(res.skipped).toHaveLength(1);
+    await service.publish({ ids: ['r2'], publish: false }, hr, 'org');
+    expect(runs[1].publishedAt).toBeNull();
+  });
+
+  it('unlocking takes the payslip out of view', async () => {
+    const { service, runs } = build({ runs: [run({ status: 'LOCKED' })] });
+    await service.unlock('r1', { reason: 'fix it' } as never, admin, 'org');
+    expect(runs[0].publishedAt).toBeNull();
   });
 });
 

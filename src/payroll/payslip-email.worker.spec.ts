@@ -46,6 +46,7 @@ const paid = (over: Row = {}) => ({
   netPay: 37000,
   status: 'PAID',
   payslipEmailSentAt: null,
+  publishedAt: new Date('2026-10-01'),
   ...over,
 });
 
