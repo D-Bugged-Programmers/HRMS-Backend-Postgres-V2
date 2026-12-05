@@ -76,6 +76,18 @@ export class CcCustomersController {
     return this.customers.orgFlags(id);
   }
 
+  @Get('organizations/:id/hidden-features')
+  @CcPermission('feature-flags:read')
+  hiddenFeatures(@Param('id') id: string) {
+    return this.customers.hiddenFeatures(id);
+  }
+
+  @Put('organizations/:id/hidden-features')
+  @CcPermission('feature-flags:write')
+  saveHiddenFeatures(@Param('id') id: string, @Body() b: Record<string, unknown>) {
+    return this.customers.saveHiddenFeatures(id, b);
+  }
+
   @Post('organizations/:id/admins/:userId/reset-password')
   @HttpCode(200)
   @CcPermission('organizations:write')

@@ -14,7 +14,10 @@ export class ModuleAccessController {
   @Get()
   async modules(@Req() req: Request) {
     const user = req.user as User;
+    const hidden = await this.access.hiddenFeatures(user.organizationId);
     return {
+      hiddenWeb: hidden.web,
+      hiddenApp: hidden.app,
       disabled: [...(await this.access.disabledFor(user.organizationId))],
       wfhAllowed: await this.access.wfhAllowedByPlatform(user.organizationId),
       compOffAllowed: await this.access.compOffAllowedByPlatform(user.organizationId),

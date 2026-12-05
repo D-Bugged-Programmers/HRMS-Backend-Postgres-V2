@@ -252,6 +252,25 @@ export class CcCustomersService {
     return flags.map((f) => ({ key: f.key, description: f.description, defaultValue: f.defaultValue, overridden: byKey.has(f.key), value: byKey.has(f.key) ? byKey.get(f.key) : f.defaultValue }));
   }
 
+  /** Features hidden for this company, separately on the web and in the mobile app (hide only; no data is touched). */
+  async hiddenFeatures(organizationId: string): Promise<{ web: string[]; app: string[] }> {
+    const org = await this.prisma.organization.findUnique({ where: { id: organizationId }, select: { hiddenFeatures: true } });
+    if (!org) throw new NotFoundException('Organization not found.');
+    const hidden = (org.hiddenFeatures ?? {}) as { web?: string[]; app?: string[] };
+    return { web: hidden.web ?? [], app: hidden.app ?? [] };
+  }
+
+  async saveHiddenFeatures(organizationId: string, b: { web?: unknown; app?: unknown }) {
+    const clean = (v: unknown) => {
+      if (!Array.isArray(v) || v.length > 60 || !v.every((k) => typeof k === 'string' && /^[A-Za-z]{2,40}$/.test(k))) throw new BadRequestException('Send web and app as lists of feature keys.');
+      return [...new Set(v as string[])];
+    };
+    const hiddenFeatures = { web: clean(b?.web), app: clean(b?.app) };
+    await this.hiddenFeatures(organizationId);
+    await this.prisma.organization.update({ where: { id: organizationId }, data: { hiddenFeatures } });
+    return hiddenFeatures;
+  }
+
   /** Send a company admin a link to set a new password (support tool for a locked-out customer). */
   async sendAdminReset(organizationId: string, userId: string, actorEmail: string) {
     const [u] = await this.prisma.$queryRaw<{ email: string }[]>`SELECT email FROM users WHERE id = ${userId} AND "organizationId" = ${organizationId} AND role = 'ADMIN' LIMIT 1`;

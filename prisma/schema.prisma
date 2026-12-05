@@ -110,6 +110,8 @@ model Organization {
   enableWFH                           Boolean @default(true)
   // The company's own comp-off switch; the Control Panel switch (module.feature_comp_off) must also be on.
   enableCompOff                       Boolean @default(true)
+  // Features the company Admin hid, per app: { web: [keys], app: [keys] }. Hides menus and screens only.
+  hiddenFeatures                      Json    @default("{}")
   // Same "auto-approve after N hours with no reviewer action" idea
   // LeaveType.autoApproveIfNoAction/autoApproveHours already gives HR per
   // leave type — WFH and Regularization requests have no "type" of their

@@ -109,6 +109,18 @@ export class ModuleAccessService implements OnModuleInit {
     }
   }
 
+  /** Features the company Admin hid on the web and in the mobile app (menus and screens only; nothing is refused). */
+  async hiddenFeatures(organizationId: string): Promise<{ web: string[]; app: string[] }> {
+    try {
+      const org = await this.prisma.organization.findUnique({ where: { id: organizationId }, select: { hiddenFeatures: true } });
+      const hidden = (org?.hiddenFeatures ?? {}) as { web?: unknown; app?: unknown };
+      const list = (v: unknown) => (Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : []);
+      return { web: list(hidden.web), app: list(hidden.app) };
+    } catch {
+      return { web: [], app: [] };
+    }
+  }
+
   /** Flag keys (module.*) that are switched off for this organization. */
   async disabledFor(organizationId: string): Promise<Set<string>> {
     const hit = this.cache.get(organizationId);
