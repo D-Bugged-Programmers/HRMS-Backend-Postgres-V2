@@ -1897,6 +1897,7 @@ export class AttendanceService {
   ) {
     const user = await this.scopedPrisma.user.findFirst({
       where: { id: dto.employeeId, organizationId },
+      include: { workLocation: { select: { name: true } }, department: { select: { workLocation: { select: { name: true } } } } },
     });
     if (!user) throw new NotFoundException('Employee not found.');
     if (!user.isActive) {
@@ -1966,6 +1967,9 @@ export class AttendanceService {
       attendanceDate,
     );
 
+    // No location typed: the employee's assigned work location (their own, else their department's).
+    const location = dto.location?.trim() || user.workLocation?.name || user.department?.workLocation?.name || null;
+
     const punch = await this.scopedPrisma.punch.create({
       data: {
         organizationId,
@@ -1973,7 +1977,7 @@ export class AttendanceService {
         punchTime,
         source: PunchSource.MANUAL,
         halfDay: dto.halfDay === true,
-        location: dto.location ?? null,
+        location,
         latitude: dto.latitude ?? null,
         longitude: dto.longitude ?? null,
       },
@@ -1988,7 +1992,7 @@ export class AttendanceService {
             punchTime: outPunchTime,
             source: PunchSource.MANUAL,
             halfDay: dto.halfDay === true,
-            location: dto.location ?? null,
+            location,
             latitude: dto.latitude ?? null,
             longitude: dto.longitude ?? null,
           },
