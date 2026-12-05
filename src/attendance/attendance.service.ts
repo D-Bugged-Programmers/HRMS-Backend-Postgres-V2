@@ -2156,7 +2156,12 @@ export class AttendanceService {
     }
     if (leave) throw new BadRequestException(`There is approved leave on ${dmyText(date)}. Cancel the leave first.`);
 
-    const absent = { status: AttendanceStatus.ABSENT, workDurationMinutes: 0, isLate: false, isEarlyOut: false, absentReason: reason };
+    const absent = { status: AttendanceStatus.ABSENT, inTime: null, outTime: null, workDurationMinutes: 0, isLate: false, isEarlyOut: false, absentReason: reason };
+    // Absent overrides the day like any manual entry: its punches are set aside, so no In or Out time is left showing.
+    await this.scopedPrisma.punch.updateMany({
+      where: { organizationId, employeeId, punchTime: shiftPunchWindow(date, shiftConfig), replacedAt: null },
+      data: { replacedAt: new Date() },
+    });
     const existing = await this.scopedPrisma.attendance.findFirst({ where: { organizationId, employeeId, date } });
     if (existing) {
       await this.scopedPrisma.attendance.updateMany({ where: { id: existing.id, organizationId }, data: absent });
