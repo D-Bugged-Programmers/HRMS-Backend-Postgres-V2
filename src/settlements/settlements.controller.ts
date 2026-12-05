@@ -19,6 +19,7 @@ import { ReverseSettlementDto } from './dto/reverse-settlement.dto';
 import { MarkSettlementPaidDto } from './dto/mark-settlement-paid.dto';
 import { CloseReceivableDto } from './dto/close-receivable.dto';
 import { ListSettlementsQueryDto } from './dto/list-settlements-query.dto';
+import { DeleteRecordDto } from './dto/delete-record.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -83,6 +84,18 @@ export class SettlementsController {
       caller,
       caller.organizationId,
     );
+  }
+
+  // Admin only: removes a processed or paid settlement and gives back its loans, claims and leave.
+  @Post(':id/delete')
+  @Roles(Role.ADMIN)
+  @UseGuards(RolesGuard)
+  deleteRecorded(
+    @Param('id') id: string,
+    @Body() dto: DeleteRecordDto,
+    @CurrentUser() caller: Caller,
+  ) {
+    return this.settlementsService.deleteRecorded(id, dto, caller, caller.organizationId);
   }
 
   // What the employee still owes after the settlement (recoveries above the payout): HR records it as received, only an

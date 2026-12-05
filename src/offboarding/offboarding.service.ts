@@ -9,11 +9,14 @@
 // history row), refresh-token revocation and case-completion write happen in one transaction so the account
 // is never left active with a "completed" case, or vice versa. assetsReturned/complete() are blocked while
 // the employee still holds ALLOCATED assets unless HR records an explicit assetOverrideNote.
+import { SettlementsService, assertConfirmedEmployee } from '../settlements/settlements.service';
+import { DeleteRecordDto } from '../settlements/dto/delete-record.dto';
 import { EVENT_LETTER_LABELS, eventLetterMode } from '../letters/auto-letter';
 import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
 import { personalEmailOf } from '../common/personal-email';
 import {
   BadRequestException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -101,7 +104,78 @@ export class OffboardingService {
     private readonly lettersService: LettersService,
     // Optional so existing unit tests that build this service by hand keep working.
     @Optional() private readonly fieldTracking?: FieldTrackingService,
+    @Optional() private readonly settlementsService?: SettlementsService,
   ) {}
+
+  // Admin delete of an exit at any stage, with its final settlement. The employee is put back in service (unless the
+  // case was already cancelled, which did that); reports moved to another manager stay moved and money already paid is
+  // not recovered. A full copy stays in the audit log.
+  async deleteCase(id: string, dto: DeleteRecordDto, actor: Actor, organizationId: string) {
+    const record = await this.findCase(id, organizationId);
+    if (record.employeeId === actor.id) throw new ForbiddenException('You cannot delete your own exit.');
+    assertConfirmedEmployee(dto.confirmEmployeeId, record.employee.employeeId);
+    const settlements = this.settlementsService!;
+    const found = record.settlementId
+      ? await settlements.prepareDelete(record.settlementId, actor, organizationId)
+      : null;
+
+    await this.scopedPrisma.$transaction(async (client) => {
+      const tx = client as unknown as Prisma.TransactionClient;
+      if (found) await settlements.deleteInTx(tx, found.settlement, organizationId);
+      await tx.offboardingCase.deleteMany({ where: { id, organizationId } });
+      const otherCase = await tx.offboardingCase.findFirst({
+        where: { organizationId, employeeId: record.employeeId, status: { not: OffboardingStatus.CANCELLED } },
+        select: { id: true },
+      });
+      if (record.status !== OffboardingStatus.CANCELLED && !otherCase) {
+        const completed = record.status === OffboardingStatus.COMPLETED;
+        const user = await tx.user.findFirst({
+          where: { id: record.employeeId, organizationId },
+          select: { employmentStatus: true },
+        });
+        const before = record.previousEmploymentStatus;
+        const restoreTo =
+          !before || before === EmploymentStatus.RESIGNED ? EmploymentStatus.CONFIRMED : before;
+        // An open exit only moved them to RESIGNED; any other status was set by HR since and is left alone.
+        const restore = completed || user?.employmentStatus === EmploymentStatus.RESIGNED;
+        await tx.user.updateMany({
+          where: { id: record.employeeId, organizationId },
+          data: {
+            exitDate: null,
+            ...(completed ? { isActive: true } : {}),
+            ...(restore ? { employmentStatus: restoreTo } : {}),
+          },
+        });
+        if (restore && user && user.employmentStatus !== restoreTo) {
+          await tx.employmentStatusHistory.create({
+            data: {
+              organizationId,
+              employeeId: record.employeeId,
+              previousStatus: user.employmentStatus,
+              newStatus: restoreTo,
+              note: 'Offboarding deleted',
+              changedById: actor.id,
+            },
+          });
+        }
+        await this.markPayrollStale(tx, organizationId, record.employeeId, record.lastWorkingDay);
+      }
+      await tx.resignation.updateMany({
+        where: { organizationId, offboardingCaseId: id },
+        data: { offboardingCaseId: null, status: ResignationStatus.WITHDRAWN, decisionNote: 'Offboarding was deleted.' },
+      });
+      await this.discardOrphanDrafts(tx, organizationId, record.employeeId);
+    });
+    await this.auditLogService.log({
+      actorId: actor.id,
+      action: 'OFFBOARDING_DELETED',
+      module: 'EMPLOYEE',
+      organizationId,
+      targetId: id,
+      details: { reason: dto.reason, employeeId: record.employeeId, copy: JSON.parse(JSON.stringify({ case: record, payrollRun: found?.payrollRun ?? null })) },
+    });
+    return { id, deleted: true };
+  }
 
   async findAll(query: ListOffboardingQueryDto, organizationId: string) {
     const where: Prisma.OffboardingCaseWhereInput = { organizationId };

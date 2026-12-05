@@ -23,6 +23,7 @@ import { SubmitExitInterviewDto } from './dto/submit-exit-interview.dto';
 import { LinkSettlementDto } from './dto/link-settlement.dto';
 import { CompleteOffboardingDto } from './dto/complete-offboarding.dto';
 import { ListOffboardingQueryDto } from './dto/list-offboarding-query.dto';
+import { DeleteRecordDto } from '../settlements/dto/delete-record.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -167,6 +168,14 @@ export class OffboardingController {
       caller,
       caller.organizationId,
     );
+  }
+
+  // Admin only: deletes the exit and its final settlement at any stage.
+  @Post(':id/delete')
+  @Roles(Role.ADMIN)
+  @UseGuards(RolesGuard)
+  deleteCase(@Param('id') id: string, @Body() dto: DeleteRecordDto, @CurrentUser() caller: Caller) {
+    return this.offboardingService.deleteCase(id, dto, caller, caller.organizationId);
   }
 
   @Patch(':id/cancel')

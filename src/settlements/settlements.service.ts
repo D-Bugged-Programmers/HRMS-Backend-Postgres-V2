@@ -75,6 +75,7 @@ import { PayslipPdfService } from '../payroll/payslip-pdf.service';
 import { escapeHtml } from '../email-templates/email-layout';
 import { personalEmailOf } from '../common/personal-email';
 import { MarkSettlementPaidDto } from './dto/mark-settlement-paid.dto';
+import { DeleteRecordDto } from './dto/delete-record.dto';
 import { ReverseSettlementDto } from './dto/reverse-settlement.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EmailService } from '../notifications/email.service';
@@ -98,6 +99,12 @@ import {
 import { dmyText } from '../payroll/format-date';
 import { orgToday, orgTimezoneOf } from '../common/org-today';
 type Actor = Omit<User, 'password'>;
+
+export function assertConfirmedEmployee(typed: string, employeeCode: string | null | undefined) {
+  if (!employeeCode || typed.trim().toLowerCase() !== employeeCode.toLowerCase()) {
+    throw new BadRequestException("The employee ID does not match. Type this employee's ID to confirm.");
+  }
+}
 
 interface EncashmentRule {
   allowed?: boolean;
@@ -1948,72 +1955,29 @@ export class SettlementsService {
     return result;
   }
 
-  // Takes a PROCESSED (not yet paid) settlement back to DRAFT so it can be corrected and recalculated: the final
-  // payslip run is removed, reimbursements it paid go back to APPROVED, closed loans are reopened at the balance
-  // they had and the encashed leave days are returned to the balance. A PAID settlement, or one whose offboarding is
-  // already completed (account closed), is not reversed - money has moved and the exit is final.
-  async reverse(
-    id: string,
-    dto: ReverseSettlementDto,
-    actor: Actor,
-    organizationId: string,
-  ) {
-    const settlement = await this.scopedPrisma.settlement.findFirst({
-      where: { id, organizationId },
-    });
-    if (!settlement) throw new NotFoundException('Settlement not found.');
-    if (settlement.status === SettlementStatus.PAID) {
-      throw new BadRequestException(
-        'This settlement has already been paid and cannot be reversed - record a correction through a supplementary payment or recovery.',
-      );
-    }
-    if (settlement.status !== SettlementStatus.PROCESSED) {
-      throw new BadRequestException(
-        'Only a processed settlement can be reversed.',
-      );
-    }
-    const completedExit = await this.scopedPrisma.offboardingCase.findFirst({
-      where: {
-        organizationId,
-        employeeId: settlement.employeeId,
-        status: 'COMPLETED',
-      },
-      select: { id: true },
-    });
-    if (completedExit) {
-      throw new BadRequestException(
-        "The employee's exit has been completed, so the settlement can no longer be reversed.",
-      );
-    }
-    const closedLoans = settlement.closedLoans as
-      { id: string; outstandingBalance: number }[] | null;
-    if (settlement.loanBalanceRecovered > 0 && !closedLoans) {
+  private assertUndoable(settlement: { loanBalanceRecovered: number; closedLoans: unknown }) {
+    if (settlement.loanBalanceRecovered > 0 && !settlement.closedLoans) {
       throw new BadRequestException(
         'This settlement was processed before loan balances were recorded, so its loans cannot be reopened automatically - contact support.',
       );
     }
+  }
+
+  // Gives back what processing booked: the final payslip run is removed, reimbursements it paid go back to APPROVED,
+  // closed loans are reopened at the balance they had and the encashed leave days return to the balance.
+  private async undoProcessing(
+    tx: Prisma.TransactionClient,
+    settlement: { employeeId: string; payrollRunId: string | null; closedLoans: unknown; leaveEncashmentDetail: unknown },
+    organizationId: string,
+  ) {
+    const closedLoans = settlement.closedLoans as
+      { id: string; outstandingBalance: number }[] | null;
     const encashedDetail = (settlement.leaveEncashmentDetail ?? []) as {
       leaveTypeId: string;
       year: number;
       days: number;
     }[];
     const runId = settlement.payrollRunId;
-
-    await this.scopedPrisma.$transaction(async (tx) => {
-      const { count } = await tx.settlement.updateMany({
-        where: { id, organizationId, status: SettlementStatus.PROCESSED },
-        data: {
-          status: SettlementStatus.DRAFT,
-          payrollRunId: null,
-          closedLoans: Prisma.JsonNull,
-          reversedAt: new Date(),
-          reversedById: actor.id,
-          reversalReason: dto.reason,
-        },
-      });
-      if (count === 0) {
-        throw new ConflictException('This settlement was already changed.');
-      }
       if (runId) {
         await tx.reimbursement.updateMany({
           where: { organizationId, payrollRunId: runId },
@@ -2056,6 +2020,131 @@ export class SettlementsService {
           organizationId,
         );
       }
+  }
+
+  /** The settlement with its payslip, for the audit copy; refuses one that cannot be deleted safely. */
+  async prepareDelete(id: string, actor: Actor, organizationId: string) {
+    const settlement = await this.scopedPrisma.settlement.findFirst({
+      where: { id, organizationId },
+    });
+    if (!settlement) throw new NotFoundException('Settlement not found.');
+    if (settlement.employeeId === actor.id) {
+      throw new ForbiddenException('You cannot delete your own settlement.');
+    }
+    if (settlement.status !== SettlementStatus.DRAFT) this.assertUndoable(settlement);
+    const payrollRun = settlement.payrollRunId
+      ? await this.scopedPrisma.payrollRun.findFirst({ where: { id: settlement.payrollRunId, organizationId } })
+      : null;
+    return { settlement, payrollRun };
+  }
+
+  // Removes a settlement at any stage inside the caller's transaction. Money already paid out is not recovered.
+  async deleteInTx(
+    tx: Prisma.TransactionClient,
+    settlement: { id: string; status: SettlementStatus; employeeId: string; payrollRunId: string | null; closedLoans: unknown; leaveEncashmentDetail: unknown },
+    organizationId: string,
+  ) {
+    await tx.offboardingCase.updateMany({
+      where: { organizationId, settlementId: settlement.id },
+      data: { settlementId: null },
+    });
+    // The settlement goes first: it points at its payslip run, which cannot be removed while it does.
+    const { count } = await tx.settlement.deleteMany({
+      where: { id: settlement.id, organizationId, status: settlement.status },
+    });
+    if (count === 0) {
+      throw new ConflictException('This settlement was already changed.');
+    }
+    if (settlement.status !== SettlementStatus.DRAFT) {
+      await this.undoProcessing(tx, settlement, organizationId);
+    }
+  }
+
+  // Admin delete of a processed or paid settlement (a draft has its own discard). A full copy stays in the audit log.
+  async deleteRecorded(id: string, dto: DeleteRecordDto, actor: Actor, organizationId: string) {
+    const found = await this.prepareDelete(id, actor, organizationId);
+    const employee = await this.scopedPrisma.user.findFirst({
+      where: { id: found.settlement.employeeId, organizationId },
+      select: { employeeId: true },
+    });
+    assertConfirmedEmployee(dto.confirmEmployeeId, employee?.employeeId);
+    const completedExit = await this.scopedPrisma.offboardingCase.findFirst({
+      where: { organizationId, settlementId: id, status: 'COMPLETED' },
+      select: { id: true },
+    });
+    if (completedExit) {
+      throw new BadRequestException(
+        "This settlement belongs to a completed exit. Delete the exit instead (Offboarding), which removes both.",
+      );
+    }
+    await this.scopedPrisma.$transaction((tx) => this.deleteInTx(tx as unknown as Prisma.TransactionClient, found.settlement, organizationId));
+    await this.auditLogService.log({
+      actorId: actor.id,
+      action: 'SETTLEMENT_DELETED',
+      module: 'PAYROLL',
+      organizationId,
+      targetId: id,
+      details: { reason: dto.reason, copy: JSON.parse(JSON.stringify(found)) },
+    });
+    return { id, deleted: true };
+  }
+
+  // Takes a PROCESSED (not yet paid) settlement back to DRAFT so it can be corrected and recalculated: the final
+  // payslip run is removed, reimbursements it paid go back to APPROVED, closed loans are reopened at the balance
+  // they had and the encashed leave days are returned to the balance. A PAID settlement, or one whose offboarding is
+  // already completed (account closed), is not reversed - money has moved and the exit is final.
+  async reverse(
+    id: string,
+    dto: ReverseSettlementDto,
+    actor: Actor,
+    organizationId: string,
+  ) {
+    const settlement = await this.scopedPrisma.settlement.findFirst({
+      where: { id, organizationId },
+    });
+    if (!settlement) throw new NotFoundException('Settlement not found.');
+    if (settlement.status === SettlementStatus.PAID) {
+      throw new BadRequestException(
+        'This settlement has already been paid and cannot be reversed - record a correction through a supplementary payment or recovery.',
+      );
+    }
+    if (settlement.status !== SettlementStatus.PROCESSED) {
+      throw new BadRequestException(
+        'Only a processed settlement can be reversed.',
+      );
+    }
+    const completedExit = await this.scopedPrisma.offboardingCase.findFirst({
+      where: {
+        organizationId,
+        employeeId: settlement.employeeId,
+        status: 'COMPLETED',
+      },
+      select: { id: true },
+    });
+    if (completedExit) {
+      throw new BadRequestException(
+        "The employee's exit has been completed, so the settlement can no longer be reversed.",
+      );
+    }
+    this.assertUndoable(settlement);
+    const runId = settlement.payrollRunId;
+
+    await this.scopedPrisma.$transaction(async (tx) => {
+      const { count } = await tx.settlement.updateMany({
+        where: { id, organizationId, status: SettlementStatus.PROCESSED },
+        data: {
+          status: SettlementStatus.DRAFT,
+          payrollRunId: null,
+          closedLoans: Prisma.JsonNull,
+          reversedAt: new Date(),
+          reversedById: actor.id,
+          reversalReason: dto.reason,
+        },
+      });
+      if (count === 0) {
+        throw new ConflictException('This settlement was already changed.');
+      }
+      await this.undoProcessing(tx, settlement, organizationId);
     });
     await this.auditLogService.log({
       actorId: actor.id,
