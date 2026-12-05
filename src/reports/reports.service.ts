@@ -301,6 +301,8 @@ export class ReportsService {
       availed: b.availed,
       pending: b.pending,
       encashed: b.encashed,
+      // Manual corrections, carry forward and lapses: without it the row does not add up to Closing.
+      adjusted: b.adjusted,
       closing: b.closing,
     }));
 
@@ -313,6 +315,7 @@ export class ReportsService {
       { header: 'Availed', key: 'availed', width: 10 },
       { header: 'Pending', key: 'pending', width: 10 },
       { header: 'Encashed', key: 'encashed', width: 10 },
+      { header: 'Adjusted', key: 'adjusted', width: 10 },
       { header: 'Closing', key: 'closing', width: 10 },
     ];
 

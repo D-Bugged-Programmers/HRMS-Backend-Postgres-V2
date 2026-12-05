@@ -169,6 +169,10 @@ export class PayrollReportsService {
         year: r.year,
         type: runType(r),
       };
+      // The same figures as the Payroll screen. A supplementary or settlement payslip carries no attendance: left blank.
+      const days = (r.attendanceSummary ?? {}) as { payableDays?: number; lopDays?: number };
+      row.payableDays = days.payableDays ?? '';
+      row.lopDays = days.lopDays ?? '';
       earningCodes.forEach((code) => {
         row[`e_${code}`] = lineAmount(r.earnings, code);
       });
@@ -187,6 +191,8 @@ export class PayrollReportsService {
       { header: 'Month', key: 'month', width: 8 },
       { header: 'Year', key: 'year', width: 8 },
       { header: 'Type', key: 'type', width: 16 },
+      { header: 'Payable Days', key: 'payableDays', width: 14 },
+      { header: 'LOP Days', key: 'lopDays', width: 10 },
       ...earningCodes.map((code) => ({
         header: code,
         key: `e_${code}`,
@@ -622,7 +628,7 @@ return withComponentColumns(
       const employeePf = lineAmount(r.deductions, SALARY_COMPONENT_CODES.PF);
       // Runs saved before wages were recorded: back out the wage base from the 12% employee share.
       const wages = employerLine?.wages ?? Math.round(employeePf / 0.12);
-      const att = (r.attendanceSummary ?? {}) as { lopDays?: number };
+      const att = (r.attendanceSummary ?? {}) as { lopDays?: number; unpaidLeaveDays?: number };
       return {
         uan: ident(r.employeeId, 'uanNumber'),
         employeeId: r.employee.employeeId,
@@ -639,7 +645,8 @@ return withComponentColumns(
         employerContribution: employerLine?.amount ?? 0,
         edli: lineAmount(r.employerContributions, 'EDLI_EMPLOYER'),
         adminCharges: lineAmount(r.employerContributions, 'EPF_ADMIN_EMPLOYER'),
-        ncpDays: att.lopDays ?? 0,
+        // Days with no pay, as in the ECR file: loss of pay and Leave Without Pay.
+        ncpDays: (att.lopDays ?? 0) + (att.unpaidLeaveDays ?? 0),
         // PF on arrears of earlier months: filed separately from the month's regular contribution.
         arrearEmployee: lineAmount(r.deductions, 'PF_ARREAR'),
         arrearEmployer: lineAmount(r.employerContributions, 'PF_EMPLOYER_ARREAR'),
