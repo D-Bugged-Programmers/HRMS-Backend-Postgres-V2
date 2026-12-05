@@ -4456,9 +4456,29 @@ export class PayrollService {
       throw new BadRequestException('This payroll is approved/locked/paid — it can no longer be edited.');
     }
     const recalculated = await this.recalculateForDays(run, dto, organizationId);
+    // Opening the edit screen (no days changed): every active employee deduction component, with what it works out to today,
+    // so one the run does not carry can still be filled in. A statutory one only if it applies to this person. Nothing is saved.
+    const opening = dto.lopDaysOverride === undefined && dto.lwpDaysOverride === undefined;
+    const today = opening
+      ? await this.calculatePayroll(run.employeeId, run.month, run.year, organizationId).catch(() => null)
+      : null;
+    const components = opening
+      ? await this.scopedPrisma.salaryComponent.findMany({
+          where: { organizationId, isActive: true, type: SalaryComponentType.DEDUCTION, isEmployerContribution: false },
+          orderBy: { displayOrder: 'asc' },
+          select: { code: true, name: true, isStatutory: true },
+        })
+      : [];
+    const worked = new Map((today?.deductions ?? []).map((d) => [d.code, d.amount]));
     return {
       earnings: (recalculated?.earnings ?? run.earnings) as unknown as PayrollLineDto[],
       deductions: (recalculated?.deductions ?? run.deductions) as unknown as PayrollLineDto[],
+      // The loan EMI line is not a component (it belongs to the loan ledger), so it is never offered as a blank line.
+      ...(opening && {
+        enabledDeductions: components
+          .filter((c) => !c.isStatutory || worked.has(c.code))
+          .map((c) => ({ code: c.code, name: c.name, amount: worked.get(c.code) ?? 0 })),
+      }),
     };
   }
 
@@ -4509,6 +4529,14 @@ export class PayrollService {
     // encashment and the like), or be a one-off CUSTOM_ line added by hand: any other invented code would put money on
     // the payslip that no register, report or statutory return knows how to classify.
     if (dto.earnings || dto.deductions) {
+      // A source id decides what gets settled on lock (which loan is charged): only the run's own are accepted.
+      const ownSources = new Set(
+        [...baselineEarnings, ...baselineDeductions, ...((run.earnings ?? []) as unknown as PayrollLineDto[]), ...((run.deductions ?? []) as unknown as PayrollLineDto[])]
+          .flatMap((l) => l.sourceIds ?? []),
+      );
+      if ([...(dto.earnings ?? []), ...(dto.deductions ?? [])].some((l) => l.sourceIds?.some((id) => !ownSources.has(id)))) {
+        throw new BadRequestException('A line refers to a record that is not on this payroll. Reopen the payroll and try again.');
+      }
       const known = new Set<string>([
         'ARREARS', // "Add Arrears" on the edit screen, whether or not the company defines it as a component.
         ...baselineEarnings.map((l) => l.code),

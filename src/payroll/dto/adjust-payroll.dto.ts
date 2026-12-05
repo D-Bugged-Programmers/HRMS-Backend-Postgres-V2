@@ -29,6 +29,24 @@ export class PayrollLineDto {
   @IsOptional()
   @IsBoolean()
   taxable?: boolean;
+
+  // What calculate() stamped on the line (e.g. the loan an EMI belongs to), sent back unchanged by the edit screen.
+  // adjust() refuses a source id the payroll does not already carry.
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  sourceIds?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  note?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  cycleKey?: string;
 }
 
 export class AdjustPayrollDto {
