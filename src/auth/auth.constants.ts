@@ -7,6 +7,7 @@ export const REFRESH_COOKIE_PATH = process.env.REFRESH_COOKIE_PATH || '/auth';
 export const REFRESH_TOKEN_TTL_DAYS = Number(
   process.env.JWT_REFRESH_EXPIRES_IN_DAYS ?? 7,
 );
+export const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Please sign in again.';
 export const ACCESS_TOKEN_TTL_SECONDS = parseAccessTtlToSeconds(
   process.env.JWT_ACCESS_EXPIRES_IN || '15m',
 );

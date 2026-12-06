@@ -328,6 +328,12 @@ function validatePolicies(p: Record<string, unknown>) {
       bad(`policies.${key} must be true or false.`);
     }
   }
+  if (p.sessionIdleMinutes !== undefined && (typeof p.sessionIdleMinutes !== 'number' || !Number.isInteger(p.sessionIdleMinutes) || (p.sessionIdleMinutes !== 0 && (p.sessionIdleMinutes < 15 || p.sessionIdleMinutes > 1440)))) {
+    bad('policies.sessionIdleMinutes must be 0 (never) or between 15 and 1440.');
+  }
+  if (p.sessionMaxHours !== undefined && (typeof p.sessionMaxHours !== 'number' || !Number.isInteger(p.sessionMaxHours) || p.sessionMaxHours < 0 || p.sessionMaxHours > 720)) {
+    bad('policies.sessionMaxHours must be 0 (no limit) or between 1 and 720.');
+  }
   for (const key of [
     'autoApproveOvertimeMonthlyCapHours',
     'autoApproveCompOffMaxDays',

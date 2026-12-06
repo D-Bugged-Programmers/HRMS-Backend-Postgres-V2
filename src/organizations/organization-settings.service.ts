@@ -6,6 +6,7 @@
 // Important: regenerateFaceApiKey() replaces the old single process-wide FACE_API_KEY that let anyone
 // holding it forge attendance webhooks for ANY organization; the generated key is shown once and never
 // exposed again on a read path, same as a generated employee password.
+import { readSessionPolicy } from '../auth/session-policy';
 import { isDeepStrictEqual } from 'util';
 import { LEAVE_TYPE_CODES } from '../common/reserved-codes';
 import { ModuleAccessService } from '../module-access/module-access.service';
@@ -472,6 +473,9 @@ export class OrganizationSettingsService {
       isInitialized: org.isInitialized,
       // How people sign in, and whether someone may have no email (Policies > Sign-in); the Add Employee form follows them.
       loginMethod: loginPolicy.method,
+      // How long a sign-in may sit idle, and how long it may last from login (0 = no limit); the apps sign people out by them.
+      sessionIdleMinutes: readSessionPolicy(org.policies).idleMinutes,
+      sessionMaxHours: readSessionPolicy(org.policies).maxHours,
       allowNoEmail: loginPolicy.allowNoEmail,
       incomeTaxEnabled: payrollFlags?.incomeTaxEnabled !== false,
       companyName: org.companyName,

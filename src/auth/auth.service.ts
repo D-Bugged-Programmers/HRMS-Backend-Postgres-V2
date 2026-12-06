@@ -65,6 +65,7 @@ import { LoginDto } from './dto/login.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { readSessionPolicy } from './session-policy';
 import { AuthUserDto } from './dto/auth-response.dto';
 import { JwtPayload } from '../common/interfaces/jwt-payload.interface';
 import {
@@ -72,6 +73,7 @@ import {
   ACCESS_TOKEN_TTL_SECONDS,
   LOGIN_MAX_FAILED_ATTEMPTS,
   LOGIN_LOCKOUT_MINUTES,
+  SESSION_EXPIRED_MESSAGE,
 } from './auth.constants';
 import { isSelfieRequired } from '../common/selfie-requirement';
 import { locationModeForPunch, resolveLocationMode } from '../common/location-requirement';
@@ -554,8 +556,17 @@ export class AuthService {
     if (existing.sessionId) {
       const session = await this.scopedPrisma.authSession.findFirst({
         where: { id: existing.sessionId, organizationId: existing.organizationId },
-        select: { endedAt: true, endedReason: true },
+        select: { endedAt: true, endedReason: true, createdAt: true },
       });
+      const org = await this.scopedPrisma.organization.findFirst({ where: { id: existing.organizationId }, select: { policies: true } });
+      const maxHours = readSessionPolicy(org?.policies).maxHours;
+      if (session && !session.endedAt && maxHours > 0 && Date.now() - session.createdAt.getTime() > maxHours * 3600 * 1000) {
+        await this.scopedPrisma.authSession.updateMany({
+          where: { id: existing.sessionId, organizationId: existing.organizationId, endedAt: null },
+          data: { endedAt: new Date(), endedReason: 'session_expired' },
+        });
+        throw new UnauthorizedException(SESSION_EXPIRED_MESSAGE);
+      }
       if (session?.endedAt) {
         throw new UnauthorizedException(
           session.endedReason === 'signed_in_elsewhere' ? SIGNED_IN_ELSEWHERE_MESSAGE : 'Refresh token is invalid or expired.',
