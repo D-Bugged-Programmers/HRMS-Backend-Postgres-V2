@@ -6,7 +6,7 @@
 // Important: getRepayments() re-applies the EMPLOYEE-can-only-see-own-loan and MANAGER-own-dept-only checks
 // independently of findAll's filter, since it's reached directly by loan id rather than through the pre-filtered list.
 import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
-import { isLoanEligible, LOAN_ELIGIBILITY_NOTE } from './loan-eligibility';
+import { loanIneligibilityReason } from './loan-eligibility';
 import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
 import {
   BadRequestException,
@@ -214,7 +214,7 @@ export class LoansService {
         this.scopedPrisma.loan.findMany({
           where,
           include: {
-            employee: { select: { id: true, name: true, employeeId: true, profileImage: true } },
+            employee: { select: { id: true, name: true, employeeId: true, profileImage: true, employmentStatus: true, employeeType: true } },
             // closureReason/closedAt are plain scalars on Loan and flow
             // through automatically, but closedBy is a relation — needs an
             // explicit include or the History modal's "Closed by" always
@@ -226,7 +226,10 @@ export class LoansService {
           orderBy: [...EMPLOYEE_RELATION_ORDER_BY, { createdAt: 'desc' }],
           skip: skip(query.page, query.limit),
           take: query.limit,
-        }),
+        }).then((rows) =>
+          // For the approver: why a pending request is not from a confirmed permanent employee (null when it is).
+          rows.map((r) => ({ ...r, eligibilityNote: r.status === LoanStatus.PENDING ? loanIneligibilityReason(r.employee) : null })),
+        ),
       () => this.scopedPrisma.loan.count({ where }),
       query.page,
       query.limit,
@@ -395,7 +398,7 @@ export class LoansService {
         organizationId,
         userId,
         title: 'Loan/Advance Request Pending Review',
-        message: `${actor.name} requested a ${loanKind(loan.loanType)} of ${dto.principal} over ${dto.tenureMonths} month(s).${requester && !isLoanEligible(requester) ? ` ${LOAN_ELIGIBILITY_NOTE}` : ''}`,
+        message: `${actor.name} requested a ${loanKind(loan.loanType)} of ${dto.principal} over ${dto.tenureMonths} month(s).${requester && loanIneligibilityReason(requester) ? ` Note: ${loanIneligibilityReason(requester)}` : ''}`,
         category: NotificationCategory.GENERAL,
       })),
     );
