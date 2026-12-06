@@ -5903,9 +5903,13 @@ export class PayrollService {
       }
       // A run with nothing to pay is not something to sign off: it is what an employee with no salary structure (or a
       // month that has not been worked) calculates to. Recalculate it first.
+      // A month that is loss-of-pay throughout (no payable days at all) is a real, explained zero, so it may proceed.
+      const att = (run.attendanceSummary ?? {}) as { payableDays?: number; lopDays?: number };
+      const fullLop = Number(att.payableDays) === 0 && Number(att.lopDays) > 0;
       if (
         config.toStatus === PayrollRunStatus.VERIFIED &&
-        run.grossSalary <= 0
+        run.grossSalary <= 0 &&
+        !fullLop
       ) {
         skipped.push({
           id: run.id,
