@@ -196,7 +196,11 @@ describe('payroll engine: attendance, leave and proration', () => {
     const r = await run(
       {
         attendance: monthRows(2026, 10, {}, 9),
-        leaves: [leave('2026-10-20', '2026-10-21', 2, { leaveType: { isPaid: false, salaryImpactPercent: 0, rules: {} } })],
+        leaves: [
+          leave('2026-10-20', '2026-10-21', 2, {
+            leaveType: { isPaid: false, salaryImpactPercent: 0, rules: {} },
+          }),
+        ],
       },
       10,
       2026,
@@ -211,7 +215,18 @@ describe('payroll engine: attendance, leave and proration', () => {
     const r = await run(
       {
         attendance: [...monthRows(2026, 12, {}), att('2026-11-30', S.ABSENT)],
-        runs: [{ employeeId: 'emp-1', month: 11, year: 2026, isFinalSettlement: false, runSequence: 1, attendanceSummary: { assumedPresentDates: ['2026-11-29', '2026-11-30'] } }],
+        runs: [
+          {
+            employeeId: 'emp-1',
+            month: 11,
+            year: 2026,
+            isFinalSettlement: false,
+            runSequence: 1,
+            attendanceSummary: {
+              assumedPresentDates: ['2026-11-29', '2026-11-30'],
+            },
+          },
+        ],
       },
       12,
       2026,
@@ -618,10 +633,7 @@ describe('payroll engine: income tax (TDS)', () => {
         regimeChosen: 'OLD',
         status: 'SUBMITTED',
       },
-      slabs: [
-        slabRow('2026-27', 'NEW'),
-        slabRow('2026-27', 'OLD'),
-      ],
+      slabs: [slabRow('2026-27', 'NEW'), slabRow('2026-27', 'OLD')],
     });
     expect(line(r.deductions, 'PT')).toBe(200);
     // September: 7 months remain (Sep-Mar), plus Apr-Aug which have no payroll here and no opening balance.
@@ -656,20 +668,14 @@ describe('payroll engine: income tax (TDS)', () => {
     const submitted = await run({
       overrides: structure(150000),
       declaration: decl('SUBMITTED'),
-      slabs: [
-        slabRow('2026-27', 'NEW'),
-        slabRow('2026-27', 'OLD'),
-      ],
+      slabs: [slabRow('2026-27', 'NEW'), slabRow('2026-27', 'OLD')],
     });
     expect(submitted.taxDetails?.regime).toBe('OLD');
     expect(submitted.taxDetails?.deductions.section80C).toBe(150000);
     const draft = await run({
       overrides: structure(150000),
       declaration: decl('DRAFT'),
-      slabs: [
-        slabRow('2026-27', 'NEW'),
-        slabRow('2026-27', 'OLD'),
-      ],
+      slabs: [slabRow('2026-27', 'NEW'), slabRow('2026-27', 'OLD')],
     });
     // Telling the employer the regime is separate from proving investments: the regime counts, the figures do not.
     expect(draft.taxDetails?.regime).toBe('OLD');
@@ -686,10 +692,7 @@ describe('payroll engine: income tax (TDS)', () => {
       status,
       section80C: 150000,
     });
-    const slabs = [
-      slabRow('2026-27', 'NEW'),
-      slabRow('2026-27', 'OLD'),
-    ];
+    const slabs = [slabRow('2026-27', 'NEW'), slabRow('2026-27', 'OLD')];
     const settings = defaultSettings({
       taxDeclarationRequiresVerification: true,
     });
@@ -730,7 +733,9 @@ describe('payroll engine: income tax (TDS)', () => {
         personalData: { panNumber: 'ABCDE1234F' },
       },
     });
-    expect(line(withPan.deductions, 'INCOME_TAX')).toBeLessThan(line(noPan.deductions, 'INCOME_TAX')!);
+    expect(line(withPan.deductions, 'INCOME_TAX')).toBeLessThan(
+      line(noPan.deductions, 'INCOME_TAX')!,
+    );
     // No tax payable for the year: nothing is deducted, PAN or not.
     const low = await run({ settings, overrides: structure(15000) });
     expect(line(low.deductions, 'INCOME_TAX')).toBe(0);
@@ -743,9 +748,9 @@ describe('payroll engine: income tax (TDS)', () => {
   });
 
   it('names the missing regime when only the other regime has slabs', async () => {
-    await expect(
-      run({ slabs: [slabRow('2026-27', 'OLD')] }),
-    ).rejects.toThrow(/for the NEW regime for FY 2026-27/);
+    await expect(run({ slabs: [slabRow('2026-27', 'OLD')] })).rejects.toThrow(
+      /for the NEW regime for FY 2026-27/,
+    );
   });
 
   it('on 1 April the previous year slabs are carried forward instead of failing the run', async () => {
@@ -793,7 +798,7 @@ describe('payroll engine: income tax (TDS)', () => {
 });
 
 describe('payroll engine: one-off earnings and deductions, and safety nets', () => {
-  it('arrears recorded on the month are paid with their own PF and leave this month\'s PF alone', async () => {
+  it("arrears recorded on the month are paid with their own PF and leave this month's PF alone", async () => {
     const settings = defaultSettings({ pfEnabled: true });
     const plain = await run({ settings, overrides: structure(10000) });
     const r = await run({
@@ -801,9 +806,28 @@ describe('payroll engine: one-off earnings and deductions, and safety nets', () 
       overrides: structure(10000),
       runs: [
         {
-          employeeId: 'emp-1', month: 9, year: 2026, financialYear: '2026-27', runSequence: 0, isFinalSettlement: false, status: 'CALCULATED',
+          employeeId: 'emp-1',
+          month: 9,
+          year: 2026,
+          financialYear: '2026-27',
+          runSequence: 0,
+          isFinalSettlement: false,
+          status: 'CALCULATED',
           deductions: [],
-          arrearsDetail: [{ type: 'LOP', month: 8, year: 2026, days: 1, amount: 500, pf: 60, pfEmployer: 60, pfCharges: 5, esi: 0, esiEmployer: 0 }],
+          arrearsDetail: [
+            {
+              type: 'LOP',
+              month: 8,
+              year: 2026,
+              days: 1,
+              amount: 500,
+              pf: 60,
+              pfEmployer: 60,
+              pfCharges: 5,
+              esi: 0,
+              esiEmployer: 0,
+            },
+          ],
         },
       ],
     });
@@ -891,25 +915,24 @@ describe('payroll engine: one-off earnings and deductions, and safety nets', () 
     expect(line(r.deductions, 'LOAN_EMI')).toBeUndefined();
   });
 
-  it('fails instead of saving a negative net pay', async () => {
-    await expect(
-      run({
-        loans: [
-          {
-            id: 'loan1',
-            organizationId: 'org-1',
-            employeeId: 'emp-1',
-            status: 'ACTIVE',
-            loanType: 'LOAN',
-            outstandingBalance: 500000,
-            emiAmount: 100000,
-            interestRate: 0,
-            startMonth: 8,
-            startYear: 2026,
-          },
-        ],
-      }),
-    ).rejects.toThrow(/Net pay would be negative/);
+  it('saves a negative net pay as it is, so it can be seen and fixed', async () => {
+    const result = await run({
+      loans: [
+        {
+          id: 'loan1',
+          organizationId: 'org-1',
+          employeeId: 'emp-1',
+          status: 'ACTIVE',
+          loanType: 'LOAN',
+          outstandingBalance: 500000,
+          emiAmount: 100000,
+          interestRate: 0,
+          startMonth: 8,
+          startYear: 2026,
+        },
+      ],
+    });
+    expect(result.netPay).toBeLessThan(0);
   });
 
   it('fails with "Employee not found" for an unknown employee', async () => {

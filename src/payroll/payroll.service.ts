@@ -9,15 +9,31 @@
 // afterLock() marks approved-unprocessed leave encashments PROCESSED so a future run can't double-count
 // them. afterPay()'s notification/email failures are swallowed deliberately — the payment transition has
 // already committed by that point and must not be rolled back by a PDF/email failure.
-import { fixedOvertimeRateOf, pickRuleSet } from '../overtime/overtime-rule-sets';
-import { latePenaltyDays, resolveAttendanceRules } from '../attendance/attendance-rules';
+import {
+  fixedOvertimeRateOf,
+  pickRuleSet,
+} from '../overtime/overtime-rule-sets';
+import {
+  latePenaltyDays,
+  resolveAttendanceRules,
+} from '../attendance/attendance-rules';
 import { notEligibleOvertimeIds } from '../overtime/overtime.service';
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
 import { sandwichKindsOf, type LeaveRules } from '../leaves/leave-rules';
 import { leaveFreezeDayOf } from '../leaves/leave-freeze';
 import { employeeDob, missingPastMonths } from './fy-employment';
-import { ARREAR_CODES, ArrearEntry, MonthFigures, arrearLines, monthArrear, recurringGross } from './arrears-lines';
-import { ArrearLinePreviewDto, SaveArrearLinesDto } from './dto/arrear-lines.dto';
+import {
+  ARREAR_CODES,
+  ArrearEntry,
+  MonthFigures,
+  arrearLines,
+  monthArrear,
+  recurringGross,
+} from './arrears-lines';
+import {
+  ArrearLinePreviewDto,
+  SaveArrearLinesDto,
+} from './dto/arrear-lines.dto';
 import { ageOnFYEnd } from '../common/tax-year';
 import { appliedIn, suggestionMonths } from './opening-balance-suggestion';
 import { holidayInEffect } from '../holidays/holiday-in-effect';
@@ -104,8 +120,8 @@ import {
   daysInMonth,
   daysInRange,
   clampLeaveDaysToRange,
-    lastDayOfMonth,
-  round
+  lastDayOfMonth,
+  round,
 } from './payroll-date-math';
 import {
   applyStatutoryOverrides,
@@ -149,8 +165,8 @@ import {
 } from './off-days';
 import {
   enumerateDateStrings,
-    resolveShiftConfigFor,
-  type OrganizationAttendancePrefs
+  resolveShiftConfigFor,
+  type OrganizationAttendancePrefs,
 } from '../attendance/attendance-shift-config';
 import {
   buildBaseContext,
@@ -174,7 +190,12 @@ import { DraftPayrollDto } from './dto/draft-payroll.dto';
 import { CalculatePayrollDto } from './dto/calculate-payroll.dto';
 import { CreateSupplementaryPayrollDto } from './dto/create-supplementary-payroll.dto';
 import { ArrearsPreviewDto, CreateArrearsDto } from './dto/arrears.dto';
-import { BulkChangePaidDateDto, ChangePaidDateDto, ImportPaymentsDto, RecordPaymentDto } from './dto/payment.dto';
+import {
+  BulkChangePaidDateDto,
+  ChangePaidDateDto,
+  ImportPaymentsDto,
+  RecordPaymentDto,
+} from './dto/payment.dto';
 import { QueryPayrollDto } from './dto/query-payroll.dto';
 import { AdjustPayrollDto, PayrollLineDto } from './dto/adjust-payroll.dto';
 import {
@@ -199,7 +220,12 @@ import { effectiveWorkLocation } from '../common/effective-work-location';
 import { LoansService } from '../loans/loans.service';
 import { payoffAmount, splitRepayment } from '../loans/loan-math';
 import { LeaveBalanceService } from '../leave-balances/leave-balance.service';
-import { planHalfDayCover, halfDayCoverRemark, halfDayAllowed, type HalfDayCover } from './half-day-leave-cover';
+import {
+  planHalfDayCover,
+  halfDayCoverRemark,
+  halfDayAllowed,
+  type HalfDayCover,
+} from './half-day-leave-cover';
 import { getLeaveYearConfig } from '../leave-balances/leave-year-config';
 import { currentLeaveYear } from '../leave-balances/leave-year';
 import { isEligible } from '../leave-balances/leave-eligibility';
@@ -506,8 +532,12 @@ export function revisionSnapshotOf(run: PayrollRun): Record<string, unknown> {
 }
 
 // Last day of a month and the day after a date (YYYY-MM-DD), for paying the rest of a month still running.
-const monthEndOf = (month: number, year: number) => `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth(month, year)).padStart(2, '0')}`;
-const nextDay = (date: string) => new Date(new Date(`${date}T00:00:00.000Z`).getTime() + 86400000).toISOString().slice(0, 10);
+const monthEndOf = (month: number, year: number) =>
+  `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth(month, year)).padStart(2, '0')}`;
+const nextDay = (date: string) =>
+  new Date(new Date(`${date}T00:00:00.000Z`).getTime() + 86400000)
+    .toISOString()
+    .slice(0, 10);
 
 @Injectable()
 export class PayrollService {
@@ -590,11 +620,19 @@ export class PayrollService {
     const prevMonth = month === 1 ? 12 : month - 1;
     const prevYear = month === 1 ? year - 1 : year;
     const prev = await this.scopedPrisma.payrollRun.findFirst({
-      where: { organizationId, employeeId: employee.id, month: prevMonth, year: prevYear, isFinalSettlement: false },
+      where: {
+        organizationId,
+        employeeId: employee.id,
+        month: prevMonth,
+        year: prevYear,
+        isFinalSettlement: false,
+      },
       orderBy: { runSequence: 'desc' },
       select: { attendanceSummary: true },
     });
-    const dates = ((prev?.attendanceSummary as { assumedPresentDates?: unknown } | null)?.assumedPresentDates ?? []) as string[];
+    const dates = ((
+      prev?.attendanceSummary as { assumedPresentDates?: unknown } | null
+    )?.assumedPresentDates ?? []) as string[];
     if (!Array.isArray(dates) || dates.length === 0) return 0;
     const from = dates[0];
     const to = dates[dates.length - 1];
@@ -604,8 +642,19 @@ export class PayrollService {
         select: { date: true, status: true },
       }),
       this.scopedPrisma.leave.findMany({
-        where: { organizationId, employeeId: employee.id, status: LeaveStatus.APPROVED, startDate: { lte: to }, endDate: { gte: from } },
-        select: { startDate: true, endDate: true, isHalfDay: true, leaveType: { select: { isPaid: true } } },
+        where: {
+          organizationId,
+          employeeId: employee.id,
+          status: LeaveStatus.APPROVED,
+          startDate: { lte: to },
+          endDate: { gte: from },
+        },
+        select: {
+          startDate: true,
+          endDate: true,
+          isHalfDay: true,
+          leaveType: { select: { isPaid: true } },
+        },
       }),
       this.scopedPrisma.holiday.findMany({
         where: {
@@ -613,21 +662,49 @@ export class PayrollService {
           AND: [holidayInEffect],
           isOptional: false,
           date: { in: dates },
-          OR: employee.departmentId ? [{ departmentId: null }, { departmentId: employee.departmentId }] : [{ departmentId: null }],
+          OR: employee.departmentId
+            ? [{ departmentId: null }, { departmentId: employee.departmentId }]
+            : [{ departmentId: null }],
         },
         select: { date: true },
       }),
     ]);
-    const calendar = offDayCalendar(from, to, weeklyOffs, holidays.map((h) => h.date));
+    const calendar = offDayCalendar(
+      from,
+      to,
+      weeklyOffs,
+      holidays.map((h) => h.date),
+    );
     const statusOn = new Map(rows.map((r) => [r.date, r.status]));
     let lop = 0;
     for (const d of dates) {
-      const unpaidLeave = leaves.find((l) => !l.leaveType.isPaid && l.startDate <= d && l.endDate >= d);
-      if (unpaidLeave) { lop += unpaidLeave.isHalfDay ? 0.5 : 1; continue; }
-      if (leaves.some((l) => l.leaveType.isPaid && l.startDate <= d && l.endDate >= d)) continue;
+      const unpaidLeave = leaves.find(
+        (l) => !l.leaveType.isPaid && l.startDate <= d && l.endDate >= d,
+      );
+      if (unpaidLeave) {
+        lop += unpaidLeave.isHalfDay ? 0.5 : 1;
+        continue;
+      }
+      if (
+        leaves.some(
+          (l) => l.leaveType.isPaid && l.startDate <= d && l.endDate >= d,
+        )
+      )
+        continue;
       const status = statusOn.get(d);
-      if (status === AttendanceStatus.ABSENT || status === AttendanceStatus.INCOMPLETE) { lop += 1; continue; }
-      if (!status && !calendar.weeklyOffDates.has(d) && !calendar.holidayDates.has(d)) lop += 1;
+      if (
+        status === AttendanceStatus.ABSENT ||
+        status === AttendanceStatus.INCOMPLETE
+      ) {
+        lop += 1;
+        continue;
+      }
+      if (
+        !status &&
+        !calendar.weeklyOffDates.has(d) &&
+        !calendar.holidayDates.has(d)
+      )
+        lop += 1;
     }
     return lop;
   }
@@ -736,7 +813,9 @@ export class PayrollService {
           date: { gte: `${monthPrefix}-01`, lte: monthEndStr },
         },
         // take: 0 returns nothing - used when the org has switched Overtime off.
-        take: (await isOvertimePayEnabled(this.scopedPrisma, organizationId)) ? undefined : 0,
+        take: (await isOvertimePayEnabled(this.scopedPrisma, organizationId))
+          ? undefined
+          : 0,
       }),
       // The holidays that apply to this employee (company-wide plus their own department's), optional ones excluded.
       this.scopedPrisma.holiday.findMany({
@@ -799,14 +878,28 @@ export class PayrollService {
     // its own date, and is then paid hours x multiplier x that amount, or hours x the flat amount for its type when the set
     // pays flat (OT_FIXED_PAY), instead of from the salary.
     const otRuleSets = overtimeRows.length
-      ? await this.scopedPrisma.overtimeRuleSet.findMany({ where: { organizationId, isActive: true } })
+      ? await this.scopedPrisma.overtimeRuleSet.findMany({
+          where: { organizationId, isActive: true },
+        })
       : [];
-    const otPerson = { id: employee.id, departmentId: employee.departmentId, employeeType: employee.employeeType, designation: employee.designation };
+    const otPerson = {
+      id: employee.id,
+      departmentId: employee.departmentId,
+      employeeType: employee.employeeType,
+      designation: employee.designation,
+    };
     const elapsedOvertimeRows = overtimeRows
       .filter((o) => o.date <= employed.to)
       .map((o) => {
-        const fixed = fixedOvertimeRateOf(pickRuleSet(otRuleSets, otPerson, o.date), o.type);
-        return { ...o, fixedHourlyAmount: fixed?.amount ?? null, fixedIsFlat: fixed?.flat ?? false };
+        const fixed = fixedOvertimeRateOf(
+          pickRuleSet(otRuleSets, otPerson, o.date),
+          o.type,
+        );
+        return {
+          ...o,
+          fixedHourlyAmount: fixed?.amount ?? null,
+          fixedIsFlat: fixed?.flat ?? false,
+        };
       });
     const elapsedLeaveRows = leaveRows
       .filter((l) => l.startDate <= employed.to)
@@ -827,7 +920,9 @@ export class PayrollService {
       leaveType: l.leaveType,
       // A weekly off or holiday inside a leave is only part of the leave when its type's sandwich rule takes that
       // kind of day in.
-      sandwich: sandwichKindsOf(l.leaveType.rules as Partial<LeaveRules> | null),
+      sandwich: sandwichKindsOf(
+        l.leaveType.rules as Partial<LeaveRules> | null,
+      ),
     }));
     // Approving a leave stamps ON_LEAVE on its weekends/holidays too; without the sandwich rule those go back to being
     // paid off days.
@@ -883,14 +978,22 @@ export class PayrollService {
     const dayRules = resolveAttendanceRules(org?.attendancePayrollPrefs);
     const rowsForPay = dayRules.halfDayDeduction
       ? attendanceForPay.map((r) =>
-          r.status === AttendanceStatus.HALF_DAY && (r as { source?: unknown }).source !== AttendanceSource.SYSTEM
+          r.status === AttendanceStatus.HALF_DAY &&
+          (r as { source?: unknown }).source !== AttendanceSource.SYSTEM
             ? { ...r, halfDayUnpaid: true }
             : r,
         )
       : attendanceForPay;
-    const halfDayCover = options?.finalSettlement || absentThroughout || !dayRules.halfDayDeduction
-      ? []
-      : await this.planHalfDayLeaveCover(employee, attendanceForPay, leaves, org?.attendancePayrollPrefs, organizationId);
+    const halfDayCover =
+      options?.finalSettlement || absentThroughout || !dayRules.halfDayDeduction
+        ? []
+        : await this.planHalfDayLeaveCover(
+            employee,
+            attendanceForPay,
+            leaves,
+            org?.attendancePayrollPrefs,
+            organizationId,
+          );
     const leavesForPay = [
       ...leaves,
       ...halfDayCover.map((c) => ({
@@ -908,22 +1011,36 @@ export class PayrollService {
       year,
       employed.daysBeforeJoining + employed.daysNotElapsed,
     );
-    if (halfDayCover.length > 0) attendanceSummary.halfDayLeaveCover = halfDayCover;
+    if (halfDayCover.length > 0)
+      attendanceSummary.halfDayLeaveCover = halfDayCover;
     attendanceSummary.daysBeforeJoining = employed.daysBeforeJoining;
     // The company's late-mark rule: late marks beyond the free ones cost days of pay (the Late Mark Deduction line).
     attendanceSummary.latePenaltyDays = latePenaltyDays(
       attendanceSummary.lateMarks,
       resolveAttendanceRules(org?.attendancePayrollPrefs),
     );
-    attendanceSummary.absenceSandwichDays = absentThroughout ? 0 : sandwichedOffDays.size;
+    attendanceSummary.absenceSandwichDays = absentThroughout
+      ? 0
+      : sandwichedOffDays.size;
     // Payroll run before the month is over (e.g. November run on the 28th): the days still to come, up to the month end or
     // the person's last working day, are paid as present. Approved unpaid leave already on those dates is still unpaid. A
     // final settlement and days after someone's exit stay unpaid. Nothing is taken back later if they turn out absent.
     let notElapsed = employed.daysNotElapsed;
-    if (!options?.finalSettlement && runThrough < monthEndOf(month, year) && employed.to === runThrough && !absentThroughout) {
-      const lastPaid = employee.exitDate && employee.exitDate < monthEndOf(month, year) ? employee.exitDate : monthEndOf(month, year);
+    if (
+      !options?.finalSettlement &&
+      runThrough < monthEndOf(month, year) &&
+      employed.to === runThrough &&
+      !absentThroughout
+    ) {
+      const lastPaid =
+        employee.exitDate && employee.exitDate < monthEndOf(month, year)
+          ? employee.exitDate
+          : monthEndOf(month, year);
       const firstFuture = nextDay(runThrough);
-      if (firstFuture <= lastPaid && employed.daysBeforeJoining < daysInMonth(month, year)) {
+      if (
+        firstFuture <= lastPaid &&
+        employed.daysBeforeJoining < daysInMonth(month, year)
+      ) {
         const start = firstFuture > employed.from ? firstFuture : employed.from;
         const futureDays = start <= lastPaid ? daysInRange(start, lastPaid) : 0;
         const futureUnpaid = leaveRows
@@ -932,14 +1049,25 @@ export class PayrollService {
         const assumed = Math.max(0, futureDays - futureUnpaid);
         // The exact dates paid as present, so next month's payroll can deduct any of them the person then missed.
         const unpaidDates = new Set<string>();
-        for (const l of leaveRows.filter((x) => !x.leaveType.isPaid && !x.isHalfDay)) {
-          for (let d = l.startDate > start ? l.startDate : start; d <= l.endDate && d <= lastPaid; d = nextDay(d)) unpaidDates.add(d);
+        for (const l of leaveRows.filter(
+          (x) => !x.leaveType.isPaid && !x.isHalfDay,
+        )) {
+          for (
+            let d = l.startDate > start ? l.startDate : start;
+            d <= l.endDate && d <= lastPaid;
+            d = nextDay(d)
+          )
+            unpaidDates.add(d);
         }
         const assumedDates: string[] = [];
-        for (let d = start; d <= lastPaid; d = nextDay(d)) if (!unpaidDates.has(d)) assumedDates.push(d);
+        for (let d = start; d <= lastPaid; d = nextDay(d))
+          if (!unpaidDates.has(d)) assumedDates.push(d);
         attendanceSummary.assumedPresentDates = assumedDates;
         attendanceSummary.presentDays += assumed;
-        attendanceSummary.payableDays = Math.min(attendanceSummary.totalDaysInMonth, attendanceSummary.payableDays + assumed);
+        attendanceSummary.payableDays = Math.min(
+          attendanceSummary.totalDaysInMonth,
+          attendanceSummary.payableDays + assumed,
+        );
         attendanceSummary.unpaidLeaveDays += futureUnpaid;
         attendanceSummary.assumedPresentDays = assumed;
         notElapsed = Math.max(0, notElapsed - futureDays);
@@ -949,16 +1077,31 @@ export class PayrollService {
     // Last month was paid before it ended: any of those days paid as present that the person then did not work (absent,
     // unmarked on a working day, incomplete, or unpaid leave approved later) is Loss of Pay in this month's run.
     if (!options?.finalSettlement) {
-      const carried = await this.priorMonthAssumedLop(organizationId, employee, month, year, weeklyOffs);
+      const carried = await this.priorMonthAssumedLop(
+        organizationId,
+        employee,
+        month,
+        year,
+        weeklyOffs,
+      );
       if (carried > 0) {
         // Each missed day is worth a day of LAST month's pay (its own day count), so it is taken out of this month's
         // payable days scaled by this month's length: 2 November days (30-day month) = 2 x 31/30 December days.
         const prevMonth = month === 1 ? 12 : month - 1;
         const prevYear = month === 1 ? year - 1 : year;
-        const equivalent = (carried * daysInMonth(month, year)) / daysInMonth(prevMonth, prevYear);
+        const equivalent =
+          (carried * daysInMonth(month, year)) /
+          daysInMonth(prevMonth, prevYear);
         attendanceSummary.priorMonthLopDays = carried;
-        attendanceSummary.lopDays = round(attendanceSummary.lopDays + carried, 'nearest', 2);
-        attendanceSummary.payableDays = Math.max(0, round(attendanceSummary.payableDays - equivalent, 'nearest', 4));
+        attendanceSummary.lopDays = round(
+          attendanceSummary.lopDays + carried,
+          'nearest',
+          2,
+        );
+        attendanceSummary.payableDays = Math.max(
+          0,
+          round(attendanceSummary.payableDays - equivalent, 'nearest', 4),
+        );
       }
     }
     // Payable days before a manual LOP correction replaces them (a month split by a mid-month revision is paid
@@ -973,10 +1116,18 @@ export class PayrollService {
       // proration, LOP_DAYS/PAYABLE_DAYS in formula-context.ts, statutory
       // and tax calculations) sees a fully consistent corrected summary.
       if (options?.lopDaysOverride !== undefined) {
-        attendanceSummary.lopDays = round(options.lopDaysOverride, 'nearest', 2);
+        attendanceSummary.lopDays = round(
+          options.lopDaysOverride,
+          'nearest',
+          2,
+        );
       }
       if (options?.lwpDaysOverride !== undefined) {
-        attendanceSummary.unpaidLeaveDays = round(options.lwpDaysOverride, 'nearest', 2);
+        attendanceSummary.unpaidLeaveDays = round(
+          options.lwpDaysOverride,
+          'nearest',
+          2,
+        );
       }
       attendanceSummary.payableDays = Math.max(
         0,
@@ -1142,12 +1293,18 @@ export class PayrollService {
         1,
         roundAmount,
       ).results;
-      const sum = (lines: { amount: number }[]) => lines.reduce((t, l) => t + l.amount, 0);
+      const sum = (lines: { amount: number }[]) =>
+        lines.reduce((t, l) => t + l.amount, 0);
       const cut = Math.max(0, sum(fullEarnings) - sum(earningsResults));
-      const unpaid = attendanceSummary.unpaidLeaveDays + attendanceSummary.lopDays;
+      const unpaid =
+        attendanceSummary.unpaidLeaveDays + attendanceSummary.lopDays;
       if (cut > 0 && unpaid > 0) {
-        attendanceSummary.lwpPayCut = roundAmount((cut * attendanceSummary.unpaidLeaveDays) / unpaid);
-        attendanceSummary.lopPayCut = roundAmount(cut - attendanceSummary.lwpPayCut);
+        attendanceSummary.lwpPayCut = roundAmount(
+          (cut * attendanceSummary.unpaidLeaveDays) / unpaid,
+        );
+        attendanceSummary.lopPayCut = roundAmount(
+          cut - attendanceSummary.lwpPayCut,
+        );
       }
     }
 
@@ -1226,7 +1383,8 @@ export class PayrollService {
         ? []
         : await this.storedArrears(employeeId, month, year, organizationId),
     );
-    for (const a of arrears.earnings) rawEarningsLines.push({ ...a, taxable: true });
+    for (const a of arrears.earnings)
+      rawEarningsLines.push({ ...a, taxable: true });
     const arrearsPaid = arrears.earnings.reduce((s, a) => s + a.amount, 0);
 
     // Round every earning line exactly once, here, and use these rounded
@@ -1303,12 +1461,16 @@ export class PayrollService {
       );
       // Everything the structure pays for a full month (monthly earnings, before LOP / joining proration): a day's pay
       // for the late-mark deduction is this / the days in the month.
-      afterEarnings.FULL_MONTH_GROSS = fullMonthLines.reduce((sum, l) => sum + l.amount, 0);
+      afterEarnings.FULL_MONTH_GROSS = fullMonthLines.reduce(
+        (sum, l) => sum + l.amount,
+        0,
+      );
       afterEarnings.FULL_MONTH_BASIC_DA = fullMonthLines
         .filter((l) => l.code === 'BASIC' || l.code === 'DA')
         .reduce((sum, l) => sum + l.amount, 0);
     }
-    if (!afterEarnings.FULL_MONTH_GROSS) afterEarnings.FULL_MONTH_GROSS = afterEarnings.GROSS_EARNINGS ?? 0;
+    if (!afterEarnings.FULL_MONTH_GROSS)
+      afterEarnings.FULL_MONTH_GROSS = afterEarnings.GROSS_EARNINGS ?? 0;
     // Wage bases and the ESI coverage flag — all depend on this month's gross, so they're derived here.
     Object.assign(
       afterEarnings,
@@ -1324,15 +1486,17 @@ export class PayrollService {
               organizationId,
             )
           : false,
-        allComponents
-          .filter((c) => c.countsTowardsPfWages)
-          .map((c) => c.code),
+        allComponents.filter((c) => c.countsTowardsPfWages).map((c) => c.code),
         hasDisability(employee.personalData),
         {
           ...npsProfileOf(employee.personalData),
-          extraWageCodes: allComponents.filter((c) => c.countsTowardsNpsWages).map((c) => c.code),
+          extraWageCodes: allComponents
+            .filter((c) => c.countsTowardsNpsWages)
+            .map((c) => c.code),
         },
-        allComponents.filter((c) => c.countsTowardsGratuityWages).map((c) => c.code),
+        allComponents
+          .filter((c) => c.countsTowardsGratuityWages)
+          .map((c) => c.code),
       ),
     );
     // Charge the month's PF wages at each period's own ceiling (see pf-ceiling-split.ts). The blended figure stands in
@@ -1581,7 +1745,17 @@ export class PayrollService {
         refundExcess: !!fs && settingsRow.refundExcessTdsOnExit,
         refundableTds:
           fs && settingsRow.refundExcessTdsOnExit
-            ? await this.undepositedTds(employeeId, getFinancialYear(month, year, settingsRow.financialYearStartMonth), month, year, organizationId)
+            ? await this.undepositedTds(
+                employeeId,
+                getFinancialYear(
+                  month,
+                  year,
+                  settingsRow.financialYearStartMonth,
+                ),
+                month,
+                year,
+                organizationId,
+              )
             : undefined,
         employmentMonthsInFY: employmentMonths,
         professionalTaxAnnual: (() => {
@@ -1594,9 +1768,7 @@ export class PayrollService {
               ? 0
               : 1
             : remainingMonthsInFY;
-          return (
-            ytdProfessionalTax + ptThisMonth * (months + unrecordedMonths)
-          );
+          return ytdProfessionalTax + ptThisMonth * (months + unrecordedMonths);
         })(),
         ageAtFYEnd: ageOnFYEnd(
           employeeDob(employee.personalData),
@@ -1687,7 +1859,11 @@ export class PayrollService {
       const validPan =
         typeof panRaw === 'string' &&
         /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panRaw.trim().toUpperCase());
-      if (!validPan && taxableGross > 0 && (taxDetails.totalAnnualTax ?? 0) > 0) {
+      if (
+        !validPan &&
+        taxableGross > 0 &&
+        (taxDetails.totalAnnualTax ?? 0) > 0
+      ) {
         incomeTaxAmount = Math.max(
           incomeTaxAmount,
           Math.round(taxableGross * 0.2),
@@ -1780,14 +1956,8 @@ export class PayrollService {
       settings.roundingRule,
       settings.roundingDecimals,
     );
-    // Fail safe rather than save (and later pay out) a negative net: the run's failures[] names the employee and
-    // the amounts so HR can fix the cause (LOP correction, loan EMI, manual deduction) instead of finding a
-    // negative payslip.
-    if (netPay < 0 && !options?.finalSettlement) {
-      throw new Error(
-        `Net pay would be negative (gross ${grossSalary}, deductions ${totalDeductions}) — review this employee's deductions (loan EMI, manual deductions) or attendance before running payroll.`,
-      );
-    }
+    // A negative net is saved and shown as it is, so HR can see the shortfall and fix its cause (LOP correction, loan
+    // EMI, manual deduction). It cannot be verified, approved, locked or paid while it stays negative (transitionMany).
     const ctcMonthly = round(
       grossSalary + totalEmployerContributions,
       settings.roundingRule,
@@ -1842,10 +2012,8 @@ export class PayrollService {
                     }
                   : {}),
                 epsEligible: !(
-                  (ageOnDate(
-                    employeeDob(employee.personalData),
-                    periodDate,
-                  ) ?? 0) >= EPS_PENSION_AGE
+                  (ageOnDate(employeeDob(employee.personalData), periodDate) ??
+                    0) >= EPS_PENSION_AGE
                 ),
               }),
               wages:
@@ -1924,8 +2092,16 @@ export class PayrollService {
     employeeIds: string[],
   ) {
     if (dto.allowPendingLeave || employeeIds.length === 0) return;
-    const org = await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { policies: true } });
-    if (leaveFreezeDayOf((org?.policies as { leaveFreezeDay?: unknown } | null)?.leaveFreezeDay) === null) return;
+    const org = await this.scopedPrisma.organization.findFirst({
+      where: { id: organizationId },
+      select: { policies: true },
+    });
+    if (
+      leaveFreezeDayOf(
+        (org?.policies as { leaveFreezeDay?: unknown } | null)?.leaveFreezeDay,
+      ) === null
+    )
+      return;
     const monthStart = `${dto.year}-${String(dto.month).padStart(2, '0')}-01`;
     const monthEnd = lastDayOfMonth(dto.month, dto.year);
     const pending = await this.scopedPrisma.leave.count({
@@ -1934,7 +2110,10 @@ export class PayrollService {
         employeeId: { in: employeeIds },
         startDate: { lte: monthEnd },
         endDate: { gte: monthStart },
-        OR: [{ status: 'PENDING' }, { status: 'APPROVED', cancelRequestedAt: { not: null } }],
+        OR: [
+          { status: 'PENDING' },
+          { status: 'APPROVED', cancelRequestedAt: { not: null } },
+        ],
       },
     });
     if (pending > 0) {
@@ -2007,10 +2186,17 @@ export class PayrollService {
   ) {
     const out = new Map<
       string,
-      { monthsCovered: number; taxableEarnings: number; pfPaid: number; ptPaid: number; tdsEstimate: number | null }
+      {
+        monthsCovered: number;
+        taxableEarnings: number;
+        pfPaid: number;
+        ptPaid: number;
+        tdsEstimate: number | null;
+      }
     >();
     if (maxMonths <= 0 || employeeIds.length === 0) return out;
-    const { settings, components, today } = await this.packageContext(organizationId);
+    const { settings, components, today } =
+      await this.packageContext(organizationId);
     const [users, rows, versions, runs, slab] = await Promise.all([
       this.scopedPrisma.user.findMany({
         where: { organizationId, id: { in: employeeIds } },
@@ -2020,34 +2206,68 @@ export class PayrollService {
           joiningDate: true,
           personalData: true,
           workLocation: { select: { cityClass: true, state: true } },
-          department: { select: { workLocation: { select: { cityClass: true, state: true } } } },
+          department: {
+            select: {
+              workLocation: { select: { cityClass: true, state: true } },
+            },
+          },
         },
       }),
-      this.scopedPrisma.employeeSalaryComponent.findMany({ where: { organizationId, employeeId: { in: employeeIds } } }),
+      this.scopedPrisma.employeeSalaryComponent.findMany({
+        where: { organizationId, employeeId: { in: employeeIds } },
+      }),
       this.scopedPrisma.statutoryConfigVersion.findMany({
-        where: { organizationId, module: { in: [StatutoryModule.PF, StatutoryModule.PT] } },
-        select: { module: true, effectiveFrom: true, effectiveTo: true, isEnabled: true },
+        where: {
+          organizationId,
+          module: { in: [StatutoryModule.PF, StatutoryModule.PT] },
+        },
+        select: {
+          module: true,
+          effectiveFrom: true,
+          effectiveTo: true,
+          isEnabled: true,
+        },
       }),
       this.scopedPrisma.payrollRun.findMany({
         where: { organizationId, financialYear, isFinalSettlement: false },
         select: { employeeId: true, month: true, year: true },
       }),
       this.scopedPrisma.taxSlabConfig.findFirst({
-        where: { organizationId, financialYear, regime: TaxRegime.NEW, isActive: true },
+        where: {
+          organizationId,
+          financialYear,
+          regime: TaxRegime.NEW,
+          isActive: true,
+        },
       }),
     ]);
     const fyStart = settings.financialYearStartMonth;
     const monthsIn = (month: number) => (month - fyStart + 12) % 12;
-    const pfCodes = new Set(components.filter((c) => c.statutoryKey === StatutoryKey.PF && !c.isEmployerContribution).map((c) => c.code));
-    const ptCodes = new Set(components.filter((c) => c.statutoryKey === StatutoryKey.PT).map((c) => c.code));
+    const pfCodes = new Set(
+      components
+        .filter(
+          (c) =>
+            c.statutoryKey === StatutoryKey.PF && !c.isEmployerContribution,
+        )
+        .map((c) => c.code),
+    );
+    const ptCodes = new Set(
+      components
+        .filter((c) => c.statutoryKey === StatutoryKey.PT)
+        .map((c) => c.code),
+    );
     const pfVersions = versions.filter((v) => v.module === StatutoryModule.PF);
     const ptVersions = versions.filter((v) => v.module === StatutoryModule.PT);
-    const firstRun = (list: typeof runs) => (list.length ? Math.min(...list.map((r) => monthsIn(r.month))) : null);
+    const firstRun = (list: typeof runs) =>
+      list.length ? Math.min(...list.map((r) => monthsIn(r.month))) : null;
     const companyGoLive = firstRun(runs);
 
     for (const u of users) {
       const mine = rows.filter((r) => r.employeeId === u.id);
-      const goLive = firstRun(runs.filter((r) => r.employeeId === u.id)) ?? companyGoLive ?? maxMonths;
+      const goLive =
+        firstRun(runs.filter((r) => r.employeeId === u.id)) ??
+        companyGoLive ??
+        maxMonths;
       const months = suggestionMonths(
         Number(financialYear.slice(0, 4)),
         fyStart,
@@ -2056,7 +2276,12 @@ export class PayrollService {
       );
       const location = effectiveWorkLocation(u);
       const own = withCityHra(components, location?.cityClass ?? 'NON_METRO');
-      const profile = { state: location?.state ?? null, gender: u.gender, disabled: hasDisability(u.personalData), nps: npsProfileOf(u.personalData) };
+      const profile = {
+        state: location?.state ?? null,
+        gender: u.gender,
+        disabled: hasDisability(u.personalData),
+        nps: npsProfileOf(u.personalData),
+      };
       let taxableEarnings = 0;
       let pfPaid = 0;
       let ptPaid = 0;
@@ -2065,15 +2290,29 @@ export class PayrollService {
         // The structure in force that month; a structure entered later stands in when there was none yet.
         const then = resolveCurrentRows(mine, m.end);
         const structure = then.length ? then : resolveCurrentRows(mine, today);
-        const gross = monthlyFiguresForStructure({ components: own, settings, rows: structure }).gross;
+        const gross = monthlyFiguresForStructure({
+          components: own,
+          settings,
+          rows: structure,
+        }).gross;
         if (gross <= 0) continue;
         monthlyGross = gross;
         taxableEarnings += gross * m.share;
-        const lines: { code: string; amount: number; annual?: number }[] = employeeContributionLinesForStructure({ components: own, settings, rows: structure, profile });
+        const lines: { code: string; amount: number; annual?: number }[] =
+          employeeContributionLinesForStructure({
+            components: own,
+            settings,
+            rows: structure,
+            profile,
+          });
         for (const l of lines) {
-          if (pfCodes.has(l.code) && appliedIn(pfVersions, m)) pfPaid += l.amount * m.share;
+          if (pfCodes.has(l.code) && appliedIn(pfVersions, m))
+            pfPaid += l.amount * m.share;
           if (ptCodes.has(l.code) && appliedIn(ptVersions, m)) {
-            ptPaid += m.month === 2 && l.annual !== undefined ? l.annual - l.amount * 11 : l.amount;
+            ptPaid +=
+              m.month === 2 && l.annual !== undefined
+                ? l.annual - l.amount * 11
+                : l.amount;
           }
         }
       }
@@ -2087,7 +2326,9 @@ export class PayrollService {
           recurringMonthlyGross: monthlyGross,
           financialYearStartMonth: fyStart,
           declaration: null,
-          taxSlabConfig: slab as unknown as Parameters<typeof calculateTax>[0]['taxSlabConfig'],
+          taxSlabConfig: slab as unknown as Parameters<
+            typeof calculateTax
+          >[0]['taxSlabConfig'],
         }).totalAnnualTax;
         tdsEstimate = Math.round((yearly / 12) * months.length);
       }
@@ -2112,7 +2353,9 @@ export class PayrollService {
         personalData: true,
         workLocation: { select: { cityClass: true, state: true } },
         department: {
-          select: { workLocation: { select: { cityClass: true, state: true } } },
+          select: {
+            workLocation: { select: { cityClass: true, state: true } },
+          },
         },
       },
     });
@@ -2127,7 +2370,10 @@ export class PayrollService {
         components: withCityHra(components, cityClass),
         settings,
         rows: resolveCurrentRows(rows, effectiveFrom),
-        profile: { disabled: hasDisability(user.personalData), nps: npsProfileOf(user.personalData) },
+        profile: {
+          disabled: hasDisability(user.personalData),
+          nps: npsProfileOf(user.personalData),
+        },
       });
       return {
         effectiveFrom,
@@ -2139,18 +2385,35 @@ export class PayrollService {
 
   // A statutory change already scheduled for later is not part of a breakup worked out today; say so, so the take-home
   // and the CTC do not move on that date without warning.
-  private async scheduledStatutoryWarnings(organizationId: string, today: string, asOf: string): Promise<string[]> {
-    const names: Partial<Record<StatutoryModule, string>> = { PF: 'PF', ESI: 'ESI', PT: 'Professional Tax', LWF: 'Labour Welfare Fund', NPS: 'NPS', GRATUITY: 'Gratuity', BONUS: 'Bonus' };
+  private async scheduledStatutoryWarnings(
+    organizationId: string,
+    today: string,
+    asOf: string,
+  ): Promise<string[]> {
+    const names: Partial<Record<StatutoryModule, string>> = {
+      PF: 'PF',
+      ESI: 'ESI',
+      PT: 'Professional Tax',
+      LWF: 'Labour Welfare Fund',
+      NPS: 'NPS',
+      GRATUITY: 'Gratuity',
+      BONUS: 'Bonus',
+    };
     const later = await this.scopedPrisma.statutoryConfigVersion.findMany({
       where: { organizationId, effectiveFrom: { gt: asOf } },
       select: { module: true, effectiveFrom: true },
       orderBy: { effectiveFrom: 'asc' },
     });
     const dmy = (d: string) => d.split('-').reverse().join('-');
-    const rules = asOf === today ? "today's rules" : `the rules in force on ${dmy(asOf)}`;
+    const rules =
+      asOf === today ? "today's rules" : `the rules in force on ${dmy(asOf)}`;
     return Object.entries(names).flatMap(([module, name]) => {
       const on = later.find((v) => v.module === module)?.effectiveFrom;
-      return on ? [`${name} settings change on ${dmy(on)}. This breakup uses ${rules}, so take-home and CTC can differ from that date.`] : [];
+      return on
+        ? [
+            `${name} settings change on ${dmy(on)}. This breakup uses ${rules}, so take-home and CTC can differ from that date.`,
+          ]
+        : [];
     });
   }
 
@@ -2168,7 +2431,12 @@ export class PayrollService {
       /** The employee's own PF and ESI (deducted from their pay). */
       employeeLines: { code: string; name: string; amount: number }[];
       /** PF and ESI lines the company has on that are worked out as nil for this person (above the wage limit, or exempt), so a screen can say "not applicable". */
-      notApplicableLines: { code: string; name: string; amount: number; employer: boolean }[];
+      notApplicableLines: {
+        code: string;
+        name: string;
+        amount: number;
+        employer: boolean;
+      }[];
     }[]
   > {
     const { settings, components, today } =
@@ -2185,7 +2453,9 @@ export class PayrollService {
         personalData: true,
         workLocation: { select: { cityClass: true, state: true } },
         department: {
-          select: { workLocation: { select: { cityClass: true, state: true } } },
+          select: {
+            workLocation: { select: { cityClass: true, state: true } },
+          },
         },
       },
     });
@@ -2209,18 +2479,36 @@ export class PayrollService {
         components: withCityHra(components, cityClass),
         settings,
         rows: current,
-        profile: { disabled: hasDisability(u.personalData), nps: npsProfileOf(u.personalData) },
+        profile: {
+          disabled: hasDisability(u.personalData),
+          nps: npsProfileOf(u.personalData),
+        },
       });
       const employeeLines = employeeContributionLinesForStructure({
         components: withCityHra(components, cityClass),
         settings,
         rows: current,
-        profile: { state: effectiveWorkLocation(u)?.state ?? null, gender: u.gender, disabled: hasDisability(u.personalData), nps: npsProfileOf(u.personalData) },
+        profile: {
+          state: effectiveWorkLocation(u)?.state ?? null,
+          gender: u.gender,
+          disabled: hasDisability(u.personalData),
+          nps: npsProfileOf(u.personalData),
+        },
       });
       const notApplicableLines = components
         .filter((c) => statutoryCodes.includes(c.code) && c.isActive)
-        .filter((c) => !(c.isEmployerContribution ? lines : employeeLines).some((l) => l.code === c.code))
-        .map((c) => ({ code: c.code, name: c.name, amount: 0, employer: !!c.isEmployerContribution }));
+        .filter(
+          (c) =>
+            !(c.isEmployerContribution ? lines : employeeLines).some(
+              (l) => l.code === c.code,
+            ),
+        )
+        .map((c) => ({
+          code: c.code,
+          name: c.name,
+          amount: 0,
+          employer: !!c.isEmployerContribution,
+        }));
       return {
         employeeId: u.id,
         employerMonthly: lines.reduce((s, l) => s + l.amount, 0),
@@ -2235,7 +2523,12 @@ export class PayrollService {
   // upload preview can show them before saving. The work location decides HRA, the same as everywhere else.
   async contributionLinesForRows(
     rows: SavedStructureRow[],
-    employee: { workLocationId?: string | null; departmentId?: string | null; gender?: string | null; personalData?: unknown },
+    employee: {
+      workLocationId?: string | null;
+      departmentId?: string | null;
+      gender?: string | null;
+      personalData?: unknown;
+    },
     organizationId: string,
     context: Awaited<ReturnType<PayrollService['packageContext']>>,
   ): Promise<{
@@ -2249,19 +2542,30 @@ export class PayrollService {
         where: { id: employee.workLocationId, organizationId },
         select: { cityClass: true, state: true },
       });
-      if (loc) { cityClass = loc.cityClass; state = loc.state ?? null; }
+      if (loc) {
+        cityClass = loc.cityClass;
+        state = loc.state ?? null;
+      }
     } else if (employee.departmentId) {
       const dep = await this.scopedPrisma.department.findFirst({
         where: { id: employee.departmentId, organizationId },
         select: { workLocation: { select: { cityClass: true, state: true } } },
       });
-      if (dep?.workLocation) { cityClass = dep.workLocation.cityClass; state = dep.workLocation.state ?? null; }
+      if (dep?.workLocation) {
+        cityClass = dep.workLocation.cityClass;
+        state = dep.workLocation.state ?? null;
+      }
     }
     const args = {
       components: withCityHra(context.components, cityClass),
       settings: context.settings,
       rows,
-      profile: { state, gender: employee.gender ?? null, disabled: hasDisability(employee.personalData), nps: npsProfileOf(employee.personalData) },
+      profile: {
+        state,
+        gender: employee.gender ?? null,
+        disabled: hasDisability(employee.personalData),
+        nps: npsProfileOf(employee.personalData),
+      },
     };
     return {
       employeeLines: employeeContributionLinesForStructure(args),
@@ -2345,7 +2649,9 @@ export class PayrollService {
           frequencyByCode.get(r.componentCode) ?? PayFrequency.MONTHLY;
         return (r.valueType === 'FIXED' || r.valueType === 'MANUAL') &&
           frequency !== PayFrequency.MONTHLY
-          ? sum + Number(r.fixedAmount ?? 0) * (OCCURRENCES_PER_YEAR[frequency] || 1)
+          ? sum +
+              Number(r.fixedAmount ?? 0) *
+                (OCCURRENCES_PER_YEAR[frequency] || 1)
           : sum;
       }, 0);
     const approvedRating =
@@ -2577,7 +2883,10 @@ export class PayrollService {
   ) {
     const { settings, components, today } =
       context ?? (await this.packageContext(organizationId, dto.effectiveDate));
-    const asOf = dto.effectiveDate && dto.effectiveDate > today ? dto.effectiveDate : today;
+    const asOf =
+      dto.effectiveDate && dto.effectiveDate > today
+        ? dto.effectiveDate
+        : today;
 
     // Where the employee is hired: their own work location, else the department's, else what was sent.
     let cityClass: CityClassName = dto.cityClass ?? 'NON_METRO';
@@ -2620,8 +2929,17 @@ export class PayrollService {
       components,
       settings,
     });
-    const scheduled = await this.scheduledStatutoryWarnings(organizationId, today, asOf);
-    return { ...preview, warnings: [...preview.warnings, ...scheduled], cityClass, cityClassSource };
+    const scheduled = await this.scheduledStatutoryWarnings(
+      organizationId,
+      today,
+      asOf,
+    );
+    return {
+      ...preview,
+      warnings: [...preview.warnings, ...scheduled],
+      cityClass,
+      cityClassSource,
+    };
   }
 
   async draft(dto: DraftPayrollDto, actor: Actor, organizationId: string) {
@@ -2656,7 +2974,11 @@ export class PayrollService {
       }
       return !reason;
     });
-    await this.assertNoPendingLeave(dto, organizationId, employees.map((e) => e.id));
+    await this.assertNoPendingLeave(
+      dto,
+      organizationId,
+      employees.map((e) => e.id),
+    );
 
     // One batched existence check instead of one findFirst per employee,
     // then one batched createMany for whoever's missing a row — 3 queries
@@ -2761,7 +3083,11 @@ export class PayrollService {
       organizationId,
       dto.excludeEmployeeIds,
     );
-    await this.assertNoPendingLeave(dto, organizationId, employees.map((e) => e.id));
+    await this.assertNoPendingLeave(
+      dto,
+      organizationId,
+      employees.map((e) => e.id),
+    );
     const results: PayrollRun[] = [];
     const failures: {
       employeeId: string;
@@ -2858,7 +3184,11 @@ export class PayrollService {
       // paid by its regular run or the final settlement). The account stays open until the offboarding is completed,
       // which is why they are still in this list.
       const monthFirstDay = `${dto.year}-${String(dto.month).padStart(2, '0')}-01`;
-      if (!dto.employeeId && employee.exitDate && employee.exitDate < monthFirstDay) {
+      if (
+        !dto.employeeId &&
+        employee.exitDate &&
+        employee.exitDate < monthFirstDay
+      ) {
         skipped.push({
           employeeId: employee.id,
           name: employee.name,
@@ -2866,8 +3196,14 @@ export class PayrollService {
           reason: `Last working day (${dmyText(employee.exitDate)}) was before this month - nothing to pay. Final dues go through the final settlement.`,
         });
         const gone = existingRunByEmployeeId.get(employee.id);
-        if (gone && (gone.status === PayrollRunStatus.DRAFT || gone.status === PayrollRunStatus.CALCULATED)) {
-          await this.scopedPrisma.payrollRun.deleteMany({ where: { id: gone.id, organizationId } });
+        if (
+          gone &&
+          (gone.status === PayrollRunStatus.DRAFT ||
+            gone.status === PayrollRunStatus.CALCULATED)
+        ) {
+          await this.scopedPrisma.payrollRun.deleteMany({
+            where: { id: gone.id, organizationId },
+          });
         }
         return;
       }
@@ -2905,7 +3241,7 @@ export class PayrollService {
       if (!dto.employeeId && employee.employmentStatus === 'ONBOARDING') {
         const pd = (employee.personalData ?? {}) as Record<string, unknown>;
         const has = (key: string) =>
-          typeof pd[key] === 'string' && (pd[key]).trim() !== '';
+          typeof pd[key] === 'string' && pd[key].trim() !== '';
         const missing = [
           !has('bankAccountNo') && 'bank account number',
           !has('bankIFSC') && 'IFSC code',
@@ -3128,7 +3464,7 @@ export class PayrollService {
       .map((e) => {
         const pd = (e.personalData ?? {}) as Record<string, unknown>;
         const has = (key: string) =>
-          typeof pd[key] === 'string' && (pd[key]).trim() !== '';
+          typeof pd[key] === 'string' && pd[key].trim() !== '';
         const missing = [
           !has('bankAccountNo') && 'Bank account number',
           !has('bankIFSC') && 'IFSC code',
@@ -3190,7 +3526,11 @@ export class PayrollService {
     actor: Actor,
     organizationId: string,
     extra: {
-      arrearsDetail?: (Partial<ArrearEntry> & { month: number; year: number; amount: number })[];
+      arrearsDetail?: (Partial<ArrearEntry> & {
+        month: number;
+        year: number;
+        amount: number;
+      })[];
       // Salary arrears: this payment's tax is spread over the months left (or fixed by HR), not taken at once.
       spreadTds?: boolean;
       tds?: number;
@@ -3297,15 +3637,24 @@ export class PayrollService {
       tds = Math.max(tds, Math.round(taxableExtra * 0.2));
     }
     if (extra.spreadTds) {
-      const left = monthsRemainingInFY(dto.month, dto.year, settingsRow.financialYearStartMonth);
+      const left = monthsRemainingInFY(
+        dto.month,
+        dto.year,
+        settingsRow.financialYearStartMonth,
+      );
       tds = extra.tds ?? Math.round(tds / Math.max(1, left));
     }
     // PF and ESI of the months the arrears belong to (none for any other off-cycle payment).
     const statutory = arrearLines((extra.arrearsDetail ?? []) as ArrearEntry[]);
-    const contributions = statutory.deductions.reduce((s, l) => s + l.amount, 0);
+    const contributions = statutory.deductions.reduce(
+      (s, l) => s + l.amount,
+      0,
+    );
     tds = Math.min(tds, Math.max(0, grossSalary - contributions));
     const netPay = roundAmount(grossSalary - tds - contributions);
-    const employerCost = roundAmount(statutory.employer.reduce((s, l) => s + l.amount, 0));
+    const employerCost = roundAmount(
+      statutory.employer.reduce((s, l) => s + l.amount, 0),
+    );
 
     const taxDetails = withExtra.taxDetails
       ? { ...withExtra.taxDetails, monthlyTDS: tds }
@@ -3352,8 +3701,7 @@ export class PayrollService {
             runLabel: dto.label.trim(),
             ...(extra.arrearsDetail
               ? {
-                  arrearsDetail:
-                    extra.arrearsDetail,
+                  arrearsDetail: extra.arrearsDetail,
                 }
               : {}),
             financialYear: withExtra.financialYear,
@@ -3513,14 +3861,17 @@ export class PayrollService {
       try {
         const lop = (run.attendanceSummary as { lopDays?: number } | null)
           ?.lopDays;
-        const lwp = (run.attendanceSummary as { unpaidLeaveDays?: number } | null)
-          ?.unpaidLeaveDays;
+        const lwp = (
+          run.attendanceSummary as { unpaidLeaveDays?: number } | null
+        )?.unpaidLeaveDays;
         const recalculated = await this.calculatePayroll(
           dto.employeeId,
           run.month,
           run.year,
           organizationId,
-          lop === undefined ? undefined : { lopDaysOverride: lop, lwpDaysOverride: lwp },
+          lop === undefined
+            ? undefined
+            : { lopDaysOverride: lop, lwpDaysOverride: lwp },
         );
         const paidGross = recurringGross(run as unknown as MonthFigures);
         const revisedGross = recurringGross(recalculated);
@@ -3643,10 +3994,19 @@ export class PayrollService {
     organizationId: string,
   ): Promise<ArrearEntry[]> {
     const run = await this.scopedPrisma.payrollRun.findFirst({
-      where: { organizationId, employeeId, month, year, runSequence: 0, isFinalSettlement: false },
+      where: {
+        organizationId,
+        employeeId,
+        month,
+        year,
+        runSequence: 0,
+        isFinalSettlement: false,
+      },
       select: { arrearsDetail: true },
     });
-    return Array.isArray(run?.arrearsDetail) ? (run.arrearsDetail as unknown as ArrearEntry[]) : [];
+    return Array.isArray(run?.arrearsDetail)
+      ? (run.arrearsDetail as unknown as ArrearEntry[])
+      : [];
   }
 
   // Arrears of one month recorded on any payroll except `exceptRunId` (the one being edited).
@@ -3656,7 +4016,11 @@ export class PayrollService {
     exceptRunId?: string,
   ): Promise<(ArrearEntry & { type?: string })[]> {
     const runs = await this.scopedPrisma.payrollRun.findMany({
-      where: { organizationId, employeeId, arrearsDetail: { not: Prisma.DbNull } },
+      where: {
+        organizationId,
+        employeeId,
+        arrearsDetail: { not: Prisma.DbNull },
+      },
       select: { id: true, arrearsDetail: true },
     });
     return runs
@@ -3665,7 +4029,12 @@ export class PayrollService {
   }
 
   // The original month's saved payroll, which arrears are measured against.
-  private async paidMonthRun(employeeId: string, month: number, year: number, organizationId: string) {
+  private async paidMonthRun(
+    employeeId: string,
+    month: number,
+    year: number,
+    organizationId: string,
+  ) {
     const run = await this.scopedPrisma.payrollRun.findFirst({
       where: {
         organizationId,
@@ -3686,46 +4055,83 @@ export class PayrollService {
   }
 
   private unpaidDays(run: PayrollRun) {
-    const a = (run.attendanceSummary ?? {}) as { lopDays?: number; unpaidLeaveDays?: number };
+    const a = (run.attendanceSummary ?? {}) as {
+      lopDays?: number;
+      unpaidLeaveDays?: number;
+    };
     return { lop: Number(a.lopDays ?? 0), lwp: Number(a.unpaidLeaveDays ?? 0) };
   }
 
-  private async editableArrearsRun(id: string, actor: Actor, organizationId: string) {
-    const run = await this.scopedPrisma.payrollRun.findFirst({ where: { id, organizationId } });
+  private async editableArrearsRun(
+    id: string,
+    actor: Actor,
+    organizationId: string,
+  ) {
+    const run = await this.scopedPrisma.payrollRun.findFirst({
+      where: { id, organizationId },
+    });
     if (!run) throw new NotFoundException('Payroll run not found.');
     assertNotFinalSettlementRun(run);
     assertNotOwnPayroll(actor, run.employeeId, 'edit');
     assertNotSupplementaryRun(run, 'edited');
     if (!EDITABLE_RUN_STATUSES.includes(run.status)) {
-      throw new BadRequestException('This payroll is approved/locked/paid — it can no longer be edited (unlock it first).');
+      throw new BadRequestException(
+        'This payroll is approved/locked/paid — it can no longer be edited (unlock it first).',
+      );
     }
     return run;
   }
 
   // Unpaid days left to pay back in a month, after earlier reversals.
-  private async reversibleDays(source: PayrollRun, organizationId: string, exceptRunId: string) {
-    const prior = (await this.recordedArrears(source.employeeId, organizationId, exceptRunId)).filter(
-      (p) => p.month === source.month && p.year === source.year,
-    );
-    const reversed = prior.filter((p) => p.type === 'LOP').reduce((s, p) => s + Number(p.days ?? 0), 0);
+  private async reversibleDays(
+    source: PayrollRun,
+    organizationId: string,
+    exceptRunId: string,
+  ) {
+    const prior = (
+      await this.recordedArrears(source.employeeId, organizationId, exceptRunId)
+    ).filter((p) => p.month === source.month && p.year === source.year);
+    const reversed = prior
+      .filter((p) => p.type === 'LOP')
+      .reduce((s, p) => s + Number(p.days ?? 0), 0);
     const { lop, lwp } = this.unpaidDays(source);
     return { prior, reversed, left: Math.max(0, lop + lwp - reversed) };
   }
 
-  async previewArrearLines(id: string, dto: ArrearLinePreviewDto, actor: Actor, organizationId: string) {
+  async previewArrearLines(
+    id: string,
+    dto: ArrearLinePreviewDto,
+    actor: Actor,
+    organizationId: string,
+  ) {
     const run = await this.editableArrearsRun(id, actor, organizationId);
     const from = dto.fromYear * 12 + dto.fromMonth - 1;
-    const to = dto.type === 'REVISION' ? (dto.toYear ?? dto.fromYear) * 12 + (dto.toMonth ?? dto.fromMonth) - 1 : from;
-    if (to < from || to - from > 35) throw new BadRequestException('Check the arrears period.');
+    const to =
+      dto.type === 'REVISION'
+        ? (dto.toYear ?? dto.fromYear) * 12 + (dto.toMonth ?? dto.fromMonth) - 1
+        : from;
+    if (to < from || to - from > 35)
+      throw new BadRequestException('Check the arrears period.');
     if (to >= run.year * 12 + run.month - 1) {
-      throw new BadRequestException('Arrears must be for a month before the one being paid.');
+      throw new BadRequestException(
+        'Arrears must be for a month before the one being paid.',
+      );
     }
     const entries: ArrearEntry[] = [];
     for (let i = from; i <= to; i += 1) {
       const month = (i % 12) + 1;
       const year = Math.floor(i / 12);
-      const source = await this.paidMonthRun(run.employeeId, month, year, organizationId);
-      const { prior, reversed, left } = await this.reversibleDays(source, organizationId, run.id);
+      const source = await this.paidMonthRun(
+        run.employeeId,
+        month,
+        year,
+        organizationId,
+      );
+      const { prior, reversed, left } = await this.reversibleDays(
+        source,
+        organizationId,
+        run.id,
+      );
       const { lop, lwp } = this.unpaidDays(source);
       // The month priced again with `back` of its unpaid days paid (LOP days first, then unpaid leave).
       const priced = (back: number) =>
@@ -3735,12 +4141,25 @@ export class PayrollService {
         }) as Promise<MonthFigures>;
       const paid = source as unknown as MonthFigures;
       if (dto.type === 'LOP') {
-        if (!dto.days) throw new BadRequestException('Enter the number of days to pay back.');
+        if (!dto.days)
+          throw new BadRequestException(
+            'Enter the number of days to pay back.',
+          );
         if (dto.days > left) {
-          throw new BadRequestException(`${month}/${year} has ${left} unpaid day(s) left to pay back.`);
+          throw new BadRequestException(
+            `${month}/${year} has ${left} unpaid day(s) left to pay back.`,
+          );
         }
         entries.push(
-          monthArrear({ type: 'LOP', month, year, days: dto.days, paid, before: await priced(reversed), after: await priced(reversed + dto.days) }),
+          monthArrear({
+            type: 'LOP',
+            month,
+            year,
+            days: dto.days,
+            paid,
+            before: await priced(reversed),
+            after: await priced(reversed + dto.days),
+          }),
         );
       } else {
         const entry = monthArrear({
@@ -3759,59 +4178,116 @@ export class PayrollService {
   }
 
   async arrearLinesFor(id: string, organizationId: string) {
-    const run = await this.scopedPrisma.payrollRun.findFirst({ where: { id, organizationId } });
+    const run = await this.scopedPrisma.payrollRun.findFirst({
+      where: { id, organizationId },
+    });
     if (!run) throw new NotFoundException('Payroll run not found.');
-    const entries = (Array.isArray(run.arrearsDetail) ? run.arrearsDetail : []) as unknown as ArrearEntry[];
+    const entries = (Array.isArray(run.arrearsDetail)
+      ? run.arrearsDetail
+      : []) as unknown as ArrearEntry[];
     return { entries, tds: arrearLines(entries).tds };
   }
 
   // Replaces the arrears on a month's payroll and calculates it again with them.
-  async saveArrearLines(id: string, dto: SaveArrearLinesDto, actor: Actor, organizationId: string) {
+  async saveArrearLines(
+    id: string,
+    dto: SaveArrearLinesDto,
+    actor: Actor,
+    organizationId: string,
+  ) {
     const run = await this.editableArrearsRun(id, actor, organizationId);
     for (const e of dto.entries) {
       if (e.year * 12 + e.month >= run.year * 12 + run.month) {
-        throw new BadRequestException('Arrears must be for a month before the one being paid.');
+        throw new BadRequestException(
+          'Arrears must be for a month before the one being paid.',
+        );
       }
       if (e.type === 'LOP') {
-        const source = await this.paidMonthRun(run.employeeId, e.month, e.year, organizationId);
-        const { left } = await this.reversibleDays(source, organizationId, run.id);
+        const source = await this.paidMonthRun(
+          run.employeeId,
+          e.month,
+          e.year,
+          organizationId,
+        );
+        const { left } = await this.reversibleDays(
+          source,
+          organizationId,
+          run.id,
+        );
         const asked = dto.entries
-          .filter((x) => x.type === 'LOP' && x.month === e.month && x.year === e.year)
+          .filter(
+            (x) => x.type === 'LOP' && x.month === e.month && x.year === e.year,
+          )
           .reduce((s, x) => s + Number(x.days ?? 0), 0);
         if (!e.days || asked > left) {
-          throw new BadRequestException(`${e.month}/${e.year} has ${left} unpaid day(s) left to pay back.`);
+          throw new BadRequestException(
+            `${e.month}/${e.year} has ${left} unpaid day(s) left to pay back.`,
+          );
         }
       }
     }
     // A month's salary revision is paid once: not twice on this payroll, and not again after another one has paid it.
     const revisions = dto.entries.filter((e) => e.type === 'REVISION');
-    if (new Set(revisions.map((e) => `${e.year}-${e.month}`)).size !== revisions.length) {
-      throw new BadRequestException('The same month is added twice as a salary revision. Remove one.');
+    if (
+      new Set(revisions.map((e) => `${e.year}-${e.month}`)).size !==
+      revisions.length
+    ) {
+      throw new BadRequestException(
+        'The same month is added twice as a salary revision. Remove one.',
+      );
     }
     if (revisions.length) {
-      const elsewhere = await this.recordedArrears(run.employeeId, organizationId, run.id);
+      const elsewhere = await this.recordedArrears(
+        run.employeeId,
+        organizationId,
+        run.id,
+      );
       for (const e of revisions) {
-        if (!elsewhere.some((p) => p.type !== 'LOP' && p.type !== 'MANUAL' && p.month === e.month && p.year === e.year)) continue;
+        if (
+          !elsewhere.some(
+            (p) =>
+              p.type !== 'LOP' &&
+              p.type !== 'MANUAL' &&
+              p.month === e.month &&
+              p.year === e.year,
+          )
+        )
+          continue;
         const { entries: due } = await this.previewArrearLines(
           id,
           { type: 'REVISION', fromMonth: e.month, fromYear: e.year },
           actor,
           organizationId,
         );
-        if (!due.length) throw new BadRequestException(`The salary revision for ${e.month}/${e.year} has already been paid as arrears.`);
+        if (!due.length)
+          throw new BadRequestException(
+            `The salary revision for ${e.month}/${e.year} has already been paid as arrears.`,
+          );
       }
     }
-    const entries: ArrearEntry[] = dto.entries.map((e) => ({ ...e, tds: dto.tds ?? null }));
+    const entries: ArrearEntry[] = dto.entries.map((e) => ({
+      ...e,
+      tds: dto.tds ?? null,
+    }));
     const before = run.arrearsDetail;
     const store = (value: unknown) =>
       this.scopedPrisma.payrollRun.updateMany({
         where: { id, organizationId, status: { in: EDITABLE_RUN_STATUSES } },
-        data: { arrearsDetail: value === null || (Array.isArray(value) && !value.length) ? Prisma.DbNull : (value as Prisma.InputJsonValue) },
+        data: {
+          arrearsDetail:
+            value === null || (Array.isArray(value) && !value.length)
+              ? Prisma.DbNull
+              : (value as Prisma.InputJsonValue),
+        },
       });
     await store(entries);
     let result: Awaited<ReturnType<PayrollService['calculate']>>;
     try {
-      result = await this.calculate({ month: run.month, year: run.year, employeeId: run.employeeId }, actor, organizationId);
+      result = await this.calculate(
+        { month: run.month, year: run.year, employeeId: run.employeeId },
+        actor,
+        organizationId,
+      );
     } catch (err) {
       await store(before);
       throw err;
@@ -3827,9 +4303,14 @@ export class PayrollService {
       module: 'PAYROLL',
       organizationId,
       targetId: id,
-      details: { reason: dto.reason.trim(), arrears: entries as unknown as Prisma.InputJsonValue },
+      details: {
+        reason: dto.reason.trim(),
+        arrears: entries as unknown as Prisma.InputJsonValue,
+      },
     });
-    return this.scopedPrisma.payrollRun.findFirstOrThrow({ where: { id, organizationId } });
+    return this.scopedPrisma.payrollRun.findFirstOrThrow({
+      where: { id, organizationId },
+    });
   }
 
   // Records how and when a PAID payslip was actually paid (bank UTR, mode, date). The "Pay" step only says the money was
@@ -3900,7 +4381,9 @@ export class PayrollService {
     if (!run) throw new NotFoundException('Payroll run not found.');
     assertNotOwnPayroll(actor, run.employeeId, 'change the paid date of');
     if (run.status !== PayrollRunStatus.PAID) {
-      throw new BadRequestException('The paid date can only be changed on a payslip that is marked as paid.');
+      throw new BadRequestException(
+        'The paid date can only be changed on a payslip that is marked as paid.',
+      );
     }
     if (dto.paidDate > (await this.orgToday(organizationId))) {
       throw new BadRequestException('The paid date cannot be in the future.');
@@ -3917,23 +4400,47 @@ export class PayrollService {
       module: 'PAYROLL',
       organizationId,
       targetId: id,
-      details: { employeeId: run.employeeId, month: run.month, year: run.year, previousPaidAt: run.paidAt, paidDate: dto.paidDate },
+      details: {
+        employeeId: run.employeeId,
+        month: run.month,
+        year: run.year,
+        previousPaidAt: run.paidAt,
+        paidDate: dto.paidDate,
+      },
     });
-    return this.scopedPrisma.payrollRun.findFirstOrThrow({ where: { id, organizationId } });
+    return this.scopedPrisma.payrollRun.findFirstOrThrow({
+      where: { id, organizationId },
+    });
   }
 
   // Each run is changed exactly as the single change would be; the ones refused are listed with why and never stop the rest.
-  async bulkChangePaidDate(dto: BulkChangePaidDateDto, actor: Actor, organizationId: string) {
+  async bulkChangePaidDate(
+    dto: BulkChangePaidDateDto,
+    actor: Actor,
+    organizationId: string,
+  ) {
     const skipped: TransitionSkip[] = [];
     let updatedCount = 0;
     for (const id of [...new Set(dto.ids)]) {
       try {
-        await this.changePaidDate(id, { paidDate: dto.paidDate }, actor, organizationId);
+        await this.changePaidDate(
+          id,
+          { paidDate: dto.paidDate },
+          actor,
+          organizationId,
+        );
         updatedCount++;
       } catch (err) {
-        const response = (err as { response?: { message?: string | string[] } }).response;
-        const message = Array.isArray(response?.message) ? response.message.join(' ') : response?.message;
-        skipped.push({ id, status: 'paid_date_refused', reason: message ?? (err as Error).message });
+        const response = (err as { response?: { message?: string | string[] } })
+          .response;
+        const message = Array.isArray(response?.message)
+          ? response.message.join(' ')
+          : response?.message;
+        skipped.push({
+          id,
+          status: 'paid_date_refused',
+          reason: message ?? (err as Error).message,
+        });
       }
     }
     return { updatedCount, skipped };
@@ -4099,44 +4606,73 @@ export class PayrollService {
   // Deleting a signed-off payroll needs a recorded reason, like unlocking one.
   private static assertDeleteRemark(remark: string) {
     if (remark.length < 5) {
-      throw new BadRequestException('Give a remark of at least 5 characters to delete an approved payroll.');
+      throw new BadRequestException(
+        'Give a remark of at least 5 characters to delete an approved payroll.',
+      );
     }
   }
 
   /** Deletes one payroll run (not a final settlement) that has not been locked, so it can be calculated again. */
-  async removeRun(id: string, actor: Actor, organizationId: string, remark?: string) {
+  async removeRun(
+    id: string,
+    actor: Actor,
+    organizationId: string,
+    remark?: string,
+  ) {
     const run = await this.scopedPrisma.payrollRun.findFirst({
       where: { id, organizationId },
       include: { employee: { select: { name: true } } },
     });
     if (!run) throw new NotFoundException('Payroll run not found.');
     if (run.isFinalSettlement) {
-      throw new BadRequestException('A final settlement payroll is managed from Settlements and cannot be deleted here.');
+      throw new BadRequestException(
+        'A final settlement payroll is managed from Settlements and cannot be deleted here.',
+      );
     }
     assertNotOwnPayroll(actor, run.employeeId, 'delete');
     if (!PayrollService.DELETABLE_RUN_STATUSES.includes(run.status)) {
-      throw new BadRequestException('Locked or paid payroll cannot be deleted. Unlock it first, then delete it.');
+      throw new BadRequestException(
+        'Locked or paid payroll cannot be deleted. Unlock it first, then delete it.',
+      );
     }
     const note = remark?.trim() ?? '';
-    if (run.status === PayrollRunStatus.APPROVED) PayrollService.assertDeleteRemark(note);
+    if (run.status === PayrollRunStatus.APPROVED)
+      PayrollService.assertDeleteRemark(note);
     // Only in the status just checked: one approved meanwhile must not be deleted without a remark.
     const { count } = await this.scopedPrisma.payrollRun.deleteMany({
       where: { id, organizationId, status: run.status },
     });
-    if (count === 0) throw new BadRequestException('This payroll changed status while you were deleting it. Reload and try again.');
+    if (count === 0)
+      throw new BadRequestException(
+        'This payroll changed status while you were deleting it. Reload and try again.',
+      );
     await this.auditLogService.log({
       actorId: actor.id,
       action: 'PAYROLL_RUN_DELETED',
       module: 'PAYROLL',
       organizationId,
       targetId: id,
-      details: { employeeId: run.employeeId, employeeName: run.employee?.name, month: run.month, year: run.year, runSequence: run.runSequence, status: run.status, ...(note && { remark: note }) },
+      details: {
+        employeeId: run.employeeId,
+        employeeName: run.employee?.name,
+        month: run.month,
+        year: run.year,
+        runSequence: run.runSequence,
+        status: run.status,
+        ...(note && { remark: note }),
+      },
     });
     return { id };
   }
 
   /** Deletes every not-yet-locked regular run of a month in one go, ready for a fresh Run Payroll. Locked/paid ones stay. */
-  async removeMonthRuns(month: number, year: number, actor: Actor, organizationId: string, remark?: string) {
+  async removeMonthRuns(
+    month: number,
+    year: number,
+    actor: Actor,
+    organizationId: string,
+    remark?: string,
+  ) {
     const runs = await this.scopedPrisma.payrollRun.findMany({
       where: {
         organizationId,
@@ -4153,17 +4689,28 @@ export class PayrollService {
     const ids = runs.map((r) => r.id);
     if (ids.length === 0) return { deleted: 0, kept: 0 };
     const note = remark?.trim() ?? '';
-    if (runs.some((r) => r.status === PayrollRunStatus.APPROVED)) PayrollService.assertDeleteRemark(note);
+    if (runs.some((r) => r.status === PayrollRunStatus.APPROVED))
+      PayrollService.assertDeleteRemark(note);
     const { count } = await this.scopedPrisma.payrollRun.deleteMany({
       where: {
         id: { in: ids },
         organizationId,
         // Without a remark, a run approved meanwhile is left alone.
-        status: { in: PayrollService.DELETABLE_RUN_STATUSES.filter((s) => note || s !== PayrollRunStatus.APPROVED) },
+        status: {
+          in: PayrollService.DELETABLE_RUN_STATUSES.filter(
+            (s) => note || s !== PayrollRunStatus.APPROVED,
+          ),
+        },
       },
     });
     const kept = await this.scopedPrisma.payrollRun.count({
-      where: { organizationId, month, year, runSequence: 0, isFinalSettlement: false },
+      where: {
+        organizationId,
+        month,
+        year,
+        runSequence: 0,
+        isFinalSettlement: false,
+      },
     });
     await this.auditLogService.log({
       actorId: actor.id,
@@ -4171,7 +4718,13 @@ export class PayrollService {
       module: 'PAYROLL',
       organizationId,
       targetId: `${year}-${String(month).padStart(2, '0')}`,
-      details: { month, year, deleted: count, keptLocked: kept, ...(note && { remark: note }) },
+      details: {
+        month,
+        year,
+        deleted: count,
+        keptLocked: kept,
+        ...(note && { remark: note }),
+      },
     });
     return { deleted: count, kept };
   }
@@ -4217,21 +4770,38 @@ export class PayrollService {
   // amounts, no status detail. A DRAFT row has no figures yet and is not counted.
   // The latest month whose regular payroll is done (every run LOCKED or PAID), so the Payroll screen can open on the month
   // after it. Null when no month is done yet.
-  async lastCompletedPeriod(organizationId: string): Promise<{ month: number; year: number } | null> {
+  async lastCompletedPeriod(
+    organizationId: string,
+  ): Promise<{ month: number; year: number } | null> {
     const runs = await this.scopedPrisma.payrollRun.groupBy({
       by: ['year', 'month', 'status'],
       where: { organizationId, isFinalSettlement: false },
       _count: { _all: true },
     });
-    const byPeriod = new Map<string, { month: number; year: number; open: boolean }>();
+    const byPeriod = new Map<
+      string,
+      { month: number; year: number; open: boolean }
+    >();
     for (const r of runs) {
       const key = `${r.year}-${String(r.month).padStart(2, '0')}`;
-      const cur = byPeriod.get(key) ?? { month: r.month, year: r.year, open: false };
-      if (r.status !== PayrollRunStatus.LOCKED && r.status !== PayrollRunStatus.PAID) cur.open = true;
+      const cur = byPeriod.get(key) ?? {
+        month: r.month,
+        year: r.year,
+        open: false,
+      };
+      if (
+        r.status !== PayrollRunStatus.LOCKED &&
+        r.status !== PayrollRunStatus.PAID
+      )
+        cur.open = true;
       byPeriod.set(key, cur);
     }
-    const done = [...byPeriod.entries()].filter(([, v]) => !v.open).sort(([a], [b]) => b.localeCompare(a));
-    return done.length ? { month: done[0][1].month, year: done[0][1].year } : null;
+    const done = [...byPeriod.entries()]
+      .filter(([, v]) => !v.open)
+      .sort(([a], [b]) => b.localeCompare(a));
+    return done.length
+      ? { month: done[0][1].month, year: done[0][1].year }
+      : null;
   }
 
   async pendingPayslipMonths(actor: Actor, organizationId: string) {
@@ -4477,18 +5047,36 @@ export class PayrollService {
   // The engine re-run for corrected LOP / LWP days; null when neither is corrected. Shared by adjust() and its preview,
   // so what the edit screen shows is what saving produces.
   private async recalculateForDays(
-    run: { employeeId: string; month: number; year: number; attendanceSummary: unknown },
+    run: {
+      employeeId: string;
+      month: number;
+      year: number;
+      attendanceSummary: unknown;
+    },
     dto: { lopDaysOverride?: number; lwpDaysOverride?: number },
     organizationId: string,
   ) {
-    if (dto.lopDaysOverride === undefined && dto.lwpDaysOverride === undefined) return null;
-    const summary = run.attendanceSummary as { lopDays?: number; unpaidLeaveDays?: number } | null;
-    return this.calculatePayroll(run.employeeId, run.month, run.year, organizationId, {
-      // Whichever one was not corrected keeps the run's own figure.
-      lopDaysOverride: dto.lopDaysOverride ?? summary?.lopDays,
-      lwpDaysOverride:
-        dto.lwpDaysOverride ?? (dto.lopDaysOverride !== undefined ? undefined : summary?.unpaidLeaveDays),
-    });
+    if (dto.lopDaysOverride === undefined && dto.lwpDaysOverride === undefined)
+      return null;
+    const summary = run.attendanceSummary as {
+      lopDays?: number;
+      unpaidLeaveDays?: number;
+    } | null;
+    return this.calculatePayroll(
+      run.employeeId,
+      run.month,
+      run.year,
+      organizationId,
+      {
+        // Whichever one was not corrected keeps the run's own figure.
+        lopDaysOverride: dto.lopDaysOverride ?? summary?.lopDays,
+        lwpDaysOverride:
+          dto.lwpDaysOverride ??
+          (dto.lopDaysOverride !== undefined
+            ? undefined
+            : summary?.unpaidLeaveDays),
+      },
+    );
   }
 
   // Earnings and deductions for corrected days, without saving anything.
@@ -4498,41 +5086,71 @@ export class PayrollService {
     actor: Actor,
     organizationId: string,
   ) {
-    const run = await this.scopedPrisma.payrollRun.findFirst({ where: { id, organizationId } });
+    const run = await this.scopedPrisma.payrollRun.findFirst({
+      where: { id, organizationId },
+    });
     if (!run) throw new NotFoundException('Payroll run not found.');
     assertNotFinalSettlementRun(run);
     assertNotOwnPayroll(actor, run.employeeId, 'edit');
     assertNotSupplementaryRun(run, 'edited');
-    if (!(EDITABLE_RUN_STATUSES).includes(run.status)) {
-      throw new BadRequestException('This payroll is approved/locked/paid — it can no longer be edited.');
+    if (!EDITABLE_RUN_STATUSES.includes(run.status)) {
+      throw new BadRequestException(
+        'This payroll is approved/locked/paid — it can no longer be edited.',
+      );
     }
-    const recalculated = await this.recalculateForDays(run, dto, organizationId);
+    const recalculated = await this.recalculateForDays(
+      run,
+      dto,
+      organizationId,
+    );
     // Opening the edit screen (no days changed): every active employee deduction component, with what it works out to today,
     // so one the run does not carry can still be filled in. A statutory one only if it applies to this person. Nothing is saved.
-    const opening = dto.lopDaysOverride === undefined && dto.lwpDaysOverride === undefined;
+    const opening =
+      dto.lopDaysOverride === undefined && dto.lwpDaysOverride === undefined;
     const today = opening
-      ? await this.calculatePayroll(run.employeeId, run.month, run.year, organizationId).catch(() => null)
+      ? await this.calculatePayroll(
+          run.employeeId,
+          run.month,
+          run.year,
+          organizationId,
+        ).catch(() => null)
       : null;
     const components = opening
       ? await this.scopedPrisma.salaryComponent.findMany({
-          where: { organizationId, isActive: true, type: SalaryComponentType.DEDUCTION, isEmployerContribution: false },
+          where: {
+            organizationId,
+            isActive: true,
+            type: SalaryComponentType.DEDUCTION,
+            isEmployerContribution: false,
+          },
           orderBy: { displayOrder: 'asc' },
           select: { code: true, name: true, isStatutory: true },
         })
       : [];
-    const worked = new Map((today?.deductions ?? []).map((d) => [d.code, d.amount]));
+    const worked = new Map(
+      (today?.deductions ?? []).map((d) => [d.code, d.amount]),
+    );
     return {
-      earnings: (recalculated?.earnings ?? run.earnings) as unknown as PayrollLineDto[],
-      deductions: (recalculated?.deductions ?? run.deductions) as unknown as PayrollLineDto[],
+      earnings: (recalculated?.earnings ??
+        run.earnings) as unknown as PayrollLineDto[],
+      deductions: (recalculated?.deductions ??
+        run.deductions) as unknown as PayrollLineDto[],
       // The loan EMI line is not a component (it belongs to the loan ledger), so it is never offered as a blank line.
       ...(opening && {
         enabledDeductions: components
           .filter((c) => !c.isStatutory || worked.has(c.code))
-          .map((c) => ({ code: c.code, name: c.name, amount: worked.get(c.code) ?? 0 })),
+          .map((c) => ({
+            code: c.code,
+            name: c.name,
+            amount: worked.get(c.code) ?? 0,
+          })),
       }),
       // LOP and Leave Without Pay days as attendance and leave give them now, which may differ from the saved run.
       ...(today && {
-        attendanceDays: { lopDays: today.attendanceSummary.lopDays, lwpDays: today.attendanceSummary.unpaidLeaveDays },
+        attendanceDays: {
+          lopDays: today.attendanceSummary.lopDays,
+          lwpDays: today.attendanceSummary.unpaidLeaveDays,
+        },
       }),
     };
   }
@@ -4574,7 +5192,11 @@ export class PayrollService {
     // dto.earnings/dto.deductions (if also sent in the same request) still
     // apply on top of that recalculation, same as they would on top of the
     // run's existing figures below.
-    const recalculated = await this.recalculateForDays(run, dto, organizationId);
+    const recalculated = await this.recalculateForDays(
+      run,
+      dto,
+      organizationId,
+    );
     const baselineEarnings = (recalculated?.earnings ??
       run.earnings) as unknown as PayrollLineDto[];
     const baselineDeductions = (recalculated?.deductions ??
@@ -4586,11 +5208,21 @@ export class PayrollService {
     if (dto.earnings || dto.deductions) {
       // A source id decides what gets settled on lock (which loan is charged): only the run's own are accepted.
       const ownSources = new Set(
-        [...baselineEarnings, ...baselineDeductions, ...((run.earnings ?? []) as unknown as PayrollLineDto[]), ...((run.deductions ?? []) as unknown as PayrollLineDto[])]
-          .flatMap((l) => l.sourceIds ?? []),
+        [
+          ...baselineEarnings,
+          ...baselineDeductions,
+          ...((run.earnings ?? []) as unknown as PayrollLineDto[]),
+          ...((run.deductions ?? []) as unknown as PayrollLineDto[]),
+        ].flatMap((l) => l.sourceIds ?? []),
       );
-      if ([...(dto.earnings ?? []), ...(dto.deductions ?? [])].some((l) => l.sourceIds?.some((id) => !ownSources.has(id)))) {
-        throw new BadRequestException('A line refers to a record that is not on this payroll. Reopen the payroll and try again.');
+      if (
+        [...(dto.earnings ?? []), ...(dto.deductions ?? [])].some((l) =>
+          l.sourceIds?.some((id) => !ownSources.has(id)),
+        )
+      ) {
+        throw new BadRequestException(
+          'A line refers to a record that is not on this payroll. Reopen the payroll and try again.',
+        );
       }
       const known = new Set<string>([
         'ARREARS', // "Add Arrears" on the edit screen, whether or not the company defines it as a component.
@@ -4657,7 +5289,9 @@ export class PayrollService {
     // Deleting the Arrears line removes the arrears themselves, with their PF and ESI - otherwise the saved record
     // would keep the days marked as paid and the next recalculation would bring the money back.
     const dropArrears =
-      Array.isArray(run.arrearsDetail) && !!dto.earnings && !dto.earnings.some((e) => e.code === 'ARREARS');
+      Array.isArray(run.arrearsDetail) &&
+      !!dto.earnings &&
+      !dto.earnings.some((e) => e.code === 'ARREARS');
     if (dropArrears) {
       const own = new Set<string>(Object.values(ARREAR_CODES));
       deductions = deductions.filter((d) => !own.has(d.code));
@@ -4685,12 +5319,17 @@ export class PayrollService {
     let totalEmployerContributions =
       recalculated?.totalEmployerContributions ??
       run.totalEmployerContributions;
-    let employerLines = (recalculated?.employerContributions ?? run.employerContributions) as unknown as PayrollLineDto[];
+    let employerLines = (recalculated?.employerContributions ??
+      run.employerContributions) as unknown as PayrollLineDto[];
     if (dropArrears) {
       const own = new Set<string>(Object.values(ARREAR_CODES));
-      const removed = employerLines.filter((l) => own.has(l.code)).reduce((s, l) => s + Number(l.amount || 0), 0);
+      const removed = employerLines
+        .filter((l) => own.has(l.code))
+        .reduce((s, l) => s + Number(l.amount || 0), 0);
       employerLines = employerLines.filter((l) => !own.has(l.code));
-      totalEmployerContributions = roundTwo(totalEmployerContributions - removed);
+      totalEmployerContributions = roundTwo(
+        totalEmployerContributions - removed,
+      );
     }
     const ctcMonthly = roundTwo(grossSalary + totalEmployerContributions);
 
@@ -4713,7 +5352,8 @@ export class PayrollService {
     }
     if (dropArrears) {
       data.arrearsDetail = Prisma.DbNull;
-      data.employerContributions = employerLines as unknown as Prisma.InputJsonValue;
+      data.employerContributions =
+        employerLines as unknown as Prisma.InputJsonValue;
       data.totalEmployerContributions = totalEmployerContributions;
     }
     if (recalculated) {
@@ -4721,7 +5361,8 @@ export class PayrollService {
       data.inputsChangedAt = null;
       data.attendanceSummary =
         recalculated.attendanceSummary as unknown as Prisma.InputJsonValue;
-      data.employerContributions = employerLines as unknown as Prisma.InputJsonValue;
+      data.employerContributions =
+        employerLines as unknown as Prisma.InputJsonValue;
       data.totalEmployerContributions = roundTwo(totalEmployerContributions);
       data.taxDetails = recalculated.taxDetails
         ? (recalculated.taxDetails as unknown as Prisma.InputJsonValue)
@@ -5019,7 +5660,9 @@ export class PayrollService {
         data: { lockEffectsAppliedAt: new Date() },
       });
       // Keep the payslip's look as issued, whatever changes in templates or company details later.
-      void this.payslipPdfService.freezeIssuedPayslips?.(organizationId)?.catch(() => {});
+      void this.payslipPdfService
+        .freezeIssuedPayslips?.(organizationId)
+        ?.catch(() => {});
       return null;
     } catch (err) {
       await this.scopedPrisma.payrollRun.updateMany({
@@ -5193,15 +5836,34 @@ export class PayrollService {
     );
 
     // While the SBI benchmark rate is 0 (off), a loan at a low or nil interest rate is not taxed as a perquisite: name who it affects.
-    let loansUntaxed: { employeeId: string; outstanding: number; interestRate: number }[] = [];
+    let loansUntaxed: {
+      employeeId: string;
+      outstanding: number;
+      interestRate: number;
+    }[] = [];
     if (!(payrollSettings.perquisiteLoanBenchmarkRate > 0)) {
       const loans = await this.scopedPrisma.loan.findMany({
-        where: { organizationId, employeeId: { in: ids }, status: LoanStatus.ACTIVE, loanType: LoanType.LOAN },
-        select: { employeeId: true, outstandingBalance: true, interestRate: true },
+        where: {
+          organizationId,
+          employeeId: { in: ids },
+          status: LoanStatus.ACTIVE,
+          loanType: LoanType.LOAN,
+        },
+        select: {
+          employeeId: true,
+          outstandingBalance: true,
+          interestRate: true,
+        },
       });
-      const byEmployee = new Map<string, { outstanding: number; interestRate: number }>();
+      const byEmployee = new Map<
+        string,
+        { outstanding: number; interestRate: number }
+      >();
       for (const l of loans) {
-        const cur = byEmployee.get(l.employeeId) ?? { outstanding: 0, interestRate: l.interestRate };
+        const cur = byEmployee.get(l.employeeId) ?? {
+          outstanding: 0,
+          interestRate: l.interestRate,
+        };
         cur.outstanding += l.outstandingBalance;
         cur.interestRate = Math.min(cur.interestRate, l.interestRate);
         byEmployee.set(l.employeeId, cur);
@@ -5255,24 +5917,56 @@ export class PayrollService {
     }
     // Requests still waiting for a decision that would change this month's pay.
     const monthPrefix = monthStart.slice(0, 7);
-    const [pendingLeave, pendingOvertime, pendingRegularization] = await Promise.all([
-      this.scopedPrisma.leave.findMany({
-        where: { organizationId, employeeId: { in: ids }, status: 'PENDING', startDate: { lte: monthEnd }, endDate: { gte: monthStart } },
-        select: { employeeId: true },
-      }),
-      this.scopedPrisma.overtimeRecord.findMany({
-        where: { organizationId, employeeId: { in: ids }, status: 'PENDING', date: { startsWith: monthPrefix }, id: { notIn: await notEligibleOvertimeIds(this.scopedPrisma, organizationId) } },
-        select: { employeeId: true },
-        take: (await isOvertimePayEnabled(this.scopedPrisma, organizationId)) ? undefined : 0,
-      }),
-      this.scopedPrisma.attendance.findMany({
-        where: { organizationId, employeeId: { in: ids }, date: { startsWith: monthPrefix }, regularization: { path: ['status'], equals: 'pending' } },
-        select: { employeeId: true },
-      }),
-    ]);
-    const pendingBy = new Map<string, { leave: number; overtime: number; regularization: number }>();
+    const [pendingLeave, pendingOvertime, pendingRegularization] =
+      await Promise.all([
+        this.scopedPrisma.leave.findMany({
+          where: {
+            organizationId,
+            employeeId: { in: ids },
+            status: 'PENDING',
+            startDate: { lte: monthEnd },
+            endDate: { gte: monthStart },
+          },
+          select: { employeeId: true },
+        }),
+        this.scopedPrisma.overtimeRecord.findMany({
+          where: {
+            organizationId,
+            employeeId: { in: ids },
+            status: 'PENDING',
+            date: { startsWith: monthPrefix },
+            id: {
+              notIn: await notEligibleOvertimeIds(
+                this.scopedPrisma,
+                organizationId,
+              ),
+            },
+          },
+          select: { employeeId: true },
+          take: (await isOvertimePayEnabled(this.scopedPrisma, organizationId))
+            ? undefined
+            : 0,
+        }),
+        this.scopedPrisma.attendance.findMany({
+          where: {
+            organizationId,
+            employeeId: { in: ids },
+            date: { startsWith: monthPrefix },
+            regularization: { path: ['status'], equals: 'pending' },
+          },
+          select: { employeeId: true },
+        }),
+      ]);
+    const pendingBy = new Map<
+      string,
+      { leave: number; overtime: number; regularization: number }
+    >();
     const bump = (id: string, k: 'leave' | 'overtime' | 'regularization') => {
-      const row = pendingBy.get(id) ?? { leave: 0, overtime: 0, regularization: 0 };
+      const row = pendingBy.get(id) ?? {
+        leave: 0,
+        overtime: 0,
+        regularization: 0,
+      };
       row[k] += 1;
       pendingBy.set(id, row);
     };
@@ -5281,19 +5975,38 @@ export class PayrollService {
     pendingRegularization.forEach((r) => bump(r.employeeId, 'regularization'));
     if (pendingBy.size > 0) {
       const byId = new Map(employees.map((e) => [e.id, e]));
-      checks.splice(checks.findIndex((c) => c.level === 'info') === -1 ? checks.length : checks.findIndex((c) => c.level === 'info'), 0, {
-        key: 'approvals',
-        level: 'warning',
-        title: 'Requests still waiting for approval (leave, overtime, regularization)',
-        people: [...pendingBy.entries()].map(([id, n]) => ({
-          id,
-          name: byId.get(id)?.name ?? 'Unknown',
-          code: byId.get(id)?.employeeId ?? '',
-          detail: [n.leave && `${n.leave} leave`, n.overtime && `${n.overtime} overtime`, n.regularization && `${n.regularization} regularization`].filter(Boolean).join(', '),
-        })),
-      });
+      checks.splice(
+        checks.findIndex((c) => c.level === 'info') === -1
+          ? checks.length
+          : checks.findIndex((c) => c.level === 'info'),
+        0,
+        {
+          key: 'approvals',
+          level: 'warning',
+          title:
+            'Requests still waiting for approval (leave, overtime, regularization)',
+          people: [...pendingBy.entries()].map(([id, n]) => ({
+            id,
+            name: byId.get(id)?.name ?? 'Unknown',
+            code: byId.get(id)?.employeeId ?? '',
+            detail: [
+              n.leave && `${n.leave} leave`,
+              n.overtime && `${n.overtime} overtime`,
+              n.regularization && `${n.regularization} regularization`,
+            ]
+              .filter(Boolean)
+              .join(', '),
+          })),
+        },
+      );
     }
-    return { month, year, employeeCount: employees.length, checks, verdict: readinessVerdict(checks) };
+    return {
+      month,
+      year,
+      employeeCount: employees.length,
+      checks,
+      verdict: readinessVerdict(checks),
+    };
   }
 
   // What to send the bank for a month: every locked, un-held, regular payslip with its account details, plus the ones
@@ -5358,7 +6071,9 @@ export class PayrollService {
       month,
       year,
       ...advice,
-      payer: payerAccount ? { accountNumber: payerAccount, ifsc: payerIfsc } : null,
+      payer: payerAccount
+        ? { accountNumber: payerAccount, ifsc: payerIfsc }
+        : null,
     };
   }
 
@@ -5374,12 +6089,19 @@ export class PayrollService {
     for (const id of [...new Set(dto.ids)]) {
       try {
         unlocked.push(
-          (await this.unlock(id, { reason: dto.reason }, actor, organizationId)),
+          await this.unlock(id, { reason: dto.reason }, actor, organizationId),
         );
       } catch (err) {
-        const response = (err as { response?: { message?: string | string[] } }).response;
-        const message = Array.isArray(response?.message) ? response.message.join(' ') : response?.message;
-        skipped.push({ id, status: 'unlock_refused', reason: message ?? (err as Error).message });
+        const response = (err as { response?: { message?: string | string[] } })
+          .response;
+        const message = Array.isArray(response?.message)
+          ? response.message.join(' ')
+          : response?.message;
+        skipped.push({
+          id,
+          status: 'unlock_refused',
+          reason: message ?? (err as Error).message,
+        });
       }
     }
     return { updatedCount: unlocked.length, skipped, runs: unlocked };
@@ -5904,7 +6626,10 @@ export class PayrollService {
       // A run with nothing to pay is not something to sign off: it is what an employee with no salary structure (or a
       // month that has not been worked) calculates to. Recalculate it first.
       // A month that is loss-of-pay throughout (no payable days at all) is a real, explained zero, so it may proceed.
-      const att = (run.attendanceSummary ?? {}) as { payableDays?: number; lopDays?: number };
+      const att = (run.attendanceSummary ?? {}) as {
+        payableDays?: number;
+        lopDays?: number;
+      };
       const fullLop = Number(att.payableDays) === 0 && Number(att.lopDays) > 0;
       if (
         config.toStatus === PayrollRunStatus.VERIFIED &&
@@ -6068,26 +6793,49 @@ export class PayrollService {
     if (order.length === 0) return [];
     // Half days the attendance engine marked; a half-day leave's own stamp (source SYSTEM) and any day with leave are not.
     const dates = rows
-      .filter((r) => r.status === AttendanceStatus.HALF_DAY && r.source !== AttendanceSource.SYSTEM)
+      .filter(
+        (r) =>
+          r.status === AttendanceStatus.HALF_DAY &&
+          r.source !== AttendanceSource.SYSTEM,
+      )
       .map((r) => r.date)
       .filter((d) => !leaves.some((l) => l.startDate <= d && d <= l.endDate));
     if (dates.length === 0) return [];
-    const types = await this.scopedPrisma.leaveType.findMany({ where: { organizationId, id: { in: order }, isActive: true, isPaid: true } });
+    const types = await this.scopedPrisma.leaveType.findMany({
+      where: {
+        organizationId,
+        id: { in: order },
+        isActive: true,
+        isPaid: true,
+      },
+    });
     const usable = order
       .map((id) => types.find((t) => t.id === id))
-      .filter((t): t is NonNullable<typeof t> => !!t && halfDayAllowed(t.rules) && isEligible(t, employee));
+      .filter(
+        (t): t is NonNullable<typeof t> =>
+          !!t && halfDayAllowed(t.rules) && isEligible(t, employee),
+      );
     if (usable.length === 0) return [];
     const cfg = await getLeaveYearConfig(this.scopedPrisma, organizationId);
     const yearOf = (d: string) => currentLeaveYear(d, cfg);
     const balances = await this.scopedPrisma.leaveBalance.findMany({
-      where: { organizationId, employeeId: employee.id, leaveTypeId: { in: usable.map((t) => t.id) }, year: { in: [...new Set(dates.map(yearOf))] } },
+      where: {
+        organizationId,
+        employeeId: employee.id,
+        leaveTypeId: { in: usable.map((t) => t.id) },
+        year: { in: [...new Set(dates.map(yearOf))] },
+      },
     });
     return planHalfDayCover(
       dates,
       usable.map((t) => ({
         id: t.id,
         name: t.name,
-        availableByYear: new Map(balances.filter((b) => b.leaveTypeId === t.id).map((b) => [b.year, Math.max(0, b.closing - b.pending)])),
+        availableByYear: new Map(
+          balances
+            .filter((b) => b.leaveTypeId === t.id)
+            .map((b) => [b.year, Math.max(0, b.closing - b.pending)]),
+        ),
       })),
       yearOf,
     );
@@ -6096,25 +6844,49 @@ export class PayrollService {
   // Lock: the half days the run paid from leave become approved half-day leave (taken off the balance), and the employee
   // is told. Refused when a balance no longer has the day free (leave taken since the run was calculated) - recalculate.
   // Idempotent: a cover already recorded (leaveId) is skipped.
-  private async recordHalfDayLeaveCover(run: PayrollRun, organizationId: string) {
-    const summary = (run.attendanceSummary ?? {}) as { halfDayLeaveCover?: HalfDayCover[] };
+  private async recordHalfDayLeaveCover(
+    run: PayrollRun,
+    organizationId: string,
+  ) {
+    const summary = (run.attendanceSummary ?? {}) as {
+      halfDayLeaveCover?: HalfDayCover[];
+    };
     const covers = summary.halfDayLeaveCover ?? [];
     const todo = covers.filter((c) => !c.leaveId);
     if (todo.length === 0) return;
     const cfg = await getLeaveYearConfig(this.scopedPrisma, organizationId);
-    const employee = await this.scopedPrisma.user.findFirst({ where: { id: run.employeeId, organizationId }, select: { departmentId: true } });
+    const employee = await this.scopedPrisma.user.findFirst({
+      where: { id: run.employeeId, organizationId },
+      select: { departmentId: true },
+    });
     await this.scopedPrisma.$transaction(async (tx) => {
       for (const c of todo) {
         const clash = await tx.leave.findFirst({
-          where: { organizationId, employeeId: run.employeeId, status: { in: [LeaveStatus.APPROVED, LeaveStatus.PENDING] }, startDate: { lte: c.date }, endDate: { gte: c.date } },
+          where: {
+            organizationId,
+            employeeId: run.employeeId,
+            status: { in: [LeaveStatus.APPROVED, LeaveStatus.PENDING] },
+            startDate: { lte: c.date },
+            endDate: { gte: c.date },
+          },
           select: { id: true },
         });
-        if (clash) throw new Error(`leave was added on ${c.date} after the run was calculated. Recalculate the run first.`);
+        if (clash)
+          throw new Error(
+            `leave was added on ${c.date} after the run was calculated. Recalculate the run first.`,
+          );
         const balance = await tx.leaveBalance.findFirst({
-          where: { organizationId, employeeId: run.employeeId, leaveTypeId: c.leaveTypeId, year: currentLeaveYear(c.date, cfg) },
+          where: {
+            organizationId,
+            employeeId: run.employeeId,
+            leaveTypeId: c.leaveTypeId,
+            year: currentLeaveYear(c.date, cfg),
+          },
         });
         if (!balance || balance.closing - balance.pending < 0.5) {
-          throw new Error(`${c.leaveTypeName} no longer has half a day free for ${c.date}. Recalculate the run first.`);
+          throw new Error(
+            `${c.leaveTypeName} no longer has half a day free for ${c.date}. Recalculate the run first.`,
+          );
         }
         const leave = await tx.leave.create({
           data: {
@@ -6133,33 +6905,56 @@ export class PayrollService {
             reviewComments: `Payroll ${run.month}/${run.year}`,
           },
         });
-        await tx.leaveBalance.updateMany({ where: { id: balance.id, organizationId }, data: { availed: { increment: 0.5 } } });
-        await this.leaveBalanceService?.recalculate(tx, balance.id, organizationId);
+        await tx.leaveBalance.updateMany({
+          where: { id: balance.id, organizationId },
+          data: { availed: { increment: 0.5 } },
+        });
+        await this.leaveBalanceService?.recalculate(
+          tx,
+          balance.id,
+          organizationId,
+        );
         c.leaveId = leave.id;
       }
       await tx.payrollRun.updateMany({
         where: { id: run.id, organizationId },
-        data: { attendanceSummary: { ...summary, halfDayLeaveCover: covers } as unknown as Prisma.InputJsonValue },
+        data: {
+          attendanceSummary: {
+            ...summary,
+            halfDayLeaveCover: covers,
+          } as unknown as Prisma.InputJsonValue,
+        },
       });
     });
-    const list = todo.map((c) => `${c.date.split('-').reverse().join('-')} (${c.leaveTypeName})`).join(', ');
+    const list = todo
+      .map(
+        (c) => `${c.date.split('-').reverse().join('-')} (${c.leaveTypeName})`,
+      )
+      .join(', ');
     try {
       await this.notificationsService.create({
         organizationId,
         userId: run.employeeId,
-        title: todo.length === 1 ? 'Half day covered from your leave' : `${todo.length} half days covered from your leave`,
+        title:
+          todo.length === 1
+            ? 'Half day covered from your leave'
+            : `${todo.length} half days covered from your leave`,
         message: `For the ${new Date(Date.UTC(run.year, run.month - 1, 1)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' })} ${run.year} payroll, half a day of leave was used for each Half Day so it is paid in full: ${list}.`,
         category: NotificationCategory.LEAVE,
       });
     } catch (err) {
-      this.logger.warn(`Half-day cover notice for ${run.employeeId} failed: ${(err as Error).message}`);
+      this.logger.warn(
+        `Half-day cover notice for ${run.employeeId} failed: ${(err as Error).message}`,
+      );
     }
   }
 
   // Unlock: the half-day leave recorded at lock is cancelled and its half day returned to the balance, so a recalculation
   // starts from the balance as it was.
   private async undoHalfDayLeaveCover(run: PayrollRun, organizationId: string) {
-    const summary = (run.attendanceSummary ?? {}) as { halfDayLeaveCover?: HalfDayCover[] };
+    const summary = (run.attendanceSummary ?? {}) as {
+      halfDayLeaveCover?: HalfDayCover[];
+    };
     const covers = summary.halfDayLeaveCover ?? [];
     const done = covers.filter((c) => c.leaveId);
     if (done.length === 0) return;
@@ -6167,23 +6962,48 @@ export class PayrollService {
     await this.scopedPrisma.$transaction(async (tx) => {
       for (const c of done) {
         const { count } = await tx.leave.updateMany({
-          where: { id: c.leaveId, organizationId, status: LeaveStatus.APPROVED },
-          data: { status: LeaveStatus.CANCELLED, cancelledAt: new Date(), cancelReason: 'Payroll run unlocked' },
+          where: {
+            id: c.leaveId,
+            organizationId,
+            status: LeaveStatus.APPROVED,
+          },
+          data: {
+            status: LeaveStatus.CANCELLED,
+            cancelledAt: new Date(),
+            cancelReason: 'Payroll run unlocked',
+          },
         });
         if (count > 0) {
           const balance = await tx.leaveBalance.findFirst({
-            where: { organizationId, employeeId: run.employeeId, leaveTypeId: c.leaveTypeId, year: currentLeaveYear(c.date, cfg) },
+            where: {
+              organizationId,
+              employeeId: run.employeeId,
+              leaveTypeId: c.leaveTypeId,
+              year: currentLeaveYear(c.date, cfg),
+            },
           });
           if (balance) {
-            await tx.leaveBalance.updateMany({ where: { id: balance.id, organizationId }, data: { availed: { decrement: 0.5 } } });
-            await this.leaveBalanceService?.recalculate(tx, balance.id, organizationId);
+            await tx.leaveBalance.updateMany({
+              where: { id: balance.id, organizationId },
+              data: { availed: { decrement: 0.5 } },
+            });
+            await this.leaveBalanceService?.recalculate(
+              tx,
+              balance.id,
+              organizationId,
+            );
           }
         }
         delete c.leaveId;
       }
       await tx.payrollRun.updateMany({
         where: { id: run.id, organizationId },
-        data: { attendanceSummary: { ...summary, halfDayLeaveCover: covers } as unknown as Prisma.InputJsonValue },
+        data: {
+          attendanceSummary: {
+            ...summary,
+            halfDayLeaveCover: covers,
+          } as unknown as Prisma.InputJsonValue,
+        },
       });
     });
   }
@@ -6830,18 +7650,33 @@ export class PayrollService {
           financialYear,
           status: { not: PayrollRunStatus.DRAFT },
         },
-        select: { month: true, year: true, brandId: true, isFinalSettlement: true, deductions: true },
+        select: {
+          month: true,
+          year: true,
+          brandId: true,
+          isFinalSettlement: true,
+          deductions: true,
+        },
       }),
       this.scopedPrisma.tdsChallan.findMany({
         where: { organizationId, financialYear },
         select: { month: true, year: true, brandId: true },
       }),
     ]);
-    const key = (r: { month: number; year: number; brandId: string | null }) => `${r.year}-${r.month}-${r.brandId ?? ''}`;
+    const key = (r: { month: number; year: number; brandId: string | null }) =>
+      `${r.year}-${r.month}-${r.brandId ?? ''}`;
     const deposited = new Set(challans.map(key));
     return runs
-      .filter((r) => !r.isFinalSettlement && r.year * 12 + r.month <= year * 12 + month && !deposited.has(key(r)))
-      .flatMap((r) => (r.deductions ?? []) as unknown as { code: string; amount: number }[])
+      .filter(
+        (r) =>
+          !r.isFinalSettlement &&
+          r.year * 12 + r.month <= year * 12 + month &&
+          !deposited.has(key(r)),
+      )
+      .flatMap(
+        (r) =>
+          (r.deductions ?? []) as unknown as { code: string; amount: number }[],
+      )
       .filter((d) => d.code === SALARY_COMPONENT_CODES.INCOME_TAX)
       .reduce((sum, d) => sum + d.amount, 0);
   }
