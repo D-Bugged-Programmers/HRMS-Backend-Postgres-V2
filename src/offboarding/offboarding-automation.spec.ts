@@ -45,7 +45,8 @@ describe('OffboardingAutomationService.runForOrg', () => {
     expect(calls.calculate[0][3]).toEqual({ system: true });
     expect(calls.link.some((d) => d.settlementId === 's1' && d.fnfPreparedAt)).toBe(true);
     expect(calls.notifyHr.some((a) => String(a[2]).startsWith('Final settlement draft ready'))).toBe(true);
-    expect(calls.audit[0]).toMatchObject({ action: 'FNF_AUTO_PREPARED', details: { automatic: true } });
+    expect(calls.audit.find((e: any) => e.action === 'FNF_AUTO_PREPARED')).toMatchObject({ details: { automatic: true } });
+    expect(calls.audit.some((e: any) => e.action === 'EXIT_ACCESS_AUTO_TICKED')).toBe(true);
   });
 
   it('clears pending requests and emails the exit pack once the last working day has passed, not before', async () => {

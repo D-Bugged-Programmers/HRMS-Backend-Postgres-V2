@@ -83,6 +83,12 @@ export class OffboardingAutomationService {
         if (workingHours && c.lastWorkingDay < today) {
           if (!c.pendingClearedAt) await this.closure.clearPending(c, actor, organizationId);
           if (!c.exitPackSentAt) await this.closure.sendExitPack(c, actor, organizationId);
+          // Their access to the system ends with the last working day: tick it (the account itself is closed when the exit is completed).
+          if (!c.accessRevoked) {
+            const auto = { ...((c.autoTicked ?? {}) as Record<string, boolean>), access: true };
+            await this.scopedPrisma.offboardingCase.updateMany({ where: { id: c.id, organizationId }, data: { accessRevoked: true, autoTicked: auto } });
+            await this.recordAutomatic(organizationId, actor, c.employeeId, c.id, 'EXIT_ACCESS_AUTO_TICKED', 'The last working day has passed, so "Access revoked" was ticked automatically.');
+          }
         }
 
         // 1. The final settlement: link the one made for this last working day, or prepare the draft.
@@ -92,7 +98,29 @@ export class OffboardingAutomationService {
         }
 
         // 2. Bring the case up to date, and say when it is ready.
-        const { ready } = await this.offboarding.reconcile(c.id, organizationId);
+        const { ready, checklistDone } = await this.offboarding.reconcile(c.id, organizationId);
+
+        // 2b. Every checklist item is done: figure the final settlement now rather than waiting for the morning after the last working day.
+        // Once per case; after the last working day step 1 does it. A draft HR calculated or processed is never overwritten.
+        const ticks = (c.autoTicked ?? {}) as Record<string, boolean>;
+        if (workingHours && switches.autoPrepareFnf && checklistDone && c.lastWorkingDay >= today && !ticks.fnfOnChecklist) {
+          const system = !c.settlement || (c.settlement.status === 'DRAFT' && c.settlement.calculatedById === null);
+          if (system) {
+            await this.scopedPrisma.offboardingCase.updateMany({ where: { id: c.id, organizationId }, data: { autoTicked: { ...ticks, fnfOnChecklist: true } } });
+            try {
+              if (!c.settlementId) {
+                if (await this.prepareForCase(c.id, organizationId)) prepared++;
+              } else {
+                const draft = await this.settlements.calculate({ employeeId: c.employeeId, lastWorkingDay: c.lastWorkingDay }, actor, organizationId, { system: true, provisional: true });
+                await this.scopedPrisma.offboardingCase.updateMany({ where: { id: c.id, organizationId }, data: { fnfPreparedAt: new Date(), settlementId: draft.id } });
+                await this.recordAutomatic(organizationId, actor, c.employeeId, c.id, 'FNF_AUTO_REFRESHED', 'Every exit item was done, so the final settlement draft was recalculated.');
+                prepared++;
+              }
+            } catch (err) {
+              await this.offboarding.notifyHr(organizationId, [c.initiatedById], `Final settlement could not be recalculated: ${c.employee.name}`, `${(err as Error).message}`);
+            }
+          }
+        }
 
         // 3. Complete it when the company asked for that and it is ready (the settlement is paid by definition of ready).
         if (ready && switches.autoCompleteExit) {
@@ -218,13 +246,16 @@ export class OffboardingAutomationService {
       const item = meta[key];
       if (!item?.ownerId || done[key]) continue;
       if (key === 'interview' && full.checklist.find((i) => i.key === 'interview')?.notNeeded) continue;
-      if (!item.dueDate || item.dueDate > today) continue;
-      const late = item.dueDate < today;
+      // With no due date set, the exit interview is chased from 3 days before the last working day and the other items on it.
+      const lwd = c.lastWorkingDay.slice(0, 10);
+      const dueDate = item.dueDate ?? (key === 'interview' ? new Date(new Date(`${lwd}T00:00:00Z`).getTime() - 3 * 86400000).toISOString().slice(0, 10) : lwd);
+      if (dueDate > today) continue;
+      const late = dueDate < today;
       await this.offboarding.notifyOnce(
         organizationId,
         [item.ownerId],
         `Exit task ${late ? 'overdue' : 'due today'}: ${CHECKLIST_ITEM_LABELS[key]} (${c.employee.name})`,
-        `${c.employee.name} (${c.employee.employeeId}) leaves on ${dmyText(c.lastWorkingDay)}. "${CHECKLIST_ITEM_LABELS[key]}" was due ${dmyText(item.dueDate)} and is still open. Open Offboarding to finish it.`,
+        `${c.employee.name} (${c.employee.employeeId}) leaves on ${dmyText(c.lastWorkingDay)}. "${CHECKLIST_ITEM_LABELS[key]}" was due ${dmyText(dueDate)} and is still open. Open Offboarding to finish it.`,
       );
     }
   }

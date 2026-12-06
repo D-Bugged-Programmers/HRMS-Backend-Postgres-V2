@@ -391,9 +391,9 @@ export class OffboardingService {
   // Brings an open case up to date by itself: ticks "assets returned" once nothing is allocated, and keeps the "ready to complete"
   // marker true only while every item is done and the settlement is paid. The first time a case becomes ready, HR and Admin are
   // told (once). Returns whether it is ready and whether that just changed. A closed case is left as it is.
-  async reconcile(id: string, organizationId: string): Promise<{ ready: boolean; becameReady: boolean }> {
+  async reconcile(id: string, organizationId: string): Promise<{ ready: boolean; becameReady: boolean; checklistDone: boolean }> {
     let record = await this.findCase(id, organizationId);
-    if (CLOSED_STATUSES.includes(record.status)) return { ready: false, becameReady: false };
+    if (CLOSED_STATUSES.includes(record.status)) return { ready: false, becameReady: false, checklistDone: false };
     if (!record.assetsReturned) {
       const open = await this.findOpenAssets(record.employeeId, organizationId);
       if (open.length === 0) {
@@ -404,6 +404,7 @@ export class OffboardingService {
     }
     const { state } = await this.caseState(record, organizationId);
     const ready = readyToComplete(state);
+    const checklistDone = Object.values(itemsDone(state)).every(Boolean);
     if (ready && !record.readyToCompleteAt) {
       await this.scopedPrisma.offboardingCase.updateMany({ where: { id, organizationId }, data: { readyToCompleteAt: new Date() } });
       await this.notifyHr(
@@ -412,12 +413,12 @@ export class OffboardingService {
         `Exit ready to complete: ${record.employee.name}`,
         `${record.employee.name} (${record.employee.employeeId}) has finished clearance and the final settlement is paid. Open Offboarding and confirm to close the account.`,
       );
-      return { ready, becameReady: true };
+      return { ready, becameReady: true, checklistDone };
     }
     if (!ready && record.readyToCompleteAt) {
       await this.scopedPrisma.offboardingCase.updateMany({ where: { id, organizationId }, data: { readyToCompleteAt: null } });
     }
-    return { ready, becameReady: false };
+    return { ready, becameReady: false, checklistDone };
   }
 
   // A notice to every active HR / Admin (and the extra people given), skipping anyone who already has this exact one in the last day.
