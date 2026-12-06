@@ -43,7 +43,7 @@ import { HoldPayrollDto } from './dto/hold-payroll.dto';
 import { CreateSupplementaryPayrollDto } from './dto/create-supplementary-payroll.dto';
 import { ArrearLinePreviewDto, SaveArrearLinesDto } from './dto/arrear-lines.dto';
 import { ArrearsPreviewDto, CreateArrearsDto } from './dto/arrears.dto';
-import { ImportPaymentsDto, RecordPaymentDto } from './dto/payment.dto';
+import { BulkChangePaidDateDto, ChangePaidDateDto, ImportPaymentsDto, RecordPaymentDto } from './dto/payment.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -421,6 +421,26 @@ export class PayrollController {
       caller,
       caller.organizationId,
     );
+  }
+
+  // The same correction for several payslips at once.
+  @Post('bulk-paid-date')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  bulkChangePaidDate(@Body() dto: BulkChangePaidDateDto, @CurrentUser() caller: Caller) {
+    return this.payrollService.bulkChangePaidDate(dto, caller, caller.organizationId);
+  }
+
+  // Corrects the date a paid payslip shows as "Paid on".
+  @Patch(':id/paid-date')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  changePaidDate(
+    @Param('id') id: string,
+    @Body() dto: ChangePaidDateDto,
+    @CurrentUser() caller: Caller,
+  ) {
+    return this.payrollService.changePaidDate(id, dto, caller, caller.organizationId);
   }
 
   @Patch(':id/payment')

@@ -174,7 +174,7 @@ import { DraftPayrollDto } from './dto/draft-payroll.dto';
 import { CalculatePayrollDto } from './dto/calculate-payroll.dto';
 import { CreateSupplementaryPayrollDto } from './dto/create-supplementary-payroll.dto';
 import { ArrearsPreviewDto, CreateArrearsDto } from './dto/arrears.dto';
-import { ImportPaymentsDto, RecordPaymentDto } from './dto/payment.dto';
+import { BulkChangePaidDateDto, ChangePaidDateDto, ImportPaymentsDto, RecordPaymentDto } from './dto/payment.dto';
 import { QueryPayrollDto } from './dto/query-payroll.dto';
 import { AdjustPayrollDto, PayrollLineDto } from './dto/adjust-payroll.dto';
 import {
@@ -3886,6 +3886,59 @@ export class PayrollService {
     });
   }
 
+  // Corrects the date a paid payslip shows as "Paid on" (the pay step stamps the day it was clicked, which may not be the
+  // day the money went out). The old date is kept in the audit log.
+  async changePaidDate(
+    id: string,
+    dto: ChangePaidDateDto,
+    actor: Actor,
+    organizationId: string,
+  ) {
+    const run = await this.scopedPrisma.payrollRun.findFirst({
+      where: { id, organizationId },
+    });
+    if (!run) throw new NotFoundException('Payroll run not found.');
+    assertNotOwnPayroll(actor, run.employeeId, 'change the paid date of');
+    if (run.status !== PayrollRunStatus.PAID) {
+      throw new BadRequestException('The paid date can only be changed on a payslip that is marked as paid.');
+    }
+    if (dto.paidDate > (await this.orgToday(organizationId))) {
+      throw new BadRequestException('The paid date cannot be in the future.');
+    }
+    // Midday UTC keeps the same calendar day in every time zone.
+    const paidAt = new Date(`${dto.paidDate}T12:00:00.000Z`);
+    await this.scopedPrisma.payrollRun.updateMany({
+      where: { id, organizationId, status: PayrollRunStatus.PAID },
+      data: { paidAt },
+    });
+    await this.auditLogService.log({
+      actorId: actor.id,
+      action: 'PAYROLL_PAID_DATE_CHANGED',
+      module: 'PAYROLL',
+      organizationId,
+      targetId: id,
+      details: { employeeId: run.employeeId, month: run.month, year: run.year, previousPaidAt: run.paidAt, paidDate: dto.paidDate },
+    });
+    return this.scopedPrisma.payrollRun.findFirstOrThrow({ where: { id, organizationId } });
+  }
+
+  // Each run is changed exactly as the single change would be; the ones refused are listed with why and never stop the rest.
+  async bulkChangePaidDate(dto: BulkChangePaidDateDto, actor: Actor, organizationId: string) {
+    const skipped: TransitionSkip[] = [];
+    let updatedCount = 0;
+    for (const id of [...new Set(dto.ids)]) {
+      try {
+        await this.changePaidDate(id, { paidDate: dto.paidDate }, actor, organizationId);
+        updatedCount++;
+      } catch (err) {
+        const response = (err as { response?: { message?: string | string[] } }).response;
+        const message = Array.isArray(response?.message) ? response.message.join(' ') : response?.message;
+        skipped.push({ id, status: 'paid_date_refused', reason: message ?? (err as Error).message });
+      }
+    }
+    return { updatedCount, skipped };
+  }
+
   // Bulk version of recordPayment for a bank statement / payout file: rows are matched by payslip number; a row whose
   // amount differs from the payslip's net pay, or whose payslip is not paid, is reported and skipped.
   async importPayments(
@@ -5423,12 +5476,6 @@ export class PayrollService {
         'Only locked or paid payroll can be unlocked.',
       );
     }
-    // An uploaded past payslip holds the salary sheet's figures; reopening it would let a recalculation replace them.
-    if (run.importedAt) {
-      throw new BadRequestException(
-        'This payslip was uploaded from a salary sheet and cannot be unlocked. To correct it, upload that month again.',
-      );
-    }
     // Salary already marked PAID has left the building — only an Admin may reopen it.
     if (run.status === PayrollRunStatus.PAID && actor.role !== Role.ADMIN) {
       throw new ForbiddenException(
@@ -5480,6 +5527,8 @@ export class PayrollService {
           paymentReference: null,
           paymentDate: null,
           revisionNumber: { increment: 1 },
+          // An uploaded payslip becomes an ordinary run once unlocked; its uploaded figures stay in the revision saved below.
+          importedAt: null,
         },
       });
       if (count === 0) return 0;

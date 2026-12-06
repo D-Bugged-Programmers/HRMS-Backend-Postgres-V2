@@ -8,6 +8,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   MaxLength,
   MinLength,
@@ -72,4 +73,19 @@ export class ImportPaymentsDto {
   @ValidateNested({ each: true })
   @Type(() => PaymentImportRowDto)
   rows!: PaymentImportRowDto[];
+}
+
+export class ChangePaidDateDto {
+  @ApiProperty({ description: 'YYYY-MM-DD, not in the future' })
+  @IsValidCalendarDateString()
+  paidDate!: string;
+}
+
+export class BulkChangePaidDateDto extends ChangePaidDateDto {
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @IsUUID('4', { each: true })
+  ids!: string[];
 }
