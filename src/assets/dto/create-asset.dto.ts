@@ -8,6 +8,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Min,
 } from 'class-validator';
 import { IsValidCalendarDateString } from '../../common/is-valid-calendar-date.validator';
@@ -42,25 +43,25 @@ export class CreateAssetDto {
   @IsString()
   categorySpecify?: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiProperty()
   @IsString()
-  brand?: string;
+  @Matches(/\S/, { message: 'Brand is required.' })
+  brand!: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiProperty()
   @IsString()
-  model?: string;
+  @Matches(/\S/, { message: 'Model is required.' })
+  model!: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   assetTag?: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiProperty()
   @IsString()
-  serialNumber?: string;
+  @Matches(/\S/, { message: 'Serial Number is required.' })
+  serialNumber!: string;
 
   @ApiProperty()
   @IsNotEmpty()
@@ -71,11 +72,10 @@ export class CreateAssetDto {
   @IsValidCalendarDateString()
   purchaseDate!: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiProperty({ description: 'Required; 0 is accepted.' })
   @IsNumber()
   @Min(0, { message: 'purchaseCost cannot be negative.' })
-  purchaseCost?: number;
+  purchaseCost!: number;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -83,10 +83,10 @@ export class CreateAssetDto {
   @IsIndianMobile()
   vendorContact?: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiProperty()
   @IsString()
-  invoiceNumber?: string;
+  @Matches(/\S/, { message: 'Invoice Number is required.' })
+  invoiceNumber!: string;
 
   @ApiPropertyOptional()
   @IsOptional()

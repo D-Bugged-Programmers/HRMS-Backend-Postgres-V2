@@ -276,7 +276,16 @@ export class AssetsService {
             allocations: {
               where: { status: 'ALLOCATED', isActive: true },
               take: 1,
-              select: { employee: { select: { id: true, name: true, employeeId: true, profileImage: true } } },
+              select: {
+                employee: {
+                  select: {
+                    id: true,
+                    name: true,
+                    employeeId: true,
+                    profileImage: true,
+                  },
+                },
+              },
             },
           },
           orderBy: { createdAt: 'desc' },
@@ -290,7 +299,9 @@ export class AssetsService {
             // The photo as a link the browser can load, for the Assigned to column (initials when there is none).
             assignedTo: holder && {
               ...holder,
-              profileImage: holder.profileImage ? signProfilePhotoLink(organizationId, holder.profileImage) : null,
+              profileImage: holder.profileImage
+                ? signProfilePhotoLink(organizationId, holder.profileImage)
+                : null,
             },
           };
         });
@@ -455,6 +466,24 @@ export class AssetsService {
             new Error('Purchase Date is required and must be DD-MM-YYYY.'),
           );
         }
+        for (const [value, label] of [
+          [row.brand, 'Brand'],
+          [row.model, 'Model'],
+          [row.serialNumber, 'Serial Number'],
+          [row.invoiceNumber, 'Invoice Number'],
+        ] as const) {
+          if (!value?.trim()) {
+            return Promise.reject(new Error(`${label} is required.`));
+          }
+        }
+        if (
+          row.purchaseCost === undefined ||
+          String(row.purchaseCost).trim() === ''
+        ) {
+          return Promise.reject(
+            new Error('Purchase Cost is required (0 is accepted).'),
+          );
+        }
         const categoryName = row.category?.trim();
         const categoryId = categoryName
           ? categoryByName.get(categoryName.toLowerCase())
@@ -506,15 +535,15 @@ export class AssetsService {
             assetName,
             categoryId,
             categorySpecify: row.categorySpecify?.trim(),
-            brand: row.brand?.trim(),
-            model: row.model?.trim(),
+            brand: row.brand!.trim(),
+            model: row.model!.trim(),
             assetTag: row.assetTag?.trim(),
-            serialNumber: row.serialNumber?.trim(),
+            serialNumber: row.serialNumber!.trim(),
             purchasedFrom,
             purchaseDate,
-            purchaseCost,
+            purchaseCost: purchaseCost!,
             vendorContact: row.vendorContact?.trim(),
-            invoiceNumber: row.invoiceNumber?.trim(),
+            invoiceNumber: row.invoiceNumber!.trim(),
             poNumber: row.poNumber?.trim(),
             location: row.location?.trim(),
             condition,
