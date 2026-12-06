@@ -86,3 +86,42 @@ export function historyLines(row: PayrollHistoryRowDto, rates: HistoryRates, age
     netPay: money(row.netPay),
   };
 }
+
+/** The sheet's own amounts, by field (what the upload would save). */
+export function historyValues(row: PayrollHistoryRowDto): Record<string, number> {
+  const out: Record<string, number> = {
+    workingDays: row.workingDays,
+    lopDays: row.lopDays,
+    arrearDays: row.arrearDays,
+    totalGross: row.totalGross,
+    totalDeduction: row.totalDeduction,
+    netPay: row.netPay,
+  };
+  for (const [key] of [...EARNINGS, ...DEDUCTIONS]) out[key] = Number(row[key]) || 0;
+  return out;
+}
+
+/** The same fields as they stand on the payroll an upload would replace, so the preview can show what changes. */
+export function previousHistoryValues(run: {
+  earnings: unknown;
+  deductions: unknown;
+  attendanceSummary: unknown;
+  grossSalary: unknown;
+  totalDeductions: unknown;
+  netPay: unknown;
+}): Record<string, number> {
+  const amountOf = (lines: unknown, code: string) =>
+    Number(((lines ?? []) as { code: string; amount: number }[]).find((l) => l.code === code)?.amount) || 0;
+  const att = (run.attendanceSummary ?? {}) as Record<string, unknown>;
+  const out: Record<string, number> = {
+    workingDays: Number(att.payableDays) || 0,
+    lopDays: Number(att.lopDays) || 0,
+    arrearDays: Number(att.arrearDays) || 0,
+    totalGross: Number(run.grossSalary) || 0,
+    totalDeduction: Number(run.totalDeductions) || 0,
+    netPay: Number(run.netPay) || 0,
+  };
+  for (const [key, code] of EARNINGS.map(([k, c]) => [k, c] as const)) out[key] = amountOf(run.earnings, code);
+  for (const [key, code] of DEDUCTIONS.map(([k, c]) => [k, c] as const)) out[key] = amountOf(run.deductions, code);
+  return out;
+}

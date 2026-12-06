@@ -16,7 +16,7 @@ import { amountInWords } from './number-to-words';
 import { monthsBeforeInFY } from './opening-balances';
 import { ageOnDate } from './formula-context';
 import { employeeDob } from './fy-employment';
-import { historyLines, historyRowProblem } from './payroll-history';
+import { historyLines, historyRowProblem, historyValues, previousHistoryValues } from './payroll-history';
 import type { PayrollHistoryImportDto } from './dto/payroll-history.dto';
 
 type Actor = Omit<User, 'password'>;
@@ -31,6 +31,10 @@ export interface HistoryRowResult {
   gross: number;
   deductions: number;
   netPay: number;
+  // Every amount in the sheet row, and the same fields on the payroll it would replace (null when there is none), so
+  // the preview can show all columns and mark what changes.
+  values?: Record<string, number>;
+  previous?: Record<string, number> | null;
 }
 
 @Injectable()
@@ -88,6 +92,9 @@ export class PayrollHistoryService {
         netPay: row.netPay,
       };
       results.push(result);
+      const existingForPreview = runs.find((r) => r.employeeId === user?.id && !r.isFinalSettlement);
+      result.values = historyValues(row);
+      result.previous = existingForPreview ? previousHistoryValues(existingForPreview) : null;
 
       const mine = runs.filter((r) => r.employeeId === user?.id);
       const existing = mine.find((r) => !r.isFinalSettlement);

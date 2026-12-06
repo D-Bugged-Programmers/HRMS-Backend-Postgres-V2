@@ -1,4 +1,4 @@
-import { historyLines, historyRowProblem } from './payroll-history';
+import { historyLines, historyRowProblem, historyValues, previousHistoryValues } from './payroll-history';
 import { PayrollHistoryService } from './payroll-history.service';
 import type { PayrollHistoryRowDto } from './dto/payroll-history.dto';
 
@@ -93,5 +93,19 @@ describe('past payroll upload', () => {
   it('refuses a month that has not ended', async () => {
     const { run } = setup();
     await expect(run(true, 12, 2099)).rejects.toThrow('Only a month that has ended');
+  });
+});
+
+describe('past payroll preview values', () => {
+  it('lists every sheet amount and reads the same fields off the payroll it would replace', () => {
+    const values = historyValues(row());
+    expect(values).toMatchObject({ basic: 10000, hra: 4000, pf: 1200, esic: 117, totalGross: 15500, netPay: 12983, workingDays: 30 });
+    const previous = previousHistoryValues({
+      earnings: [{ code: 'BASIC', amount: 9000 }, { code: 'HRA', amount: 4000 }],
+      deductions: [{ code: 'PF', amount: 1080 }],
+      attendanceSummary: { payableDays: 28, lopDays: 2, arrearDays: 0 },
+      grossSalary: 13000, totalDeductions: 1080, netPay: 11920,
+    });
+    expect(previous).toMatchObject({ basic: 9000, hra: 4000, otherAllowance: 0, pf: 1080, esic: 0, workingDays: 28, lopDays: 2, totalGross: 13000, netPay: 11920 });
   });
 });
