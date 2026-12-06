@@ -370,7 +370,7 @@ export function makeEngine(world: World, today: string) {
   return {
     service,
     calc: (month: number, year: number, options?: Row) =>
-      service.calculatePayroll(EMP, month, year, ORG, options as never),
+      service.calculatePayroll(EMP, month, year, ORG, options),
     done: () => jest.useRealTimers(),
   };
 }

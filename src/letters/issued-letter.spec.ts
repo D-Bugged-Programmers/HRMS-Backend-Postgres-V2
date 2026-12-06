@@ -2,7 +2,7 @@ import { LettersService, paragraphsToHtml } from './letters.service';
 
 // findIssuedLetter only needs the issued-letters table and the audit log.
 function build(saved: any[], audit: any[]) {
-  const svc = Object.create(LettersService.prototype) as any;
+  const svc = Object.create(LettersService.prototype);
   svc.scopedPrisma = {
     issuedLetter: {
       findFirst: async () => saved[0] ?? null,
@@ -34,7 +34,7 @@ describe('issued letter date', () => {
 
 describe('letter acknowledgement', () => {
   const svc = (issued: any) => {
-    const s = Object.create(LettersService.prototype) as any;
+    const s = Object.create(LettersService.prototype);
     const updates: any[] = [];
     s.findIssuedLetter = async () => issued;
     s.scopedPrisma = { issuedLetter: { updateMany: async (a: any) => { updates.push(a); } } };
@@ -59,7 +59,7 @@ describe('letter acknowledgement', () => {
 
 describe('letters issued more than once', () => {
   const build = (existing: string[], template: any) => {
-    const s = Object.create(LettersService.prototype) as any;
+    const s = Object.create(LettersService.prototype);
     s.letterTemplatesService = { findActiveByKey: async () => template };
     s.scopedPrisma = { issuedLetter: { findMany: async () => existing.map((key) => ({ key })) } };
     return s as { slotForNewIssue: (e: string, k: string, o: string) => Promise<string> };
@@ -84,7 +84,7 @@ describe('letters issued more than once', () => {
 
 describe('switching a whole stage', () => {
   const build = (items: any[], on: string[]) => {
-    const s = Object.create(LettersService.prototype) as any;
+    const s = Object.create(LettersService.prototype);
     const written: any[] = [];
     const notes: any[] = [];
     s.listForEmployee = async () => items;
@@ -127,7 +127,7 @@ describe('switching a whole stage', () => {
 
 describe('small letter clean-ups', () => {
   it('removes only an entry that was never produced', async () => {
-    const s = Object.create(LettersService.prototype) as any;
+    const s = Object.create(LettersService.prototype);
     const calls: any[] = [];
     s.scopedPrisma = { issuedLetter: { deleteMany: async (a: any) => { calls.push(a); } } };
     await s.discardEmptyIssue('e', 'incrementLetter#2', 'o');
@@ -136,7 +136,7 @@ describe('small letter clean-ups', () => {
     expect(calls[0].where).toMatchObject({ key: 'incrementLetter#2', documentNumber: null, pdfKey: null });
   });
   it('shows an employee only the plain history of their own switched-on letter', async () => {
-    const s = Object.create(LettersService.prototype) as any;
+    const s = Object.create(LettersService.prototype);
     let actions: string[] = [];
     s.scopedPrisma = {
       employeeLetterAccess: { findFirst: async () => ({ enabled: true }) },
@@ -149,12 +149,12 @@ describe('small letter clean-ups', () => {
     await expect(s.history('e2', 'k', { id: 'e1', role: 'EMPLOYEE' }, 'o')).rejects.toThrow('your own');
   });
   it('refuses an employee history for a letter not switched on', async () => {
-    const s = Object.create(LettersService.prototype) as any;
+    const s = Object.create(LettersService.prototype);
     s.scopedPrisma = { employeeLetterAccess: { findFirst: async () => null } };
     await expect(s.history('e1', 'k', { id: 'e1', role: 'EMPLOYEE' }, 'o')).rejects.toThrow('not been made available');
   });
   it('rejects a bad issue date for a new issue', async () => {
-    const s = Object.create(LettersService.prototype) as any;
+    const s = Object.create(LettersService.prototype);
     await expect(s.newOccurrence('e', 'incrementLetter', { id: 'hr' }, 'o', '2026-13-45')).rejects.toThrow('YYYY-MM-DD');
   });
 });
@@ -163,7 +163,7 @@ describe('small letter clean-ups', () => {
 describe('employee approval of a letter', () => {
   const employee = { id: 'e1', name: 'Asha Rao', role: 'EMPLOYEE' } as any;
   const build = (issued: any, grant: any = { enabled: true }) => {
-    const s = Object.create(LettersService.prototype) as any;
+    const s = Object.create(LettersService.prototype);
     const state: any = { updates: [], generated: null, notices: [] };
     s.letterTemplatesService = { findActiveByKey: async () => ({ name: 'Offer Letter', key: 'offerLetter', requiresApproval: true }) };
     s.findIssuedLetter = async () => issued;
@@ -210,7 +210,7 @@ describe('employee approval of a letter', () => {
     await expect(build({ approvedAt: new Date() }).s.decline('e1', 'offerLetter', 'x', employee, 'o')).rejects.toThrow('final');
   });
   it('makes an approved letter final for everyone', async () => {
-    const s = Object.create(LettersService.prototype) as any;
+    const s = Object.create(LettersService.prototype);
     s.scopedPrisma = { issuedLetter: { findFirst: async () => ({ approvedAt: new Date() }) } };
     await expect(s.assertNotFinal('e1', 'offerLetter', 'o')).rejects.toThrow('final');
     s.scopedPrisma = { issuedLetter: { findFirst: async () => ({ approvedAt: null }) } };
@@ -219,7 +219,7 @@ describe('employee approval of a letter', () => {
   it('starts a new version only from an approved or declined letter, and marks the old one replaced', async () => {
     const hr = { id: 'hr1', role: 'HR' } as any;
     const mk = (rows: any[]) => {
-      const s = Object.create(LettersService.prototype) as any;
+      const s = Object.create(LettersService.prototype);
       const calls: any = { updates: [], creates: [] };
       s.letterTemplatesService = { findActiveByKey: async () => ({ name: 'Offer Letter' }) };
       s.scopedPrisma = { issuedLetter: { findMany: async () => rows, updateMany: async (a: any) => { calls.updates.push(a); }, createMany: async (a: any) => { calls.creates.push(a); } } };

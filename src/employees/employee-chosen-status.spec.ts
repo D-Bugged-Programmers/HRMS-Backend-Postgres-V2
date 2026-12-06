@@ -9,7 +9,7 @@ const config = {
   inactive: ['ON_HOLD'],
 };
 function svc() {
-  const s = Object.create(EmployeesService.prototype) as any;
+  const s = Object.create(EmployeesService.prototype);
   s.scopedPrisma = { organization: { findFirst: async () => ({ employmentStatusConfig: config }) } };
   return (clean: any, before: any) => s.applyChosenStatus(clean, before, 'org').then(() => clean);
 }

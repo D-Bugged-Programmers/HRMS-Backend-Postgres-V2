@@ -46,7 +46,7 @@ export class CcPlansService {
   async createPlan(body: Record<string, unknown>) {
     const data = this.pick(body);
     if (!data.name || !data.code) throw new BadRequestException('Name and code are required.');
-    validatePlanInput(data as unknown as Record<string, unknown>);
+    validatePlanInput(data);
     try {
       return planOut(await this.prisma.ccPlan.create({ data }));
     } catch {
@@ -57,7 +57,7 @@ export class CcPlansService {
   async updatePlan(id: string, body: Record<string, unknown>) {
     await this.getPlan(id);
     const data = this.pick(body);
-    validatePlanInput(data as unknown as Record<string, unknown>);
+    validatePlanInput(data);
     return planOut(await this.prisma.ccPlan.update({ where: { id }, data }));
   }
 

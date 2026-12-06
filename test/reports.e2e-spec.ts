@@ -412,7 +412,7 @@ describe('Reports (e2e)', () => {
     expect(manager.departmentId).toBeNull();
 
     const attendance = await reports.attendanceReport(
-      range as never,
+      range,
       manager,
       organizationId,
     );
@@ -421,7 +421,7 @@ describe('Reports (e2e)', () => {
     );
 
     const deptSummary = await reports.departmentLeaveSummaryReport(
-      range as never,
+      range,
       manager,
       organizationId,
     );
@@ -433,7 +433,7 @@ describe('Reports (e2e)', () => {
       omit: { password: true },
     });
     const hrAttendance = await reports.attendanceReport(
-      range as never,
+      range,
       hr,
       organizationId,
     );
@@ -460,7 +460,7 @@ describe('Reports (e2e)', () => {
     await mk('2026-03-04', { status: 'ABSENT' });
 
     const report = await app.get(ReportsService).attendanceReport(
-      { from: '2026-03-02', to: '2026-03-04' } as never,
+      { from: '2026-03-02', to: '2026-03-04' },
       await prisma.user.findFirstOrThrow({
         where: { email: 'rpt-e2e-hr@example.test' },
         omit: { password: true },
@@ -538,7 +538,7 @@ describe('Reports (e2e)', () => {
       });
       const ops = app.get(OpsReportsService);
       const ot = await ops.overtimeReport(
-        { from: todayStr(), to: todayStr() } as never,
+        { from: todayStr(), to: todayStr() },
         admin,
         organizationId,
       );
@@ -553,7 +553,7 @@ describe('Reports (e2e)', () => {
         ]),
       );
       const tax = await ops.taxDeclarationStatusReport(
-        {} as never,
+        {},
         admin,
         organizationId,
       );

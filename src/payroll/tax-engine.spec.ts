@@ -691,7 +691,7 @@ describe('deduction caps (audit T-2/T-3/T-5)', () => {
       currentMonthGross: 100000,
       basicAnnual: 600000,
       hraReceivedAnnual: 0,
-      declaration: declaration as never,
+      declaration: declaration,
       taxSlabConfig: oldCfg,
       ...over,
     });

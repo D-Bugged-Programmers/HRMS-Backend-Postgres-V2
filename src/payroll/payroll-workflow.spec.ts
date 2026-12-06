@@ -55,7 +55,7 @@ function build(runs: Row[], extra: Record<string, Row> = {}) {
       },
       $transaction: async (fn: (t: Row) => unknown) => fn(prisma),
       ...extra,
-    } as Row,
+    },
     { get: (t, p: string) => t[p] ?? empty },
   );
   const stub = <T>(x: T) => x as never;
@@ -295,7 +295,7 @@ describe('payroll workflow: unlock', () => {
     await expect(
       service.unlock(
         'r1',
-        { reason: 'fix' } as never,
+        { reason: 'fix' },
         hr('a', Role.ADMIN),
         'org',
       ),
@@ -314,7 +314,7 @@ describe('payroll workflow: unlock', () => {
     ]);
     const r = await service.unlock(
       'r1',
-      { reason: '  wrong attendance  ' } as never,
+      { reason: '  wrong attendance  ' },
       hr('h2'),
       'org',
     );
@@ -341,7 +341,7 @@ describe('payroll workflow: unlock', () => {
   it('a Paid run can be reopened only by an Admin', async () => {
     const hrTry = build([run({ status: 'PAID' })]);
     await expect(
-      hrTry.service.unlock('r1', { reason: 'x' } as never, hr('h2'), 'org'),
+      hrTry.service.unlock('r1', { reason: 'x' }, hr('h2'), 'org'),
     ).rejects.toThrow(
       /Only an Admin can unlock payroll that is already marked as paid/,
     );
@@ -350,7 +350,7 @@ describe('payroll workflow: unlock', () => {
       (
         await adminTry.service.unlock(
           'r1',
-          { reason: 'x' } as never,
+          { reason: 'x' },
           hr('ad', Role.ADMIN),
           'org',
         )
@@ -361,7 +361,7 @@ describe('payroll workflow: unlock', () => {
   it('HR cannot unlock their own payslip', async () => {
     const { service } = build([run({ status: 'LOCKED', employeeId: 'me' })]);
     await expect(
-      service.unlock('r1', { reason: 'x' } as never, hr('me'), 'org'),
+      service.unlock('r1', { reason: 'x' }, hr('me'), 'org'),
     ).rejects.toThrow(/your own payslip/);
   });
 
@@ -370,7 +370,7 @@ describe('payroll workflow: unlock', () => {
       run({ status: 'LOCKED', isFinalSettlement: true }),
     ]);
     await expect(
-      service.unlock('r1', { reason: 'x' } as never, hr('h2'), 'org'),
+      service.unlock('r1', { reason: 'x' }, hr('h2'), 'org'),
     ).rejects.toThrow(/Settlements/);
   });
 });

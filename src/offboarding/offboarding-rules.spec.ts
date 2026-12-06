@@ -111,7 +111,7 @@ describe('offboarding: exit rules', () => {
           employeeId: 'e1',
           lastWorkingDay: '2026-10-30',
           reason: 'x',
-        } as never,
+        },
         actor,
         'org',
       ),
@@ -126,7 +126,7 @@ describe('offboarding: exit rules', () => {
           employeeId: 'e1',
           lastWorkingDay: '2024-12-31',
           reason: 'x',
-        } as never,
+        },
         actor,
         'org',
       ),
@@ -174,7 +174,7 @@ describe('offboarding: exit rules', () => {
       exitStatus: 'RELEASED',
     });
     await expect(
-      service.complete('c1', {} as never, actor, 'org'),
+      service.complete('c1', {}, actor, 'org'),
     ).rejects.toThrow(/settlement payment/);
   });
 
@@ -187,7 +187,7 @@ describe('offboarding: exit rules', () => {
       exitStatus: 'RELEASED',
     });
     await expect(
-      service.complete('c1', {} as never, actor, 'org'),
+      service.complete('c1', {}, actor, 'org'),
     ).rejects.toThrow(/still DRAFT/);
   });
 
@@ -200,7 +200,7 @@ describe('offboarding: exit rules', () => {
       exitStatus: 'RELEASED',
       lastWorkingDay: '2026-10-30',
     });
-    await service.complete('c1', {} as never, actor, 'org').catch(() => {
+    await service.complete('c1', {}, actor, 'org').catch(() => {
       /* letters / emails after the exit are not the subject here */
     });
     expect(stops).toHaveLength(1);

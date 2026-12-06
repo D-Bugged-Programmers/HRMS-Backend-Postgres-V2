@@ -84,11 +84,10 @@ import {
   leaveYearOf,
 } from '../leave-balances/leave-year';
 import {
-  resolveShiftConfig,
-  resolveShiftConfigFor,
-  OrganizationAttendancePrefs,
+    resolveShiftConfigFor,
+  OrganizationAttendancePrefs
 } from '../attendance/attendance-shift-config';
-import { checkAffordability, NegativeBalanceRule } from './leave-balance-check';
+import { checkAffordability } from './leave-balance-check';
 import { paginate, skip } from '../common/pagination';
 import {
   assertManagerDeptScope,

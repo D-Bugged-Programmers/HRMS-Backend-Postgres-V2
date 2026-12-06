@@ -31,7 +31,7 @@ describe('who may revise whose salary', () => {
   it('an Admin may revise their own salary', async () => {
     const { controller, calls } = build();
     await controller.bulkSetStructure('u1', {} as never, caller(Role.ADMIN));
-    await controller.setComponentValue('u1', {} as never, caller(Role.ADMIN));
+    await controller.setComponentValue('u1', {}, caller(Role.ADMIN));
     expect(calls).toEqual(['bulk', 'set']);
   });
 
@@ -41,7 +41,7 @@ describe('who may revise whose salary', () => {
       controller.bulkSetStructure('u1', {} as never, caller(Role.HR)),
     ).toThrow(ForbiddenException);
     expect(() =>
-      controller.setComponentValue('u1', {} as never, caller(Role.HR)),
+      controller.setComponentValue('u1', {}, caller(Role.HR)),
     ).toThrow(/An Admin must do it/);
   });
 

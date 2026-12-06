@@ -25,7 +25,7 @@ describe('review leave balance', () => {
   const as = (w: string) => ({ Authorization: `Bearer ${people[w].token}` });
   const login = async (e: string, p: string) => (await api().post('/auth/login').send({ email: e, password: p })).body.accessToken as string;
   const apply = async (start: string, extra: Record<string, unknown> = {}) => { const r = await api().post('/leaves').set(as('emp')).send({ leaveType: typeId, startDate: start, endDate: start, remarks: 't', ...extra }); expect({ s: r.status, m: r.status === 201 ? '' : r.body.message }).toEqual({ s: 201, m: '' }); return r.body.id as string; };
-  const items = async () => (await api().get('/dashboard/pending-items').query({ type: 'LEAVE' }).set(as('mgr')).expect(200)).body as any;
+  const items = async () => (await api().get('/dashboard/pending-items').query({ type: 'LEAVE' }).set(as('mgr')).expect(200)).body;
   const seen = async (id: string) => {
     const list = (Array.isArray((await items())) ? await items() : (await items()).items) as any[];
     const it = list.find((i) => i.id === id);

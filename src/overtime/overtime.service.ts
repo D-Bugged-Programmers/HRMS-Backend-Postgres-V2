@@ -70,8 +70,7 @@ import { startOfDayInOrgTzUtc } from '../common/org-date';
 import { addDaysStr } from '../leaves/leave-rules';
 import {
   isWeeklyOff,
-  resolveShiftConfig,
-  resolveShiftConfigFor,
+    resolveShiftConfigFor
 } from '../attendance/attendance-shift-config';
 import { ReviewOvertimeDto } from './dto/review-overtime.dto';
 import { QueryOvertimeDto } from './dto/query-overtime.dto';
@@ -537,8 +536,8 @@ export class OvertimeService {
         {
           status: OvertimeStatus.APPROVED,
           comments: AUTO_APPROVAL_NOTE,
-        } as never,
-        approver as never,
+        },
+        approver,
         organizationId,
       );
     } catch {

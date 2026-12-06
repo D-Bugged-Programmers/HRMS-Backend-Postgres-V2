@@ -133,7 +133,7 @@ function resolveDefaults(app: unknown, auth: string): Promise<Defaults | null> {
 }
 
 export function fillRequiredEmployeeFields(): void {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+   
   const TestClass =
     (require('supertest/lib/test') as { default?: unknown }).default ??
     (require('supertest/lib/test') as unknown);

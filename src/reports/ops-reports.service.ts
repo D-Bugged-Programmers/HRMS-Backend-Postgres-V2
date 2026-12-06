@@ -13,7 +13,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { FieldVisitsService } from '../field-tracking/field-visits.service';
-import { Prisma, Role, User } from '@prisma/client';
+import { Prisma, User } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { deptScopedEmployeeIds, isScopedReviewer } from '../common/dept-scope';

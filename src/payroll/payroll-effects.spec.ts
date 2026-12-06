@@ -119,7 +119,7 @@ function build(
         typeof arg === 'function'
           ? (arg as (t: Row) => unknown)(tx)
           : Promise.all(arg as Promise<unknown>[]),
-    } as Row,
+    },
     {
       get: (t, p: string) =>
         t[p] ?? {
@@ -342,7 +342,7 @@ describe('payroll unlock: taking it all back', () => {
     });
     await service.unlock(
       'r1',
-      { reason: 'wrong attendance' } as never,
+      { reason: 'wrong attendance' },
       admin,
       'org',
     );
@@ -368,7 +368,7 @@ describe('payroll unlock: taking it all back', () => {
         },
       ],
     });
-    await service.unlock('r1', { reason: 'fix' } as never, admin, 'org');
+    await service.unlock('r1', { reason: 'fix' }, admin, 'org');
     expect(encashments[0]).toMatchObject({
       status: 'APPROVED',
       payrollRunId: null,
@@ -410,7 +410,7 @@ describe('payroll unlock: taking it all back', () => {
       ],
     });
     await expect(
-      service.unlock('r1', { reason: 'fix' } as never, admin, 'org'),
+      service.unlock('r1', { reason: 'fix' }, admin, 'org'),
     ).rejects.toThrow(/cannot be unlocked.*Unlock the later payroll first/s);
     expect(runs[0].status).toBe('LOCKED');
   });
@@ -419,7 +419,7 @@ describe('payroll unlock: taking it all back', () => {
     const { service, notes, revisions } = build({
       runs: [locked({ status: 'PAID' })],
     });
-    await service.unlock('r1', { reason: 'wrong tax' } as never, admin, 'org');
+    await service.unlock('r1', { reason: 'wrong tax' }, admin, 'org');
     expect(notes.at(-1)?.title).toBe('Payslip for 9/2026 withdrawn');
     // what had been finalised is saved before the run is corrected
     expect(revisions).toHaveLength(1);
@@ -431,7 +431,7 @@ describe('payroll unlock: taking it all back', () => {
 
   it('an unlock that never reached the employee sends nothing', async () => {
     const { service, notes } = build({ runs: [locked()] });
-    await service.unlock('r1', { reason: 'fix' } as never, admin, 'org');
+    await service.unlock('r1', { reason: 'fix' }, admin, 'org');
     expect(notes).toHaveLength(0);
   });
 });
@@ -524,7 +524,7 @@ describe('payroll publish: what the employee can see', () => {
 
   it('unlocking takes the payslip out of view', async () => {
     const { service, runs } = build({ runs: [run({ status: 'LOCKED' })] });
-    await service.unlock('r1', { reason: 'fix it' } as never, admin, 'org');
+    await service.unlock('r1', { reason: 'fix it' }, admin, 'org');
     expect(runs[0].publishedAt).toBeNull();
   });
 });

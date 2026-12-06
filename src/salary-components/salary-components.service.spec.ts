@@ -188,10 +188,10 @@ describe('salary components: editing', () => {
       },
     ]);
     await expect(
-      service.update('c1', { name: 'Salary' } as never, 'org'),
+      service.update('c1', { name: 'Salary' }, 'org'),
     ).rejects.toThrow(/built-in salary component — its name cannot be changed/);
     await expect(
-      service.update('c2', { name: 'Fixed Allowance' } as never, 'org'),
+      service.update('c2', { name: 'Fixed Allowance' }, 'org'),
     ).resolves.toBeTruthy();
   });
 
@@ -210,12 +210,12 @@ describe('salary components: editing', () => {
       basic,
     ]);
     await expect(
-      service.update('c1', { isTaxable: false } as never, 'org'),
+      service.update('c1', { isTaxable: false }, 'org'),
     ).rejects.toThrow(
       /built-in statutory component — isTaxable cannot be changed here/,
     );
     await expect(
-      service.update('c1', { showOnPayslip: false } as never, 'org'),
+      service.update('c1', { showOnPayslip: false }, 'org'),
     ).resolves.toBeTruthy();
   });
 
@@ -240,13 +240,13 @@ describe('salary components: editing', () => {
       basic,
     ]);
     await expect(
-      service.update('c1', { percentageOf: 'B' } as never, 'org'),
+      service.update('c1', { percentageOf: 'B' }, 'org'),
     ).rejects.toThrow(/circular|cycle/i);
   });
 
   it('an unknown component is not found', async () => {
     const { service } = build();
-    await expect(service.update('ghost', {} as never, 'org')).rejects.toThrow(
+    await expect(service.update('ghost', {}, 'org')).rejects.toThrow(
       /not found/,
     );
   });
@@ -384,13 +384,13 @@ describe('salary components: formula checking', () => {
   it('reports a valid formula with the names it uses, flags unknown ones, and rejects a broken one', async () => {
     const { service } = build([basic]);
     const ok = (await service.validateFormula(
-      { formula: 'BASIC * 0.1 + GHOST' } as never,
+      { formula: 'BASIC * 0.1 + GHOST' },
       'org',
     )) as Row;
     expect(ok.valid).toBe(true);
     expect(ok.unknownRefs).toEqual(['GHOST']);
     const bad = (await service.validateFormula(
-      { formula: 'BASIC *' } as never,
+      { formula: 'BASIC *' },
       'org',
     )) as Row;
     expect(bad.valid).toBe(false);
@@ -400,7 +400,7 @@ describe('salary components: formula checking', () => {
   it('a formula that can only produce a non-number is reported invalid', async () => {
     const { service } = build([basic]);
     const r = (await service.validateFormula(
-      { formula: 'MIN()' } as never,
+      { formula: 'MIN()' },
       'org',
     )) as Row;
     expect(r.valid).toBe(false);
@@ -409,7 +409,7 @@ describe('salary components: formula checking', () => {
   it('dividing by zero is not an error: it gives 0, so it can never put NaN on a payslip', async () => {
     const { service } = build([basic]);
     const r = (await service.validateFormula(
-      { formula: 'BASIC / 0' } as never,
+      { formula: 'BASIC / 0' },
       'org',
     )) as Row;
     expect(r.valid).toBe(true);

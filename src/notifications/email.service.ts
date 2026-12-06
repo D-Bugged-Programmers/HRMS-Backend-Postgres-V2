@@ -178,7 +178,8 @@ export class EmailService {
     // The product name in the mail follows the name saved in the Control Center.
     const subject = this.platformBrand ? await this.platformBrand.applyToEmail(input.subject, false) : input.subject;
     const html = this.platformBrand ? await this.platformBrand.applyToEmail(input.html, true) : input.html;
-    let { to, cc, bcc } = input;
+    const { to } = input;
+    let { cc, bcc } = input;
     // A person with no email has a placeholder login address that can never receive mail: nothing is sent to it.
     if (isPlaceholderEmail(to)) {
       this.logger.log(`[Email - SKIPPED, recipient has no email] Subject: ${subject}`);

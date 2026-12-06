@@ -346,7 +346,7 @@ export class PayslipPdfService {
     const grossSalary = total(earnings);
     const totalDeductions = total(deductions);
     const netPay = grossSalary - totalDeductions;
-    return { ...dummy, organizationId, earnings, deductions, employerContributions, grossSalary, totalDeductions, netPay, netPayInWords: amountInWords(Math.max(netPay, 0)) } as PayslipRun;
+    return { ...dummy, organizationId, earnings, deductions, employerContributions, grossSalary, totalDeductions, netPay, netPayInWords: amountInWords(Math.max(netPay, 0)) };
   }
 
   // What a payslip of this company looks like now: its own template (else the parent's), company details and extra lines.
@@ -1103,11 +1103,11 @@ export class PayslipPdfService {
       const cutLines: string[] = [];
       if ((cut.lwpPayCut ?? 0) > 0)
         cutLines.push(
-          `Leave without pay (LWP) - ${cut.unpaidLeaveDays ?? 0} day(s): - ${money(cut.lwpPayCut as number)}`,
+          `Leave without pay (LWP) - ${cut.unpaidLeaveDays ?? 0} day(s): - ${money(cut.lwpPayCut)}`,
         );
       if ((cut.lopPayCut ?? 0) > 0)
         cutLines.push(
-          `Absent / unmarked (LOP) - ${cut.lopDays ?? 0} day(s): - ${money(cut.lopPayCut as number)}`,
+          `Absent / unmarked (LOP) - ${cut.lopDays ?? 0} day(s): - ${money(cut.lopPayCut)}`,
         );
       if (cutLines.length > 0) {
         doc.font(fonts.bold).fontSize(6.8).fillColor('#6b7280');

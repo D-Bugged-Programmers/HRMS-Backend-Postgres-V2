@@ -3,7 +3,7 @@ import { CompOffService } from './comp-off.service';
 
 function build(row: any, updated = 1) {
   const calls: any = { update: null, notify: null };
-  const svc = Object.create(CompOffService.prototype) as any;
+  const svc = Object.create(CompOffService.prototype);
   svc.scopedPrisma = {
     compOff: { updateMany: async (a: any) => { calls.update = a; return { count: updated }; } },
     organization: { findFirst: async () => ({ timezone: 'Asia/Kolkata' }) },

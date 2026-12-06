@@ -257,7 +257,7 @@ export class LettersController {
   ) {
     return this.lettersService.approve(id, key, dto, caller, caller.organizationId, {
       ip: req.ip ?? null,
-      device: (req.headers['user-agent'] as string | undefined) ?? null,
+      device: (req.headers['user-agent']) ?? null,
     });
   }
 

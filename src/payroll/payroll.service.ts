@@ -104,9 +104,8 @@ import {
   daysInMonth,
   daysInRange,
   clampLeaveDaysToRange,
-  isComponentPayableThisMonth,
-  lastDayOfMonth,
-  round,
+    lastDayOfMonth,
+  round
 } from './payroll-date-math';
 import {
   applyStatutoryOverrides,
@@ -150,9 +149,8 @@ import {
 } from './off-days';
 import {
   enumerateDateStrings,
-  resolveShiftConfig,
-  resolveShiftConfigFor,
-  type OrganizationAttendancePrefs,
+    resolveShiftConfigFor,
+  type OrganizationAttendancePrefs
 } from '../attendance/attendance-shift-config';
 import {
   buildBaseContext,
@@ -2907,7 +2905,7 @@ export class PayrollService {
       if (!dto.employeeId && employee.employmentStatus === 'ONBOARDING') {
         const pd = (employee.personalData ?? {}) as Record<string, unknown>;
         const has = (key: string) =>
-          typeof pd[key] === 'string' && (pd[key] as string).trim() !== '';
+          typeof pd[key] === 'string' && (pd[key]).trim() !== '';
         const missing = [
           !has('bankAccountNo') && 'bank account number',
           !has('bankIFSC') && 'IFSC code',
@@ -3130,7 +3128,7 @@ export class PayrollService {
       .map((e) => {
         const pd = (e.personalData ?? {}) as Record<string, unknown>;
         const has = (key: string) =>
-          typeof pd[key] === 'string' && (pd[key] as string).trim() !== '';
+          typeof pd[key] === 'string' && (pd[key]).trim() !== '';
         const missing = [
           !has('bankAccountNo') && 'Bank account number',
           !has('bankIFSC') && 'IFSC code',
@@ -3355,14 +3353,14 @@ export class PayrollService {
             ...(extra.arrearsDetail
               ? {
                   arrearsDetail:
-                    extra.arrearsDetail as unknown as Prisma.InputJsonValue,
+                    extra.arrearsDetail,
                 }
               : {}),
             financialYear: withExtra.financialYear,
             status: PayrollRunStatus.CALCULATED,
             payslipNumber,
             attendanceSummary: {},
-            earnings: earnings as unknown as Prisma.InputJsonValue,
+            earnings: earnings,
             deductions: [
               ...statutory.deductions,
               ...(tds > 0
@@ -3374,8 +3372,8 @@ export class PayrollService {
                     },
                   ]
                 : []),
-            ] as unknown as Prisma.InputJsonValue,
-            employerContributions: statutory.employer as unknown as Prisma.InputJsonValue,
+            ],
+            employerContributions: statutory.employer,
             taxDetails: taxDetails
               ? (taxDetails as unknown as Prisma.InputJsonValue)
               : Prisma.JsonNull,
@@ -3525,14 +3523,14 @@ export class PayrollService {
           lop === undefined ? undefined : { lopDaysOverride: lop, lwpDaysOverride: lwp },
         );
         const paidGross = recurringGross(run as unknown as MonthFigures);
-        const revisedGross = recurringGross(recalculated as MonthFigures);
+        const revisedGross = recurringGross(recalculated);
         const statutory = monthArrear({
           type: 'REVISION',
           month: run.month,
           year: run.year,
           paid: run as unknown as MonthFigures,
           before: run as unknown as MonthFigures,
-          after: recalculated as MonthFigures,
+          after: recalculated,
         });
         const paidAsArrears = alreadyPaid.get(`${run.year}-${run.month}`) ?? 0;
         const difference = Math.round((revisedGross - paidGross) * 100) / 100;
@@ -4452,7 +4450,7 @@ export class PayrollService {
     assertNotFinalSettlementRun(run);
     assertNotOwnPayroll(actor, run.employeeId, 'edit');
     assertNotSupplementaryRun(run, 'edited');
-    if (!(EDITABLE_RUN_STATUSES as PayrollRunStatus[]).includes(run.status)) {
+    if (!(EDITABLE_RUN_STATUSES).includes(run.status)) {
       throw new BadRequestException('This payroll is approved/locked/paid — it can no longer be edited.');
     }
     const recalculated = await this.recalculateForDays(run, dto, organizationId);
@@ -4693,7 +4691,7 @@ export class PayrollService {
           ...storedTax,
           monthlyTDS: Number(tdsLine.amount),
           manuallyAdjusted: true,
-        } as unknown as Prisma.InputJsonValue;
+        };
       }
     }
 
@@ -5323,7 +5321,7 @@ export class PayrollService {
     for (const id of [...new Set(dto.ids)]) {
       try {
         unlocked.push(
-          (await this.unlock(id, { reason: dto.reason }, actor, organizationId)) as PayrollRun,
+          (await this.unlock(id, { reason: dto.reason }, actor, organizationId)),
         );
       } catch (err) {
         const response = (err as { response?: { message?: string | string[] } }).response;

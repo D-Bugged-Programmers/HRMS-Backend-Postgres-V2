@@ -9,7 +9,6 @@
 //   real prerequisite record (OffboardingCase/PayrollRun/Settlement) that can't be invented from nothing.
 import { orgTimezoneOf } from '../common/org-today';
 import { chosenIssueDayInstant, letterIssueDay, letterNumberDate } from './letter-date';
-import { personalEmailOf } from '../common/personal-email';
 import { letterRecipientOf } from './letter-recipient';
 import {
   ServiceUnavailableException,
@@ -68,7 +67,6 @@ import { EmployeeTimelineService } from '../employee-timeline/employee-timeline.
 import { EmailService } from '../notifications/email.service';
 import { EmailTemplatesService } from '../email-templates/email-templates.service';
 import { inReviewerScope } from '../common/dept-scope';
-import { isPlaceholderEmail } from '../common/no-email';
 
 // Hiring-stage letters are for someone joining or working with the company. Once an employee is serving notice or has
 // left (resigned, released, terminated, absconded - or their account is inactive) they can no longer be issued one.

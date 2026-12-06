@@ -56,7 +56,7 @@ export function readStatusConfig(raw: unknown): EmploymentStatusConfig {
   const custom = Array.isArray(r.custom)
     ? r.custom.filter(
         (c): c is CustomStatus =>
-          !!c && typeof c.key === 'string' && typeof c.label === 'string' && STATUS_BEHAVIORS.includes(c.behavior as StatusBehavior),
+          !!c && typeof c.key === 'string' && typeof c.label === 'string' && STATUS_BEHAVIORS.includes(c.behavior),
       ).map((c) => ({ key: c.key, label: c.label, behavior: c.behavior, isActive: c.isActive !== false }))
     : [];
   const labels: Record<string, string> = {};

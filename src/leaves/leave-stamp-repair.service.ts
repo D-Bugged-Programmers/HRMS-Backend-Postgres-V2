@@ -16,9 +16,8 @@ import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import {
-  resolveShiftConfig,
-  resolveShiftConfigFor,
-  type OrganizationAttendancePrefs,
+    resolveShiftConfigFor,
+  type OrganizationAttendancePrefs
 } from '../attendance/attendance-shift-config';
 import { markPayrollInputsChanged } from '../payroll/payroll-period-guard';
 import {
@@ -160,8 +159,8 @@ export class LeaveStampRepairService {
       calendarOf,
       rows.map((r) => ({
         ...r,
-        status: r.status as string,
-        source: r.source as string,
+        status: r.status,
+        source: r.source,
       })),
     );
 

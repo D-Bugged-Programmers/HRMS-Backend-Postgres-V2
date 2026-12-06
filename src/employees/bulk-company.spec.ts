@@ -6,7 +6,7 @@ type Row = Record<string, any>;
 function build(o: { users: Row[]; brand?: Row | null }) {
   const updates: Row[] = [];
   const audits: Row[] = [];
-  const svc = Object.create(EmployeesService.prototype) as any;
+  const svc = Object.create(EmployeesService.prototype);
   svc.scopedPrisma = {
     companyBrand: { findFirst: async () => (o.brand === undefined ? { isActive: true } : o.brand) },
     user: {

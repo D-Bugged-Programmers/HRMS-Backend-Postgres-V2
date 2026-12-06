@@ -165,7 +165,7 @@ describe('leave encashment: requesting', () => {
   it('pays Basic ÷ 30 per day: 4 days on a 30,000 Basic is 4,000, held against the balance', async () => {
     const { service, balance, rows } = build();
     const r = await service.request(
-      { leaveType: 'lt1', days: 4 } as never,
+      { leaveType: 'lt1', days: 4 },
       emp,
       'org',
     );
@@ -193,37 +193,37 @@ describe('leave encashment: requesting', () => {
       },
     }); // 12 available, retain 2 -> at most 10
     await expect(
-      service.request({ leaveType: 'lt1', days: 11 } as never, emp, 'org'),
+      service.request({ leaveType: 'lt1', days: 11 }, emp, 'org'),
     ).rejects.toThrow(/Cannot encash more than 10 day\(s\) \(must retain 2\)/);
     await expect(
-      service.request({ leaveType: 'lt1', days: 10 } as never, emp, 'org'),
+      service.request({ leaveType: 'lt1', days: 10 }, emp, 'org'),
     ).resolves.toBeTruthy();
   });
 
   it('days already on hold are not available again', async () => {
     const { service } = build({ balance: { pending: 6 } }); // 12 - 6 = 6 available, retain 2 -> 4
     await expect(
-      service.request({ leaveType: 'lt1', days: 5 } as never, emp, 'org'),
+      service.request({ leaveType: 'lt1', days: 5 }, emp, 'org'),
     ).rejects.toThrow(/Cannot encash more than 4 day\(s\)/);
     await expect(
-      service.request({ leaveType: 'lt1', days: 4 } as never, emp, 'org'),
+      service.request({ leaveType: 'lt1', days: 4 }, emp, 'org'),
     ).resolves.toBeTruthy();
   });
 
   it('the yearly cap counts what was already requested this year', async () => {
     const { service } = build({ requestedDays: 8 }); // cap 10
     await expect(
-      service.request({ leaveType: 'lt1', days: 3 } as never, emp, 'org'),
+      service.request({ leaveType: 'lt1', days: 3 }, emp, 'org'),
     ).rejects.toThrow(/8 day\(s\) already requested this year/);
     await expect(
-      service.request({ leaveType: 'lt1', days: 2 } as never, emp, 'org'),
+      service.request({ leaveType: 'lt1', days: 2 }, emp, 'org'),
     ).resolves.toBeTruthy();
   });
 
   it('a single request above the yearly cap is refused straight away', async () => {
     const { service } = build();
     await expect(
-      service.request({ leaveType: 'lt1', days: 11 } as never, emp, 'org'),
+      service.request({ leaveType: 'lt1', days: 11 }, emp, 'org'),
     ).rejects.toThrow(/Cannot encash more than 10 day\(s\)|must retain/);
   });
 
@@ -236,28 +236,28 @@ describe('leave encashment: requesting', () => {
       },
     });
     await expect(
-      no.service.request({ leaveType: 'lt1', days: 1 } as never, emp, 'org'),
+      no.service.request({ leaveType: 'lt1', days: 1 }, emp, 'org'),
     ).rejects.toThrow(/Sick Leave does not allow encashment/);
     const none = build({ leaveType: null });
     await expect(
-      none.service.request({ leaveType: 'x', days: 1 } as never, emp, 'org'),
+      none.service.request({ leaveType: 'x', days: 1 }, emp, 'org'),
     ).rejects.toThrow(/Leave type not found/);
     const off = build({ policies: { allowLeaveEncashment: false } });
     await expect(
-      off.service.request({ leaveType: 'lt1', days: 1 } as never, emp, 'org'),
+      off.service.request({ leaveType: 'lt1', days: 1 }, emp, 'org'),
     ).rejects.toThrow(/turned off for the whole organization/);
   });
 
   it('zero days cannot be requested', async () => {
     const { service } = build();
     await expect(
-      service.request({ leaveType: 'lt1', days: 0 } as never, emp, 'org'),
+      service.request({ leaveType: 'lt1', days: 0 }, emp, 'org'),
     ).rejects.toThrow(/Cannot encash/);
   });
 
   it('the request is audited', async () => {
     const { service, audit } = build();
-    await service.request({ leaveType: 'lt1', days: 2 } as never, emp, 'org');
+    await service.request({ leaveType: 'lt1', days: 2 }, emp, 'org');
     expect(audit.at(-1)).toMatchObject({
       action: 'LEAVE_ENCASHMENT_REQUESTED',
       details: { days: 2, amount: 2000 },

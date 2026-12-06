@@ -236,7 +236,7 @@ export class OffboardingService {
     });
     const rows = await Promise.all(
       cases.map(async (c) => {
-        const view = await this.buildView(c as never, organizationId);
+        const view = await this.buildView(c, organizationId);
         const dayNo = (ymd: string) => Math.round(Date.parse(`${ymd.slice(0, 10)}T00:00:00Z`) / 86400000);
         const overdueItems = view.checklist.filter((i) => i.overdue);
         return {
@@ -357,7 +357,7 @@ export class OffboardingService {
         notNeeded: key === 'interview' && !state.state.interviewNeeded,
         autoTicked: !!auto[key] && done[key],
         ownerId: meta[key]?.ownerId ?? null,
-        ownerName: meta[key]?.ownerId ? (nameOf.get(meta[key]!.ownerId!) ?? null) : null,
+        ownerName: meta[key]?.ownerId ? (nameOf.get(meta[key].ownerId) ?? null) : null,
         dueDate: meta[key]?.dueDate ?? null,
         overdue: isOverdue(meta[key]?.dueDate, today, done[key]),
       })),
@@ -945,7 +945,7 @@ export class OffboardingService {
       let changed = false;
       for (const key of CHECKLIST_ITEM_KEYS) {
         if (meta[key]?.dueDate === oldDefault) {
-          meta[key] = { ownerId: meta[key]!.ownerId, dueDate: newDefault };
+          meta[key] = { ownerId: meta[key].ownerId, dueDate: newDefault };
           changed = true;
         }
       }

@@ -753,7 +753,7 @@ export class LeaveTypesService {
       include: { department: { select: { workLocationId: true } } },
     });
     if (!employee) throw new NotFoundException('Employee not found.');
-    const t = dto.leaveType as Record<string, unknown>;
+    const t = dto.leaveType;
     const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
     const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
     const maxService = typeof t.maxServiceMonths === 'number' && Number.isFinite(t.maxServiceMonths) ? t.maxServiceMonths : null;

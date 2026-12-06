@@ -215,8 +215,8 @@ describe('tax slabs: deleting', () => {
 describe('tax slabs: defaults and seeding', () => {
   it('has slabs for both regimes; the new regime has the 75,000 standard deduction', () => {
     const { service } = build();
-    expect(service.getDefaults('NEW' as never).standardDeduction).toBe(75000);
-    expect(service.getDefaults('OLD' as never).standardDeduction).toBe(50000);
+    expect(service.getDefaults('NEW').standardDeduction).toBe(75000);
+    expect(service.getDefaults('OLD').standardDeduction).toBe(50000);
   });
 
   it('registration seeds both regimes for the current financial year', async () => {

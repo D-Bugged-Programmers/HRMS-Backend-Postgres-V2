@@ -33,7 +33,7 @@ describe('HolidaysService.bulkImport - past dates', () => {
           { name: 'Old Festival', date: `${lastYear}-03-10`, type: 'company' },
           { name: 'New Festival', date: `${nextYear}-03-10`, type: 'company' },
         ],
-      } as never,
+      },
       'org-1',
       'user-1',
     );
@@ -51,7 +51,7 @@ describe('HolidaysService.bulkImport - past dates', () => {
   it('still rejects an invalid date', async () => {
     const { service } = build();
     const result = await service.bulkImport(
-      { rows: [{ name: 'Bad', date: 'not-a-date', type: 'company' }] } as never,
+      { rows: [{ name: 'Bad', date: 'not-a-date', type: 'company' }] },
       'org-1',
     );
     expect(result.created).toBe(0);

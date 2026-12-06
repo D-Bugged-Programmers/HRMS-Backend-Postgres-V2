@@ -51,7 +51,7 @@ export const TAX_PROOF_SECTIONS = [
 
 export class TaxProofDto {
   @ApiProperty({ enum: TAX_PROOF_SECTIONS })
-  @IsIn(TAX_PROOF_SECTIONS as unknown as string[])
+  @IsIn(TAX_PROOF_SECTIONS)
   section!: string;
 
   @ApiProperty({ description: 'The uploaded file key (from /upload).' })

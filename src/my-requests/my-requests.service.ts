@@ -66,7 +66,6 @@ export class MyRequestsService {
     const off = await this.moduleAccess.disabledFor(org);
     const overtimeOn = await isOvertimePayEnabled(this.prisma, org);
     const on = (k: RequestKind) => !off.has(KIND_MODULE[k]) && (overtimeOn || k !== 'overtime');
-    const now = new Date();
     const orgDay = await orgToday(this.prisma, org);
     const from = dateStrInOrgTz('UTC', new Date(Date.parse(`${orgDay}T00:00:00Z`) - 90 * DAY));
     const to = dateStrInOrgTz('UTC', new Date(Date.parse(`${orgDay}T00:00:00Z`) + 90 * DAY));

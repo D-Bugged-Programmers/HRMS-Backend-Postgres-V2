@@ -194,7 +194,7 @@ export class LeaveAccrualService {
                 ...type,
                 minServiceMonths: 0,
                 maxServiceMonths: null,
-              } as LeaveType,
+              },
               e,
             ),
         );
@@ -319,7 +319,7 @@ export class LeaveAccrualService {
             })),
             ...plan.credits.map((p) => ({
               start: p.due.period.start,
-              end: p.due.period.end as string | null,
+              end: p.due.period.end,
               days: p.days,
               fix: false,
             })),

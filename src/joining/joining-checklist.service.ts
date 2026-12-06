@@ -136,7 +136,7 @@ export class JoiningChecklistService {
         label: JOINING_ITEM_LABELS[key],
         done: done[key],
         ownerId: meta[key]?.ownerId ?? null,
-        ownerName: meta[key]?.ownerId ? (nameOf.get(meta[key]!.ownerId!) ?? null) : null,
+        ownerName: meta[key]?.ownerId ? (nameOf.get(meta[key].ownerId) ?? null) : null,
         dueDate: meta[key]?.dueDate ?? null,
         overdue: isJoiningOverdue(meta[key]?.dueDate, today, done[key]),
       }));
@@ -173,7 +173,7 @@ export class JoiningChecklistService {
    * system ticks assets, documents and profile itself), whoever owns them - HR may tick any step. A manager: the steps they own.
    */
   async mine(actor: Actor, organizationId: string) {
-    const { today, cases } = await this.overview({ ...actor, role: Role.ADMIN } as Actor, organizationId);
+    const { today, cases } = await this.overview({ ...actor, role: Role.ADMIN }, organizationId);
     const isHr = actor.role === Role.ADMIN || actor.role === Role.HR;
     const tasks = cases.flatMap((c) =>
       c.items
@@ -189,7 +189,7 @@ export class JoiningChecklistService {
 
   /** The signed-in person's own joining checklist as the new joiner (null when they have none), for any role. */
   async myChecklist(actor: Actor, organizationId: string) {
-    const { today, cases } = await this.overview({ ...actor, role: Role.ADMIN } as Actor, organizationId);
+    const { today, cases } = await this.overview({ ...actor, role: Role.ADMIN }, organizationId);
     const own = cases.find((c) => c.employeeId === actor.id) ?? null;
     return { today, checklist: own && { ...own, items: own.items.map((i) => ({ ...i, yours: AUTO_ITEM_KEYS.includes(i.key) && (i.key === 'documents' || i.key === 'profile') })) } };
   }

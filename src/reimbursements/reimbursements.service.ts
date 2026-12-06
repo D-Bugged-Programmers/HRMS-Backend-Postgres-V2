@@ -544,7 +544,7 @@ export class ReimbursementsService {
       if (!reimbursementQualifies(rules.reimbursement, amount, hasReceipt)) return null;
       const approver = await findAutoApprover(this.scopedPrisma, organizationId, requester.id);
       if (!approver) return null;
-      return await this.review(id, { status: ReimbursementStatus.APPROVED } as never, approver as never, organizationId);
+      return await this.review(id, { status: ReimbursementStatus.APPROVED }, approver, organizationId);
     } catch {
       return null;
     }

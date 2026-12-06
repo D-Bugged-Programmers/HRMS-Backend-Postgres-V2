@@ -27,12 +27,6 @@ export function leaveCancelWindowDaysOf(value: unknown): number {
   return Number.isInteger(n) && n >= 0 && n <= MAX_CANCEL_WINDOW_DAYS ? n : 0;
 }
 
-const addDays = (ymd: string, days: number): string => {
-  const d = new Date(`${ymd}T00:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-};
-
 interface CancelSubject {
   status: LeaveStatus;
   startDate: string;

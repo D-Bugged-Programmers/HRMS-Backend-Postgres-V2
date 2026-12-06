@@ -83,7 +83,7 @@ export function mergeChannels(
     const incoming = update[category];
     if (incoming) {
       for (const channel of NOTIFICATION_CHANNELS) {
-        if (typeof incoming[channel] === 'boolean') merged[channel] = incoming[channel] as boolean;
+        if (typeof incoming[channel] === 'boolean') merged[channel] = incoming[channel];
       }
     }
     // Only what differs from the default (on) is stored.

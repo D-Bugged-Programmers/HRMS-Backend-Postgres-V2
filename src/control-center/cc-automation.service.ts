@@ -91,7 +91,7 @@ export class CcAutomationService {
         if (autoInvoice && (pilotOver || renewalSoon) && !open) {
           try {
             // A paid invoice for this period already extended the subscription, so a renewal never doubles up.
-            const inv = await this.billing.generateInvoice(s.organizationId, 'AUTO');
+            await this.billing.generateInvoice(s.organizationId, 'AUTO');
             report.invoicesCreated++;
             // The invoice is emailed to the billing contact when it is raised (see CcBillingService.createInvoice).
           } catch (e) {

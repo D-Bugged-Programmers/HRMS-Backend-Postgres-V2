@@ -153,7 +153,7 @@ export class OffboardingAutomationService {
       await this.scopedPrisma.offboardingCase.updateMany({ where: { id: c.id, organizationId }, data: { settlementId: made.id } });
       return false;
     }
-    const draft = await this.settlements.calculate({ employeeId: c.employeeId, lastWorkingDay: c.lastWorkingDay } as never, actor, organizationId, { system: true, provisional: true });
+    const draft = await this.settlements.calculate({ employeeId: c.employeeId, lastWorkingDay: c.lastWorkingDay }, actor, organizationId, { system: true, provisional: true });
     await this.scopedPrisma.offboardingCase.updateMany({ where: { id: c.id, organizationId }, data: { fnfPreparedAt: new Date(), settlementId: draft.id } });
     await this.recordAutomatic(organizationId, actor, c.employeeId, c.id, 'FNF_PROVISIONAL_PREPARED', `A provisional final settlement for ${dmyText(c.lastWorkingDay)} was prepared for the exit.`);
     await this.offboarding.notifyHr(
@@ -189,7 +189,7 @@ export class OffboardingAutomationService {
     });
     if (failedToday) return false;
     try {
-      const draft = await this.settlements.calculate({ employeeId: c.employeeId, lastWorkingDay: c.lastWorkingDay } as never, actor, organizationId, { system: true });
+      const draft = await this.settlements.calculate({ employeeId: c.employeeId, lastWorkingDay: c.lastWorkingDay }, actor, organizationId, { system: true });
       await this.scopedPrisma.offboardingCase.updateMany({ where: { id: c.id, organizationId }, data: { fnfPreparedAt: new Date(), settlementId: draft.id } });
       await this.recordAutomatic(organizationId, actor, c.employeeId, c.id, 'FNF_AUTO_PREPARED', `The final settlement draft for ${dmyText(c.lastWorkingDay)} was prepared automatically and linked to the exit. Review it, then process it.`);
       await this.offboarding.notifyHr(

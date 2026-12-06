@@ -20,7 +20,7 @@ export async function sendOccasionEmail(
 ): Promise<boolean> {
   if (!p.to) return false;
   try {
-    if (p.notificationPreferences !== undefined && !channelAllowed(p.notificationPreferences as never, NotificationCategory.GENERAL, 'email')) return false;
+    if (p.notificationPreferences !== undefined && !channelAllowed(p.notificationPreferences, NotificationCategory.GENERAL, 'email')) return false;
     const rendered = await templates.renderOccasion(p.organizationId, p.occasionKey, p.variables, templates.defaultFor(p.occasionKey, p.variables), { brandId: p.brandId });
     await emailService.send({ organizationId: p.organizationId, to: p.to, subject: rendered.subject, html: rendered.html });
     return true;

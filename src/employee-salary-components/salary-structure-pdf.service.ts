@@ -74,7 +74,6 @@ const CONTENT_W = PAGE_W - MARGIN * 2;
 const INK_900 = '#14161d';
 const INK_600 = '#4c5262';
 const BORDER = '#cfd4dc';
-const SHADE = '#f1f3f7';
 const MONTHS = [
   'January',
   'February',

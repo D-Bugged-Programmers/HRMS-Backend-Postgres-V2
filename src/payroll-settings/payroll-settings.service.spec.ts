@@ -145,7 +145,7 @@ describe('payroll settings: reading', () => {
 describe('payroll settings: saving', () => {
   it('saves the change, clears the cache and records before and after', async () => {
     const { service, updates, invalidated, audit } = build();
-    await service.update({ roundingDecimals: 2 } as never, 'u1', 'org');
+    await service.update({ roundingDecimals: 2 }, 'u1', 'org');
     expect(updates[0]).toMatchObject({
       roundingDecimals: 2,
       updatedById: 'u1',
@@ -159,7 +159,7 @@ describe('payroll settings: saving', () => {
 
   it('turning PF on here also turns on the statutory version in force today, not one scheduled for later', async () => {
     const { service, versionUpdates } = build();
-    await service.update({ pfEnabled: true } as never, 'u1', 'org');
+    await service.update({ pfEnabled: true }, 'u1', 'org');
     expect(versionUpdates).toHaveLength(1);
     expect(versionUpdates[0]).toMatchObject({
       where: { module: 'PF', effectiveFrom: { lte: expect.any(String) } },
@@ -170,7 +170,7 @@ describe('payroll settings: saving', () => {
   it('re-sending a switch unchanged leaves a deliberately different statutory version alone', async () => {
     const { service, versionUpdates } = build();
     await service.update(
-      { pfEnabled: false, roundingDecimals: 1 } as never,
+      { pfEnabled: false, roundingDecimals: 1 },
       'u1',
       'org',
     );
@@ -180,13 +180,13 @@ describe('payroll settings: saving', () => {
   it('overtime rates are ignored while Overtime Pay is off, and kept when it is on', async () => {
     const off = build({ overtimePayOn: false });
     await off.service.update(
-      { otRegularRate: 3, roundingDecimals: 1 } as never,
+      { otRegularRate: 3, roundingDecimals: 1 },
       'u1',
       'org',
     );
     expect(off.updates[0].otRegularRate).toBeUndefined();
     const on = build({ overtimePayOn: true });
-    await on.service.update({ otRegularRate: 3 } as never, 'u1', 'org');
+    await on.service.update({ otRegularRate: 3 }, 'u1', 'org');
     expect(on.updates[0].otRegularRate).toBe(3);
   });
 });

@@ -51,7 +51,7 @@ export class UpdateLetterTemplateDto {
   // of the flow (listed under "Other letters"). Only a custom template takes it; a built-in one's stage is fixed.
   @ApiPropertyOptional({ enum: LETTER_STAGES, nullable: true })
   @IsOptional()
-  @IsIn(LETTER_STAGES as unknown as string[])
+  @IsIn(LETTER_STAGES)
   journeyStage?: (typeof LETTER_STAGES)[number] | null;
 
   @ApiPropertyOptional({ default: true })

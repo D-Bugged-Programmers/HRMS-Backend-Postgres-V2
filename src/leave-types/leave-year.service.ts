@@ -38,7 +38,7 @@ import {
   effectiveLeaveRules,
   LeaveRules,
 } from '../leaves/leave-rules';
-import { resolveShiftConfig, resolveShiftConfigFor } from '../attendance/attendance-shift-config';
+import { resolveShiftConfigFor } from '../attendance/attendance-shift-config';
 import type { OrganizationAttendancePrefs } from '../attendance/attendance-shift-config';
 import { LEAVE_TYPE_CODES } from '../common/reserved-codes';
 import { TransitionLeaveYearDto } from './dto/transition-leave-year.dto';
@@ -309,7 +309,7 @@ export class LeaveYearService {
           }
           await tx.leave.updateMany({
             where: { id: m.leave.id, organizationId },
-            data: { yearSplit: m.newParts as unknown as Prisma.InputJsonValue },
+            data: { yearSplit: m.newParts },
           });
         }
         // Top the extended year's upfront credit up to its longer length.

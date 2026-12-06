@@ -1372,7 +1372,7 @@ export class SettlementsService {
     const { count } = await this.scopedPrisma.settlement.updateMany({
       where: { id, organizationId, receivableStatus: ReceivableStatus.DUE },
       data: {
-        receivableStatus: outcome as ReceivableStatus,
+        receivableStatus: outcome,
         receivableNote: note.trim(),
         receivableClosedAt: new Date(),
         receivableClosedById: actor.id,
@@ -1878,7 +1878,7 @@ export class SettlementsService {
       await tx.settlement.updateMany({
         where: { id, organizationId },
         data: {
-          closedLoans: closing as unknown as Prisma.InputJsonValue,
+          closedLoans: closing,
         },
       });
 

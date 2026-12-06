@@ -16,9 +16,9 @@ export function gzipResponses(req: Request, res: Response, next: NextFunction) {
       (typeof body === 'string' || Buffer.isBuffer(body)) &&
       /json|text\//.test(type) &&
       !res.getHeader('Content-Encoding') &&
-      Buffer.byteLength(body as string | Buffer) >= MIN_BYTES;
+      Buffer.byteLength(body) >= MIN_BYTES;
     if (!compressible || req.method === 'HEAD') return send(body);
-    gzip(body as string | Buffer, { level: 6 }, (err, zipped) => {
+    gzip(body, { level: 6 }, (err, zipped) => {
       if (err || res.headersSent) return void send(body);
       res.setHeader('Content-Encoding', 'gzip');
       res.append('Vary', 'Accept-Encoding');

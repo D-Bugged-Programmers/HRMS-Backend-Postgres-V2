@@ -16,9 +16,8 @@ import { todayInOrgTz } from '../common/org-date';
 import { holidayInEffect } from '../holidays/holiday-in-effect';
 import {
   isWeeklyOff,
-  resolveShiftConfig,
-  resolveShiftConfigFor,
-  type OrganizationAttendancePrefs,
+    resolveShiftConfigFor,
+  type OrganizationAttendancePrefs
 } from '../attendance/attendance-shift-config';
 import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
 import {

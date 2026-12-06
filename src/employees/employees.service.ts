@@ -97,7 +97,7 @@ import { DEFAULT_EMPLOYEE_TYPES } from '../organizations/employee-types';
 import { normalizeEmail } from '../common/normalize-input';
 import { LeaveBalanceService } from '../leave-balances/leave-balance.service';
 import { dmyText } from '../payroll/format-date';
-import { signFileToken, SESSION_ASSET_TTL_SECONDS, signProfilePhotoLink } from '../files/file-token';
+import { signProfilePhotoLink } from '../files/file-token';
 import { formatIndianMobile } from '../common/indian-mobile';
 import { orgToday } from '../common/org-today';
 
@@ -730,7 +730,7 @@ export class EmployeesService {
     const allowNoEmail = readLoginPolicy(
       (await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { policies: true } }))?.policies,
     ).allowNoEmail;
-    const [departments, workLocationItems, employeeCategoryItems, org, brandItems] =
+    const [departments, workLocationItems, _employeeCategoryItems, org, brandItems] =
       await Promise.all([
         this.scopedPrisma.department.findMany({
           where: { organizationId },
@@ -804,7 +804,6 @@ export class EmployeesService {
       const joiningDate = asString(row.joiningDate).trim();
       const personalEmail = normalizeEmail(asString(row.personalEmail));
       const departmentName = asString(row.department).trim();
-      const employeeCategoryName = asString(row.employeeCategory).trim();
       const workLocationName = asString(row.workLocation).trim();
       const companyName = asString(row.company).trim();
       const roleInput = asString(row.role).trim();
@@ -1306,7 +1305,7 @@ export class EmployeesService {
     const scope =
       teamIds || actor.role === Role.EMPLOYEE
         ? null
-        : await reviewerScope(this.scopedPrisma, actor as { id?: string; role: Role }, organizationId);
+        : await reviewerScope(this.scopedPrisma, actor, organizationId);
     const ids = teamIds ?? scope;
     const departmentId = teamIds ? undefined : query.department;
     const where = {
@@ -1563,7 +1562,7 @@ export class EmployeesService {
     }
     const blocked = lockedFieldAttempts(
       updateFields,
-      before as unknown as Record<string, unknown>,
+      before,
       actor.role,
     );
     if (blocked.length > 0) {
@@ -1596,7 +1595,7 @@ export class EmployeesService {
       before.reportingManagerId,
     );
     if (typeof clean.contactNumber === 'string') {
-      clean.contactNumber = formatIndianMobile(clean.contactNumber) as string;
+      clean.contactNumber = formatIndianMobile(clean.contactNumber);
     }
     await this.assertContactNumberUnique(
       clean.contactNumber,
@@ -1652,7 +1651,7 @@ export class EmployeesService {
     // be corrected between the exit statuses. Nothing else on a closed record changes (and flipping only isActive on
     // an exited person is refused: say which status they return to).
     const exitedBefore = EXIT_STATUSES.includes(before.employmentStatus);
-    const targetStatus = clean.employmentStatus as EmploymentStatus | undefined;
+    const targetStatus = clean.employmentStatus;
     const reinstating =
       exitedBefore &&
       targetStatus !== undefined &&
@@ -1783,7 +1782,7 @@ export class EmployeesService {
     // The confirmation date follows the status: moving to Confirmed stamps today (unless one was given), moving back to a
     // probation / onboarding status clears it, and a given date has to belong to a Confirmed employee between joining and today.
     {
-      const resultingStatus = (clean.employmentStatus ?? before.employmentStatus) as EmploymentStatus;
+      const resultingStatus = (clean.employmentStatus ?? before.employmentStatus);
       const orgTz = (await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } }))?.timezone ?? 'Asia/Kolkata';
       const today = todayInOrgTz(orgTz);
       if (statusChanging && resultingStatus === 'CONFIRMED' && clean.confirmationDate === undefined) {
@@ -2376,7 +2375,7 @@ export class EmployeesService {
   // Kept so the route answers clearly: an employee is never deactivated directly any more (see
   // DEACTIVATION_BLOCKED_MESSAGE). Closing the account is the last step of Offboarding, which settles the final pay
   // first and records the exit.
-  // eslint-disable-next-line @typescript-eslint/require-await -- only ever throws, but stays async so callers get a rejected promise
+   
   /** Reassign all of a manager's active reports (primary or additional) to a replacement manager at once. */
   async reassignAllReports(
     managerId: string,
@@ -2841,7 +2840,7 @@ export class EmployeesService {
             throw new BadRequestException(`Is leaving or has left (${current.employmentStatus}). Change this from Resignation / Offboarding or their own Edit screen.`);
           }
         }
-        await this.update(id, patch as UpdateEmployeeDto, actor, organizationId);
+        await this.update(id, patch, actor, organizationId);
         updated.push(id);
       } catch (err) {
         const target = await this.scopedPrisma.user.findFirst({ where: { id, organizationId }, select: { name: true } });

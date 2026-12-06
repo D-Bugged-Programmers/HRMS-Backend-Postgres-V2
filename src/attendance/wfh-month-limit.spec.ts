@@ -2,7 +2,7 @@ import { AttendanceService } from './attendance.service';
 
 // withWfhMonthLimit only reads the org policy and approved WFH days, so a two-table stub is enough.
 function build(limit: number | null, approved: { employeeId: string; date: string }[]) {
-  const service = Object.create(AttendanceService.prototype) as any;
+  const service = Object.create(AttendanceService.prototype);
   service.scopedPrisma = {
     organization: { findFirst: async () => ({ policies: limit === null ? {} : { wfhDaysPerMonth: limit } }) },
     attendance: { findMany: async () => approved },

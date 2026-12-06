@@ -40,7 +40,6 @@ import { EmployeeTimelineService } from '../employee-timeline/employee-timeline.
 import { NotificationsService } from '../notifications/notifications.service';
 import { EmailService } from '../notifications/email.service';
 import { EmailTemplatesService } from '../email-templates/email-templates.service';
-import { escapeHtml } from '../email-templates/email-layout';
 import { RequestWithdrawalDto } from './dto/request-withdrawal.dto';
 import { DecideWithdrawalDto } from './dto/decide-withdrawal.dto';
 import { paginate, skip } from '../common/pagination';

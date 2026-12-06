@@ -128,7 +128,7 @@ export class HolidaysService {
     const stored = linked ? HOLIDAY_YEAR_SAME_AS_FINANCIAL : (startMonth as number);
     await this.scopedPrisma.organization.updateMany({
       where: { id: organizationId },
-      data: { policies: { ...policies, holidayYearStartMonth: stored } as Prisma.InputJsonValue },
+      data: { policies: { ...policies, holidayYearStartMonth: stored } },
     });
     await this.auditLogService.log({
       actorId,
@@ -156,7 +156,7 @@ export class HolidaysService {
     year?: number,
   ): Promise<void> {
     // The company's own current year (its time zone), unless one is given.
-    year ??= Number((await orgToday(tx as never, organizationId)).slice(0, 4));
+    year ??= Number((await orgToday(tx, organizationId)).slice(0, 4));
     const NATIONAL_HOLIDAYS = [
       { name: 'Republic Day', month: 1, day: 26 },
       { name: 'Independence Day', month: 8, day: 15 },

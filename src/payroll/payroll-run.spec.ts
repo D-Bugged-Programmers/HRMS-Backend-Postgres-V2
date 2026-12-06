@@ -161,7 +161,7 @@ describe('payroll draft', () => {
   it('creates one Draft row per employee, holding no amounts', async () => {
     const { service, store } = build([emp('1'), emp('2')]);
     const r = await service.draft(
-      { month: 10, year: 2026 } as never,
+      { month: 10, year: 2026 },
       admin,
       'org',
     );
@@ -172,9 +172,9 @@ describe('payroll draft', () => {
 
   it('running it again does not create duplicates', async () => {
     const { service, store } = build([emp('1')]);
-    await service.draft({ month: 10, year: 2026 } as never, admin, 'org');
+    await service.draft({ month: 10, year: 2026 }, admin, 'org');
     const again = await service.draft(
-      { month: 10, year: 2026 } as never,
+      { month: 10, year: 2026 },
       admin,
       'org',
     );
@@ -186,7 +186,7 @@ describe('payroll draft', () => {
   it('a month that has not started cannot be drafted', async () => {
     const { service } = build([emp('1')]);
     await expect(
-      service.draft({ month: 12, year: 2026 } as never, admin, 'org'),
+      service.draft({ month: 12, year: 2026 }, admin, 'org'),
     ).rejects.toThrow(/that month has not started/);
   });
 
@@ -196,7 +196,7 @@ describe('payroll draft', () => {
       emp('late', { joiningDate: new Date('2026-11-05T00:00:00Z') }),
     ]);
     const r = await service.draft(
-      { month: 10, year: 2026 } as never,
+      { month: 10, year: 2026 },
       admin,
       'org',
     );
@@ -204,7 +204,7 @@ describe('payroll draft', () => {
     expect(r.skipped).toHaveLength(1);
     expect(r.skipped[0].reason).toMatch(/Joined after 10\/2026/);
     const f = await service.draft(
-      { month: 10, year: 2026 } as never,
+      { month: 10, year: 2026 },
       admin,
       'org',
     );
@@ -219,7 +219,7 @@ describe('payroll draft', () => {
       emp('4'),
     ]);
     await service.draft(
-      { month: 10, year: 2026, excludeEmployeeIds: ['4'] } as never,
+      { month: 10, year: 2026, excludeEmployeeIds: ['4'] },
       admin,
       'org',
     );
@@ -230,7 +230,7 @@ describe('payroll draft', () => {
     const { service } = build([emp('1')]);
     await expect(
       service.draft(
-        { month: 10, year: 2026, employeeId: 'ghost' } as never,
+        { month: 10, year: 2026, employeeId: 'ghost' },
         admin,
         'org',
       ),
@@ -245,7 +245,7 @@ describe('payroll calculate', () => {
       .spyOn(service, 'calculatePayroll')
       .mockResolvedValue(calcResult() as never);
     const r = await service.calculate(
-      { month: 9, year: 2026 } as never,
+      { month: 9, year: 2026 },
       hrUser('hr9'),
       'org',
     );
@@ -266,8 +266,8 @@ describe('payroll calculate', () => {
     jest
       .spyOn(service, 'calculatePayroll')
       .mockResolvedValue(calcResult() as never);
-    await service.draft({ month: 9, year: 2026 } as never, admin, 'org');
-    await service.calculate({ month: 9, year: 2026 } as never, admin, 'org');
+    await service.draft({ month: 9, year: 2026 }, admin, 'org');
+    await service.calculate({ month: 9, year: 2026 }, admin, 'org');
     expect(store).toHaveLength(1);
     expect(store[0].status).toBe('CALCULATED');
   });
@@ -277,9 +277,9 @@ describe('payroll calculate', () => {
     jest
       .spyOn(service, 'calculatePayroll')
       .mockResolvedValue(calcResult() as never);
-    await service.calculate({ month: 9, year: 2026 } as never, admin, 'org');
+    await service.calculate({ month: 9, year: 2026 }, admin, 'org');
     store[0].payslipNumber = 'PS-0007';
-    await service.calculate({ month: 9, year: 2026 } as never, admin, 'org');
+    await service.calculate({ month: 9, year: 2026 }, admin, 'org');
     expect(store[0].payslipNumber).toBe('PS-0007');
   });
 
@@ -304,7 +304,7 @@ describe('payroll calculate', () => {
       .spyOn(service, 'calculatePayroll')
       .mockResolvedValue(calcResult() as never);
     const r = await service.calculate(
-      { month: 9, year: 2026 } as never,
+      { month: 9, year: 2026 },
       admin,
       'org',
     );
@@ -328,7 +328,7 @@ describe('payroll calculate', () => {
         return calcResult() as never;
       });
     const r = await service.calculate(
-      { month: 9, year: 2026 } as never,
+      { month: 9, year: 2026 },
       admin,
       'org',
     );
@@ -349,7 +349,7 @@ describe('payroll calculate', () => {
       .spyOn(service, 'calculatePayroll')
       .mockResolvedValue(calcResult({ netPay: Number.NaN }) as never);
     const r = await service.calculate(
-      { month: 9, year: 2026 } as never,
+      { month: 9, year: 2026 },
       admin,
       'org',
     );
@@ -377,7 +377,7 @@ describe('payroll calculate', () => {
     );
     const spy = jest.spyOn(service, 'calculatePayroll');
     const r = await service.calculate(
-      { month: 9, year: 2026 } as never,
+      { month: 9, year: 2026 },
       admin,
       'org',
     );
@@ -394,7 +394,7 @@ describe('payroll calculate', () => {
       .spyOn(service, 'calculatePayroll')
       .mockResolvedValue(calcResult() as never);
     const r = await service.calculate(
-      { month: 9, year: 2026 } as never,
+      { month: 9, year: 2026 },
       admin,
       'org',
     );
@@ -410,7 +410,7 @@ describe('payroll calculate', () => {
   it('a month that has not started cannot be calculated', async () => {
     const { service } = build([emp('1')]);
     await expect(
-      service.calculate({ month: 12, year: 2026 } as never, admin, 'org'),
+      service.calculate({ month: 12, year: 2026 }, admin, 'org'),
     ).rejects.toThrow(/that month has not started/);
   });
 
@@ -419,7 +419,7 @@ describe('payroll calculate', () => {
     jest
       .spyOn(service, 'calculatePayroll')
       .mockResolvedValue(calcResult() as never);
-    await service.calculate({ month: 9, year: 2026 } as never, admin, 'org');
+    await service.calculate({ month: 9, year: 2026 }, admin, 'org');
     expect(audit.at(-1)).toMatchObject({
       action: 'PAYROLL_CALCULATED',
       details: { count: 1, failed: 0, skipped: 0 },
@@ -464,7 +464,7 @@ describe('payroll manual adjustment', () => {
       {
         deductions: [{ code: 'PF', name: 'PF', amount: 1000 }],
         reason: 'correcting the PF figure',
-      } as never,
+      },
       admin,
       'org',
     );
@@ -484,7 +484,7 @@ describe('payroll manual adjustment', () => {
         {
           deductions: [{ code: 'PF', name: 'PF', amount: 99999 }],
           reason: 'correcting the PF figure',
-        } as never,
+        },
         admin,
         'org',
       ),
@@ -498,7 +498,7 @@ describe('payroll manual adjustment', () => {
       {
         deductions: [{ code: 'PF', name: 'PF', amount: 1000 }],
         reason: 'correcting the PF figure',
-      } as never,
+      },
       admin,
       'org',
     );
@@ -513,7 +513,7 @@ describe('payroll manual adjustment', () => {
     await expect(
       service.adjust(
         'r1',
-        { deductions: [], reason: ' ok ' } as never,
+        { deductions: [], reason: ' ok ' },
         admin,
         'org',
       ),
@@ -528,7 +528,7 @@ describe('payroll manual adjustment', () => {
         {
           earnings: [{ code: 'MADE_UP', name: 'Made up', amount: 5000 }],
           reason: 'extra payment',
-        } as never,
+        },
         admin,
         'org',
       ),
@@ -545,7 +545,7 @@ describe('payroll manual adjustment', () => {
           { code: 'CUSTOM_1700000000000', name: 'Spot award', amount: 2000 },
         ],
         reason: 'spot award approved by the CEO',
-      } as never,
+      },
       admin,
       'org',
     );
@@ -561,7 +561,7 @@ describe('payroll manual adjustment', () => {
       {
         deductions: [{ code: 'PF', name: 'PF', amount: 1000 }],
         reason: 'PF base corrected',
-      } as never,
+      },
       admin,
       'org',
     );
@@ -582,7 +582,7 @@ describe('payroll manual adjustment', () => {
       await expect(
         service.adjust(
           'r1',
-          { deductions: [], reason: 'correcting the figures' } as never,
+          { deductions: [], reason: 'correcting the figures' },
           admin,
           'org',
         ),
@@ -595,7 +595,7 @@ describe('payroll manual adjustment', () => {
     await expect(
       own.service.adjust(
         'r1',
-        { deductions: [], reason: 'correcting the figures' } as never,
+        { deductions: [], reason: 'correcting the figures' },
         hrUser('me'),
         'org',
       ),
@@ -604,7 +604,7 @@ describe('payroll manual adjustment', () => {
     await expect(
       none.service.adjust(
         'ghost',
-        { deductions: [], reason: 'correcting the figures' } as never,
+        { deductions: [], reason: 'correcting the figures' },
         admin,
         'org',
       ),
@@ -623,7 +623,7 @@ describe('payroll manual adjustment', () => {
       {
         deductions: [{ code: 'INCOME_TAX', name: 'TDS', amount: 800 }],
         reason: 'TDS corrected after proof',
-      } as never,
+      },
       admin,
       'org',
     );
@@ -641,7 +641,7 @@ describe('payroll manual adjustment', () => {
       {
         earnings: [{ code: 'BASIC', name: 'Basic', amount: 40000 }],
         reason: 'basic corrected',
-      } as never,
+      },
       admin,
       'org',
     );

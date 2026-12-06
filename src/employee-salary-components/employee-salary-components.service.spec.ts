@@ -194,7 +194,7 @@ describe('salary structure: setting a value', () => {
         componentCode: 'BASIC',
         fixedAmount: 30000,
         effectiveFrom: '2026-10-01',
-      } as never,
+      },
       'admin',
       'org',
     );
@@ -212,7 +212,7 @@ describe('salary structure: setting a value', () => {
     const { service, rows } = build();
     await service.setComponentValue(
       'e1',
-      { componentCode: 'BASIC', fixedAmount: 30000 } as never,
+      { componentCode: 'BASIC', fixedAmount: 30000 },
       'admin',
       'org',
     );
@@ -229,7 +229,7 @@ describe('salary structure: setting a value', () => {
         componentCode: 'BASIC',
         fixedAmount: 36000,
         effectiveFrom: '2026-10-01',
-      } as never,
+      },
       'admin',
       'org',
     );
@@ -255,7 +255,7 @@ describe('salary structure: setting a value', () => {
         componentCode: 'BASIC',
         fixedAmount: 33000,
         effectiveFrom: '2026-10-01',
-      } as never,
+      },
       'admin',
       'org',
     );
@@ -282,7 +282,7 @@ describe('salary structure: setting a value', () => {
           componentCode: 'BASIC',
           fixedAmount: 1,
           effectiveFrom: '2026-07-01',
-        } as never,
+        },
         'admin',
         'org',
       ),
@@ -302,7 +302,7 @@ describe('salary structure: setting a value', () => {
         componentCode: 'BASIC',
         fixedAmount: 30000,
         effectiveFrom: '2026-01-12',
-      } as never,
+      },
       'admin',
       'org',
     );
@@ -315,7 +315,7 @@ describe('salary structure: setting a value', () => {
           componentCode: 'BASIC',
           fixedAmount: 30000,
           effectiveFrom: '2026-01-01',
-        } as never,
+        },
         'admin',
         'org',
       ),
@@ -333,7 +333,7 @@ describe('salary structure: setting a value', () => {
           componentCode: 'BASIC',
           fixedAmount: 1,
           effectiveFrom: '2026-09-01',
-        } as never,
+        },
         'admin',
         'org',
       ),
@@ -350,7 +350,7 @@ describe('salary structure: setting a value', () => {
         componentCode: 'HRA',
         isEnabled: false,
         effectiveFrom: '2026-10-01',
-      } as never,
+      },
       'admin',
       'org',
     );
@@ -368,7 +368,7 @@ describe('salary structure: setting a value', () => {
         fixedAmount: 36000,
         effectiveFrom: '2026-10-01',
         revisionNote: 'Annual raise',
-      } as never,
+      },
       'admin',
       'org',
     );
@@ -392,7 +392,7 @@ describe('salary structure: setting a value', () => {
     await expect(
       a.service.setComponentValue(
         'e1',
-        { componentCode: 'NOPE', fixedAmount: 1 } as never,
+        { componentCode: 'NOPE', fixedAmount: 1 },
         'admin',
         'org',
       ),
@@ -401,7 +401,7 @@ describe('salary structure: setting a value', () => {
     await expect(
       b.service.setComponentValue(
         'e1',
-        { componentCode: 'BASIC', fixedAmount: 1 } as never,
+        { componentCode: 'BASIC', fixedAmount: 1 },
         'admin',
         'org',
       ),
@@ -448,7 +448,7 @@ describe('salary structure: setting many at once', () => {
           { componentCode: 'GHOST', fixedAmount: 1 },
           {},
         ],
-      } as never,
+      },
       'admin',
       'org',
     );
@@ -479,7 +479,7 @@ describe('salary structure: setting many at once', () => {
         {
           effectiveFrom: '2026-07-01',
           lines: [{ componentCode: 'BASIC', fixedAmount: 1 }],
-        } as never,
+        },
         'admin',
         'org',
       ),
@@ -543,7 +543,7 @@ describe('salary structure: telling the employee', () => {
         fixedAmount: 30000,
         effectiveFrom: '2026-10-01',
         revisionNote: 'Annual review',
-      } as never,
+      },
       actor,
       'org',
     );

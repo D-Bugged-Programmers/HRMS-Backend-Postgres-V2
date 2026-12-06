@@ -3,7 +3,7 @@ import { CompOffService } from './comp-off.service';
 
 // claimEligibility only reports what the claim check would say; it never changes anything and never hides earlier claims.
 function build(employee: unknown, check: () => Promise<void>) {
-  const svc = Object.create(CompOffService.prototype) as any;
+  const svc = Object.create(CompOffService.prototype);
   svc.loadEarner = async () => employee;
   svc.assertEligibleToClaim = check;
   return svc as { claimEligibility: (e: string, o: string) => Promise<{ canClaim: boolean; claimBlockedReason: string | null }> };

@@ -104,7 +104,7 @@ export class FieldVisitsService {
     if (actor.role === Role.EMPLOYEE) return false;
     return inReviewerScope(
       this.db,
-      actor as never,
+      actor,
       actor.organizationId,
       employeeId,
     );
@@ -120,7 +120,7 @@ export class FieldVisitsService {
     if (actor.role === Role.EMPLOYEE) return false;
     return inReviewerScope(
       this.db,
-      actor as never,
+      actor,
       actor.organizationId,
       v.employeeId,
     );
@@ -272,7 +272,7 @@ export class FieldVisitsService {
     // The team's visits: the people the caller looks after, not their own (those are under Mine).
     const scope = await lookedAfterScope(
       this.db,
-      actor as never,
+      actor,
       actor.organizationId,
     );
     return scope ? { employeeId: { in: scope } } : {};
@@ -437,8 +437,8 @@ export class FieldVisitsService {
         organizationId: actor.organizationId,
         requester: {
           id: actor.id,
-          reportingManagerId: (actor.reportingManagerId as string | null | undefined) ?? null,
-          additionalReportingManagerIds: (actor.additionalReportingManagerIds as string[] | null | undefined) ?? [],
+          reportingManagerId: (actor.reportingManagerId) ?? null,
+          additionalReportingManagerIds: (actor.additionalReportingManagerIds) ?? [],
         },
         title: 'Field visit needs approval',
         message: `${actor.name} planned a visit to ${visit.clientName} on ${visit.scheduledFor}. Open Team tracking to approve it.`,

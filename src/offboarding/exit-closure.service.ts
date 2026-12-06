@@ -77,7 +77,7 @@ export class ExitClosureService {
     });
     for (const l of pendingLoans) {
       try {
-        await this.loans.reject(l.id, { reason: LOAN_CLOSED_REASON } as never, actor, organizationId);
+        await this.loans.reject(l.id, { reason: LOAN_CLOSED_REASON }, actor, organizationId);
         loansClosed++;
       } catch (err) {
         leftForHr++;

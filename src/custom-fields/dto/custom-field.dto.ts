@@ -23,7 +23,7 @@ export class CreateCustomFieldDto {
   label!: string;
 
   @ApiProperty({ enum: CUSTOM_FIELD_TYPES })
-  @IsIn(CUSTOM_FIELD_TYPES as unknown as string[])
+  @IsIn(CUSTOM_FIELD_TYPES)
   type!: (typeof CUSTOM_FIELD_TYPES)[number];
 
   @ApiPropertyOptional({ description: 'The choices of a DROPDOWN.' })

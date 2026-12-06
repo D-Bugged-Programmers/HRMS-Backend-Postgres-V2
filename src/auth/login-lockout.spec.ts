@@ -75,7 +75,7 @@ describe('login lockout', () => {
   it('a locked account refuses a stranger even with the right password', async () => {
     const { service } = await build({ locked: true, knownIps: [] });
     await expect(
-      service.login({ email: 'a@x.com', password: 'RightPass#1234' } as never, {
+      service.login({ email: 'a@x.com', password: 'RightPass#1234' }, {
         ip: '203.0.113.9',
       }),
     ).rejects.toThrow(UnauthorizedException);
@@ -87,7 +87,7 @@ describe('login lockout', () => {
       knownIps: ['198.51.100.4'],
     });
     const res = await service.login(
-      { email: 'a@x.com', password: 'RightPass#1234' } as never,
+      { email: 'a@x.com', password: 'RightPass#1234' },
       { ip: '198.51.100.4' },
     );
     expect(res.accessToken).toBe('access-token');
@@ -100,7 +100,7 @@ describe('login lockout', () => {
       knownIps: ['198.51.100.4'],
     });
     await expect(
-      service.login({ email: 'a@x.com', password: 'wrong' } as never, {
+      service.login({ email: 'a@x.com', password: 'wrong' }, {
         ip: '198.51.100.4',
       }),
     ).rejects.toThrow(UnauthorizedException);

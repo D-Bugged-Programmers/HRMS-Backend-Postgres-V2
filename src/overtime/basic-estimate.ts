@@ -17,7 +17,7 @@ const monthly = (r: StructureRow): number | null =>
   r.valueType === 'FIXED' && (r.fixedAmount ?? 0) > 0
     ? r.amountBasis === 'ANNUAL'
       ? (r.fixedAmount as number) / 12
-      : (r.fixedAmount as number)
+      : (r.fixedAmount)
     : null;
 
 export function estimateMonthlyBasic(input: {

@@ -212,7 +212,7 @@ describe('payroll engine: attendance, leave and proration', () => {
       {
         attendance: [...monthRows(2026, 12, {}), att('2026-11-30', S.ABSENT)],
         runs: [{ employeeId: 'emp-1', month: 11, year: 2026, isFinalSettlement: false, runSequence: 1, attendanceSummary: { assumedPresentDates: ['2026-11-29', '2026-11-30'] } }],
-      } as never,
+      },
       12,
       2026,
       '2027-01-05',
@@ -619,8 +619,8 @@ describe('payroll engine: income tax (TDS)', () => {
         status: 'SUBMITTED',
       },
       slabs: [
-        slabRow('2026-27', 'NEW' as never),
-        slabRow('2026-27', 'OLD' as never),
+        slabRow('2026-27', 'NEW'),
+        slabRow('2026-27', 'OLD'),
       ],
     });
     expect(line(r.deductions, 'PT')).toBe(200);
@@ -657,8 +657,8 @@ describe('payroll engine: income tax (TDS)', () => {
       overrides: structure(150000),
       declaration: decl('SUBMITTED'),
       slabs: [
-        slabRow('2026-27', 'NEW' as never),
-        slabRow('2026-27', 'OLD' as never),
+        slabRow('2026-27', 'NEW'),
+        slabRow('2026-27', 'OLD'),
       ],
     });
     expect(submitted.taxDetails?.regime).toBe('OLD');
@@ -667,8 +667,8 @@ describe('payroll engine: income tax (TDS)', () => {
       overrides: structure(150000),
       declaration: decl('DRAFT'),
       slabs: [
-        slabRow('2026-27', 'NEW' as never),
-        slabRow('2026-27', 'OLD' as never),
+        slabRow('2026-27', 'NEW'),
+        slabRow('2026-27', 'OLD'),
       ],
     });
     // Telling the employer the regime is separate from proving investments: the regime counts, the figures do not.
@@ -687,8 +687,8 @@ describe('payroll engine: income tax (TDS)', () => {
       section80C: 150000,
     });
     const slabs = [
-      slabRow('2026-27', 'NEW' as never),
-      slabRow('2026-27', 'OLD' as never),
+      slabRow('2026-27', 'NEW'),
+      slabRow('2026-27', 'OLD'),
     ];
     const settings = defaultSettings({
       taxDeclarationRequiresVerification: true,
@@ -744,7 +744,7 @@ describe('payroll engine: income tax (TDS)', () => {
 
   it('names the missing regime when only the other regime has slabs', async () => {
     await expect(
-      run({ slabs: [slabRow('2026-27', 'OLD' as never)] }),
+      run({ slabs: [slabRow('2026-27', 'OLD')] }),
     ).rejects.toThrow(/for the NEW regime for FY 2026-27/);
   });
 

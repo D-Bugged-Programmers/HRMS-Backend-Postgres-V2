@@ -8,7 +8,7 @@ type Row = Record<string, any>;
 // bulkUpdate hands each person to the same update() a single edit uses; the stub stands in for it and records who it was called for.
 function build(statuses: Record<string, string>, failFor: string[] = []) {
   const updated: Row[] = [];
-  const svc = Object.create(EmployeesService.prototype) as any;
+  const svc = Object.create(EmployeesService.prototype);
   svc.scopedPrisma = {
     user: { findFirst: async (a: Row) => ({ employmentStatus: statuses[a.where.id] ?? 'CONFIRMED', name: `Name ${a.where.id}` }) },
   };
@@ -48,7 +48,7 @@ describe('bulk employment status', () => {
 
   it('does not look at status when only other fields change', async () => {
     const { svc, updated } = build({ e1: 'TERMINATED' });
-    const res = await svc.bulkUpdate({ employeeIds: ['e1'], designation: 'Analyst' } as never, hr, 'org');
+    const res = await svc.bulkUpdate({ employeeIds: ['e1'], designation: 'Analyst' }, hr, 'org');
     expect(res.updated).toBe(1);
     expect(updated[0]).toEqual({ id: 'e1', designation: 'Analyst' });
   });

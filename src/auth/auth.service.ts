@@ -32,7 +32,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
-import { EmploymentStatus, Prisma, Role, User } from '@prisma/client';
+import { EmploymentStatus, Role, User } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { signFileToken, SESSION_ASSET_TTL_SECONDS } from '../files/file-token';
@@ -222,7 +222,7 @@ export class AuthService {
           const numbering = (organization.documentNumbering ?? {}) as Record<string, Record<string, unknown>>;
           await tx.organization.update({
             where: { id: organization.id },
-            data: { documentNumbering: { ...numbering, employeeId: { ...(numbering.employeeId ?? {}), format: `${prefix}{00000}` } } as unknown as Prisma.InputJsonValue },
+            data: { documentNumbering: { ...numbering, employeeId: { ...(numbering.employeeId ?? {}), format: `${prefix}{00000}` } } },
           });
         }
         // Every new org gets all 9 statutory modules pre-seeded (most

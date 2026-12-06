@@ -22,7 +22,7 @@ import { PasswordRotationGuard } from '../src/common/guards/password-rotation.gu
 // ---------------------------------------------------------------------------
 
 // Kept as a plain reference purely to put it straight back on the prototype.
-// eslint-disable-next-line @typescript-eslint/unbound-method
+ 
 const original = PasswordRotationGuard.prototype.canActivate;
 
 export function disablePasswordRotationGuard(): void {

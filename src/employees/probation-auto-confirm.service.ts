@@ -68,7 +68,7 @@ export class ProbationAutoConfirmService {
         await this.employeeProfile.probationDecision(
           person.id,
           { decision: 'confirmed', effectiveDate: person.probationEndDate as string, note: 'Confirmed automatically on the probation end date.' } as never,
-          actor as never,
+          actor,
           organizationId,
         );
         confirmed += 1;

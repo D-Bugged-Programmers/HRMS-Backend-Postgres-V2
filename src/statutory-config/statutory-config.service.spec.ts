@@ -123,15 +123,15 @@ describe('statutory config: which version applies on a date', () => {
   it('the old ceiling applies before the change and the new one from it', async () => {
     const { service } = build(versions);
     expect(
-      (await service.getEffective('PF' as never, '2026-08-31', 'org')).version
+      (await service.getEffective('PF', '2026-08-31', 'org')).version
         ?.config,
     ).toMatchObject({ wageCeiling: 15000 });
     expect(
-      (await service.getEffective('PF' as never, '2026-09-16', 'org')).version
+      (await service.getEffective('PF', '2026-09-16', 'org')).version
         ?.config,
     ).toMatchObject({ wageCeiling: 15000 });
     expect(
-      (await service.getEffective('PF' as never, '2026-09-17', 'org')).version
+      (await service.getEffective('PF', '2026-09-17', 'org')).version
         ?.config,
     ).toMatchObject({ wageCeiling: 25000 });
   });
@@ -139,13 +139,13 @@ describe('statutory config: which version applies on a date', () => {
   it('a date before any version has none', async () => {
     const { service } = build(versions);
     expect(
-      (await service.getEffective('PF' as never, '2024-01-01', 'org')).version,
+      (await service.getEffective('PF', '2024-01-01', 'org')).version,
     ).toBeNull();
   });
 
   it('no date means today in the organisation timezone', async () => {
     const { service } = build(versions);
-    const r = await service.getEffective('PF' as never, undefined, 'org');
+    const r = await service.getEffective('PF', undefined, 'org');
     expect(r.date).toBe('2026-10-10');
     expect(r.version?.config).toMatchObject({ wageCeiling: 25000 });
   });
@@ -153,7 +153,7 @@ describe('statutory config: which version applies on a date', () => {
   it('a payroll batch reads each (module, date) from the database once, not once per employee', async () => {
     const { service, reads } = build(versions);
     for (let i = 0; i < 50; i++)
-      await service.getEffective('PF' as never, '2026-10-31', 'org');
+      await service.getEffective('PF', '2026-10-31', 'org');
     expect(reads()).toBe(1);
   });
 });
@@ -164,11 +164,11 @@ describe('statutory config: adding a version', () => {
       { module: 'PF', effectiveFrom: '2025-04-01', config: pf() },
     ]);
     await service.create(
-      'PF' as never,
+      'PF',
       {
         effectiveFrom: '2026-11-01',
         config: pf({ wageCeiling: 30000 }),
-      } as never,
+      },
       'u1',
       'org',
     );
@@ -187,8 +187,8 @@ describe('statutory config: adding a version', () => {
       { module: 'PF', effectiveFrom: '2025-04-01', config: pf() },
     ]);
     await service.create(
-      'PF' as never,
-      { effectiveFrom: '2026-11-01', config: pf() } as never,
+      'PF',
+      { effectiveFrom: '2026-11-01', config: pf() },
       'u1',
       'org',
     );
@@ -205,8 +205,8 @@ describe('statutory config: adding a version', () => {
     ]);
     await expect(
       service.create(
-        'PF' as never,
-        { effectiveFrom: '2026-11-01', config: { employeeRate: 500 } } as never,
+        'PF',
+        { effectiveFrom: '2026-11-01', config: { employeeRate: 500 } },
         'u1',
         'org',
       ),
@@ -220,8 +220,8 @@ describe('statutory config: adding a version', () => {
     ]);
     await expect(
       service.create(
-        'PF' as never,
-        { effectiveFrom: '2026-11-01', config: pf() } as never,
+        'PF',
+        { effectiveFrom: '2026-11-01', config: pf() },
         'u1',
         'org',
       ),
@@ -233,8 +233,8 @@ describe('statutory config: adding a version', () => {
       { module: 'PF', effectiveFrom: '2026-11-01', config: pf() },
     ]);
     await service.create(
-      'PF' as never,
-      { effectiveFrom: '2023-04-01', config: pf() } as never,
+      'PF',
+      { effectiveFrom: '2023-04-01', config: pf() },
       'u1',
       'org',
     );
@@ -261,8 +261,8 @@ describe('statutory config: adding a version', () => {
       },
     ]);
     await service.create(
-      'PF' as never,
-      { effectiveFrom: '2024-04-01', config: pf() } as never,
+      'PF',
+      { effectiveFrom: '2024-04-01', config: pf() },
       'u1',
       'org',
     );
@@ -281,8 +281,8 @@ describe('statutory config: adding a version', () => {
     );
     await expect(
       service.create(
-        'PF' as never,
-        { effectiveFrom: '2026-06-01', config: pf() } as never,
+        'PF',
+        { effectiveFrom: '2026-06-01', config: pf() },
         'u1',
         'org',
       ),
@@ -296,8 +296,8 @@ describe('statutory config: adding a version', () => {
     );
     await expect(
       service.create(
-        'PF' as never,
-        { effectiveFrom: '2026-09-17', config: pf() } as never,
+        'PF',
+        { effectiveFrom: '2026-09-17', config: pf() },
         'u1',
         'org',
       ),
@@ -322,14 +322,14 @@ describe('statutory config: deleting a version', () => {
 
   it('deleting the latest version reopens the one before it', async () => {
     const { service, store } = build(two);
-    await service.remove('PF' as never, 'v2', 'org');
+    await service.remove('PF', 'v2', 'org');
     expect(store).toHaveLength(1);
     expect(store[0].effectiveTo).toBeNull();
   });
 
   it('a past version can be deleted while no payroll run exists (org set-up)', async () => {
     const { service, store } = build(two);
-    await service.remove('PF' as never, 'v1', 'org');
+    await service.remove('PF', 'v1', 'org');
     expect(store).toHaveLength(1);
     expect(store[0].effectiveFrom).toBe('2027-01-01');
   });
@@ -338,7 +338,7 @@ describe('statutory config: deleting a version', () => {
     const { service } = build(two, {
       finalizedRun: { month: 5, year: 2025 },
     });
-    await expect(service.remove('PF' as never, 'v1', 'org')).rejects.toThrow(
+    await expect(service.remove('PF', 'v1', 'org')).rejects.toThrow(
       /Only a future-dated version can be deleted/,
     );
   });
@@ -347,14 +347,14 @@ describe('statutory config: deleting a version', () => {
     const { service } = build([
       { module: 'PF', effectiveFrom: '2027-01-01', config: pf() },
     ]);
-    await expect(service.remove('PF' as never, 'v1', 'org')).rejects.toThrow(
+    await expect(service.remove('PF', 'v1', 'org')).rejects.toThrow(
       /Cannot delete the only version/,
     );
   });
 
   it('an unknown version is not found', async () => {
     const { service } = build();
-    await expect(service.remove('PF' as never, 'ghost', 'org')).rejects.toThrow(
+    await expect(service.remove('PF', 'ghost', 'org')).rejects.toThrow(
       /not found/,
     );
   });

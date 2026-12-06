@@ -124,7 +124,7 @@ export class CustomReportService {
     const available: typeof src.columns = { ...src.columns };
     if (query.source === 'payroll') {
       for (const c of await enabledComponents(this.scopedPrisma, organizationId)) {
-        available[`c_${c.code}`] = { header: c.code, get: (r) => componentAmount(r as Parameters<typeof componentAmount>[0], c.code) };
+        available[`c_${c.code}`] = { header: c.code, get: (r) => componentAmount(r, c.code) };
       }
     }
     const requestedColumns = (

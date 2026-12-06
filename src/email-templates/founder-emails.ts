@@ -40,7 +40,7 @@ export function founderWelcomeHtml(i: FounderWelcomeInput): string {
         ? paragraph('Your registration is being reviewed by the D\'Rect HR team. We will email you as soon as it is approved, and you can sign in after that.')
         : '',
       verify
-        ? button(escapeHtml(i.verifyUrl as string), 'Confirm my email address')
+        ? button(escapeHtml(i.verifyUrl), 'Confirm my email address')
         : button(escapeHtml(i.loginUrl), 'Log in to your account'),
       verify ? mutedText('This link is valid for 48 hours.') : '',
       paragraph('<strong>What happens next</strong>'),

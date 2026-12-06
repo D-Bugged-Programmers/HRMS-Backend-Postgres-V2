@@ -27,7 +27,6 @@ import { AssignWorkScheduleDto } from './dto/assign-work-schedule.dto';
 import { wrapAll } from '../common/pagination';
 import { PrismaService } from '../prisma/prisma.service';
 import { cascadeOrgAttendanceDefaults } from '../departments/org-attendance-sync';
-import type { OrganizationAttendancePrefs } from '../attendance/attendance-shift-config';
 import { defaultScheduleIdOf, prefsFromSchedule } from './company-default';
 
 type Actor = { id: string };
@@ -175,11 +174,11 @@ export class WorkSchedulesService {
     await this.prisma.organization.update({
       where: { id: organizationId },
       data: {
-        attendancePayrollPrefs: after as unknown as Prisma.InputJsonValue,
-        orgPayrollAttendancePrefs: { ...((org?.orgPayrollAttendancePrefs ?? {}) as Record<string, unknown>), ...own } as unknown as Prisma.InputJsonValue,
+        attendancePayrollPrefs: after,
+        orgPayrollAttendancePrefs: { ...((org?.orgPayrollAttendancePrefs ?? {}) as Record<string, unknown>), ...own },
       },
     });
-    await cascadeOrgAttendanceDefaults(this.prisma, organizationId, before as OrganizationAttendancePrefs, after as unknown as OrganizationAttendancePrefs);
+    await cascadeOrgAttendanceDefaults(this.prisma, organizationId, before, after);
     const everyone = await this.scopedPrisma.user.findMany({ where: { organizationId, isActive: true }, select: { id: true } });
     if (everyone.length) void this.attendanceService.rederiveCurrentMonth(organizationId, [], actor.id, everyone.map((u) => u.id));
     await this.auditLogService.log({ actorId: actor.id, action: 'WORK_SCHEDULE_UPDATED', module: AuditModule.ORGANIZATION, organizationId, targetId: id, details: { name: schedule.name, companyDefault: true } });

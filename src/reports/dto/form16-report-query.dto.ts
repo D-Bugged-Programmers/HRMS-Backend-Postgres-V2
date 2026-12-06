@@ -1,5 +1,5 @@
 import { currentFinancialYear } from '../report-period';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsOptional, Matches } from 'class-validator';
 import type { ReportFormat } from '../report-export';
 

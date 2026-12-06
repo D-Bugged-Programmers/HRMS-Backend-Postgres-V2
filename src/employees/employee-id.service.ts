@@ -78,7 +78,7 @@ export class EmployeeIdService {
       if (entry && n !== null && (entry.resetRule ?? 'never') === 'never' && n > (entry.counter ?? 0)) {
         await tx.organization.update({
           where: { id: organizationId },
-          data: { documentNumbering: { ...numbering, employeeId: { ...entry, counter: n } } as unknown as Prisma.InputJsonValue },
+          data: { documentNumbering: { ...numbering, employeeId: { ...entry, counter: n } } },
         });
       }
     }

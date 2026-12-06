@@ -12,7 +12,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AllocationType, Prisma, Role, User } from '@prisma/client';
+import { AllocationType, Role, User } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { AuditLogService } from '../audit-log/audit-log.service';
@@ -110,6 +110,8 @@ export class LeaveBalanceAdjustmentService {
           `This would take the balance to ${after} day(s), below the ${round2(row.pending)} day(s) held by pending requests. Reduce the adjustment or resolve those requests first.`,
         );
       }
+      // CheckOnly is a deliberate sentinel, thrown to roll the transaction back after a dry run.
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
       if (dryRun) throw new CheckOnly({ before, after });
       if (days === 0) return { before, after };
       await tx.leaveBalance.updateMany({
@@ -117,7 +119,7 @@ export class LeaveBalanceAdjustmentService {
         data: { adjusted: { increment: days } },
       });
       const updated = await this.leaveBalanceService.recalculate(
-        tx as Prisma.TransactionClient,
+        tx,
         row.id,
         organizationId,
       );

@@ -79,9 +79,8 @@ import {
 import {
   enumerateDateStrings,
   isWeeklyOff,
-  resolveShiftConfig,
-  resolveShiftConfigFor,
-  type OrganizationAttendancePrefs,
+    resolveShiftConfigFor,
+  type OrganizationAttendancePrefs
 } from '../attendance/attendance-shift-config';
 
 type Actor = Omit<User, 'password'>;
@@ -393,12 +392,12 @@ export class DashboardService {
       gate(off, 'module.loans_reimbursements', async () => this.scopedPrisma.reimbursement.aggregate({
         where: { organizationId, status: ReimbursementStatus.PENDING },
         _sum: { amount: true },
-      }), { _sum: { amount: 0 } } as never),
+      }), { _sum: { amount: 0 } }),
       // Approved but not yet paid: money still owed to employees (a claim leaves APPROVED only when it is marked PAID).
       gate(off, 'module.loans_reimbursements', async () => this.scopedPrisma.reimbursement.aggregate({
         where: { organizationId, status: ReimbursementStatus.APPROVED },
         _sum: { amount: true },
-      }), { _sum: { amount: 0 } } as never),
+      }), { _sum: { amount: 0 } }),
       this.scopedPrisma.holiday.findMany({
         where: { organizationId, isActive: true, date: { gte: today } },
         orderBy: { date: 'asc' },
@@ -1601,7 +1600,7 @@ export class DashboardService {
       pendingReimbursementCount,
       pendingLoanCount,
       pendingRegularizationCount,
-      incompleteAttendanceCount,
+      _incompleteAttendanceCount,
       pendingCompOffCount,
       recentReimbursements,
       reimbursementPending,
@@ -1716,7 +1715,7 @@ export class DashboardService {
         },
         _sum: { amount: true },
         _count: true,
-      }), { _sum: { amount: 0 }, _count: 0 } as never),
+      }), { _sum: { amount: 0 }, _count: 0 }),
       gate(off, 'module.loans_reimbursements', async () => this.scopedPrisma.loan.findFirst({
         where: {
           organizationId,

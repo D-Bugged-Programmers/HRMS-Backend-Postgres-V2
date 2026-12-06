@@ -118,7 +118,7 @@ afterEach(() => jest.useRealTimers());
 describe('WFH import: checking', () => {
   it('a check run says what it would record and writes nothing', async () => {
     const { service, attendance } = build();
-    const r = await service.importWfh({ rows: [row()] } as never, admin, 'org');
+    const r = await service.importWfh({ rows: [row()] }, admin, 'org');
     expect(r).toMatchObject({ dryRun: true, ok: 1, imported: 0, failed: 0 });
     expect(r.rows[0]).toMatchObject({
       status: 'OK',
@@ -134,7 +134,7 @@ describe('WFH import: checking', () => {
     const r = await service.importWfh(
       {
         rows: [row({ fromDate: '2026-10-02', toDate: '2026-10-05' })],
-      } as never,
+      },
       admin,
       'org',
     );
@@ -154,7 +154,7 @@ describe('WFH import: checking', () => {
           row({ fromDate: '2025-12-30', toDate: '2025-12-31' }),
           row({ fromDate: '2026-01-05', toDate: '2026-03-30' }),
         ],
-      } as never,
+      },
       admin,
       'org',
     );
@@ -182,7 +182,7 @@ describe('WFH import: checking', () => {
         },
       ],
     });
-    const r = await service.importWfh({ rows: [row()] } as never, admin, 'org');
+    const r = await service.importWfh({ rows: [row()] }, admin, 'org');
     expect(r.rows[0].status).toBe('ERROR');
     expect(r.rows[0].message).toMatch(/no working day to record/);
   });
@@ -196,7 +196,7 @@ describe('WFH import: checking', () => {
           row({ fromDate: '2026-10-06', toDate: '2026-10-07' }),
           row({ fromDate: '2026-10-05', toDate: '2026-10-06' }),
         ],
-      } as never,
+      },
       admin,
       'org',
     );
@@ -212,17 +212,17 @@ describe('WFH import: checking', () => {
     const { service } = build({
       lockedRuns: [{ month: 10, year: 2026, status: 'LOCKED' }],
     });
-    const r = await service.importWfh({ rows: [row()] } as never, admin, 'org');
+    const r = await service.importWfh({ rows: [row()] }, admin, 'org');
     expect(r.rows[0].message).toMatch(/10\/2026 payroll period.*locked/);
   });
 
   it('only an Admin can import for an HR or Admin employee', async () => {
     const { service } = build();
     const forHr = row({ employeeId: 'DP-00002' });
-    const byHr = await service.importWfh({ rows: [forHr] } as never, hr, 'org');
+    const byHr = await service.importWfh({ rows: [forHr] }, hr, 'org');
     expect(byHr.rows[0].message).toMatch(/Only an Admin/);
     const byAdmin = await service.importWfh(
-      { rows: [forHr] } as never,
+      { rows: [forHr] },
       admin,
       'org',
     );
@@ -234,7 +234,7 @@ describe('WFH import: recording', () => {
   it('records approved, Present days approved by the importer, one request id for the row', async () => {
     const { service, attendance, events, audit } = build();
     const r = await service.importWfh(
-      { dryRun: false, rows: [row()] } as never,
+      { dryRun: false, rows: [row()] },
       admin,
       'org',
     );
@@ -296,7 +296,7 @@ describe('WFH import: recording', () => {
       {
         dryRun: false,
         rows: [row({ fromDate: '2026-10-05', toDate: '2026-10-07' })],
-      } as never,
+      },
       admin,
       'org',
     );
@@ -320,7 +320,7 @@ describe('WFH import: recording', () => {
       {
         dryRun: false,
         rows: [row({ fromDate: '2026-10-05', toDate: '2026-10-05' })],
-      } as never,
+      },
       admin,
       'org',
     );

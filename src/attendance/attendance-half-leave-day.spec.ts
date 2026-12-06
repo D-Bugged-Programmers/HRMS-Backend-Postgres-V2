@@ -3,7 +3,7 @@ import { applyDayRules, halfLeaveDayOutcome, ShiftConfig } from './attendance-sh
 // A 9:00 to 18:00 shift; the middle is 13:30.
 const at = (h: number, m = 0) => new Date(Date.UTC(2026, 0, 5, h, m));
 const base = { flexible: false, lateInThresholdMinutes: 15, earlyOutThresholdMinutes: 15, minHoursForPresent: 8, minHoursForHalfDay: 4 } as ShiftConfig;
-const config = applyDayRules(base, { attendanceRules: { halfDayLateInMinutes: 10, halfDayEarlyOutMinutes: 10, halfDayMinHours: 3.5 } } as any);
+const config = applyDayRules(base, { attendanceRules: { halfDayLateInMinutes: 10, halfDayEarlyOutMinutes: 10, halfDayMinHours: 3.5 } });
 const run = (inTime: Date, outTime: Date | null, session: 'FIRST_HALF' | 'SECOND_HALF' | null, status = 'ABSENT') =>
   halfLeaveDayOutcome(
     { inTime, outTime, workDurationMinutes: outTime ? (outTime.getTime() - inTime.getTime()) / 60000 : 0, shiftStart: at(9), shiftEnd: at(18) },

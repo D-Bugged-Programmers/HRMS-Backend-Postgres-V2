@@ -24,9 +24,8 @@ import {
   MAX_CUSTOM_FIELDS,
   cleanOptions,
   mergeValues,
-  uniqueKey,
-  type FieldDef,
-} from './custom-field-values';
+  uniqueKey
+  } from './custom-field-values';
 
 type Actor = Omit<User, 'password'>;
 const HR_ROLES: Role[] = [Role.ADMIN, Role.HR];
@@ -145,12 +144,12 @@ export class CustomFieldsService {
     }
     const defs = await this.scopedPrisma.customFieldDefinition.findMany({ where: { organizationId } });
     const current = (target.customFields ?? {}) as Record<string, unknown>;
-    const result = mergeValues(defs as unknown as FieldDef[], current, dto.values, { canEditAll });
+    const result = mergeValues(defs, current, dto.values, { canEditAll });
     if (result.errors.length > 0) throw new BadRequestException(result.errors.join(' '));
     if (result.changedKeys.length === 0) return { customFields: result.values };
     await this.scopedPrisma.user.updateMany({
       where: { id: employeeId, organizationId },
-      data: { customFields: result.values as Prisma.InputJsonValue },
+      data: { customFields: result.values },
     });
     await this.auditLogService.log({
       actorId: actor.id,

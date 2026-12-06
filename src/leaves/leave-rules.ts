@@ -638,11 +638,11 @@ export function checkPolicyLimits(
   const sameType = others.filter((o) => o.leaveTypeId === request.leaveTypeId);
   if (rules.maxRequestsPerYear) {
     const byLeaveYear = rules.requestsYearBasis === 'LEAVE_YEAR' && !!leaveYear;
-    const yearOf = (d: string) => (byLeaveYear ? String(leaveYear!.keyOf(d)) : d.slice(0, 4));
+    const yearOf = (d: string) => (byLeaveYear ? String(leaveYear.keyOf(d)) : d.slice(0, 4));
     const year = yearOf(request.startDate);
     const taken = sameType.filter((o) => yearOf(o.startDate) === year).length;
     if (taken >= rules.maxRequestsPerYear) {
-      const name = byLeaveYear ? `leave year ${leaveYear!.label(Number(year))}` : year;
+      const name = byLeaveYear ? `leave year ${leaveYear.label(Number(year))}` : year;
       errors.push(`${request.leaveTypeName} can be taken at most ${rules.maxRequestsPerYear} time(s) in a ${byLeaveYear ? 'leave' : 'calendar'} year; ${taken} already taken or requested in ${name}.`);
     }
   }

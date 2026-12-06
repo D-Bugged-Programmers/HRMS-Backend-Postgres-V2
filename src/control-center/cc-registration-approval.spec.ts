@@ -14,7 +14,7 @@ function setup(org: { id: string; name: string; companyName?: string; platformSt
   const email = { send: jest.fn().mockResolvedValue({ dryRun: false }) };
   const service = new CcCustomersService(prisma as never, {} as never, {} as never, email as never);
   jest.spyOn(service, 'get').mockResolvedValue({ id: org?.id } as never);
-  const purge = jest.spyOn(service as unknown as { purge: () => Promise<unknown> }, 'purge').mockResolvedValue({} as never);
+  const purge = jest.spyOn(service as unknown as { purge: () => Promise<unknown> }, 'purge').mockResolvedValue({});
   return { service, prisma, email, purge };
 }
 

@@ -8,7 +8,7 @@ const day = (n: number) => todayInOrgTz('Asia/Kolkata', new Date(Date.now() + n 
 const TOMORROW = day(1);
 const IN_THREE_DAYS = day(3);
 function build(doneToday: boolean) {
-  const svc = Object.create(AttendanceService.prototype) as any;
+  const svc = Object.create(AttendanceService.prototype);
   const seen: any = { range: false, lookup: null };
   svc.prisma = { organization: { findUnique: async () => ({ enableWFH: true }) } };
   svc.getOrgTimezone = async () => 'Asia/Kolkata';

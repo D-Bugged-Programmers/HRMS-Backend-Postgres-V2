@@ -19,9 +19,8 @@ import { dateStrInOrgTz, yesterdayInOrgTz } from '../common/org-date';
 import { holidayInEffect } from '../holidays/holiday-in-effect';
 import {
   isWeeklyOff,
-  resolveShiftConfig,
-  resolveShiftConfigFor,
-  type OrganizationAttendancePrefs,
+    resolveShiftConfigFor,
+  type OrganizationAttendancePrefs
 } from '../attendance/attendance-shift-config';
 import {
   isAfterEndMoment,

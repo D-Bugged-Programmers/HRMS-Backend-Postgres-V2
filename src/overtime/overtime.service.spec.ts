@@ -193,7 +193,7 @@ describe('overtime: logging', () => {
   it('defaults to regular overtime at its own rate', async () => {
     const { service } = build();
     const r = await service.log(
-      { date: '2026-10-05', hours: 1 } as never,
+      { date: '2026-10-05', hours: 1 },
       emp,
       'org',
     );
@@ -205,7 +205,7 @@ describe('overtime: logging', () => {
       prefs: { overtimePolicy: { nightStart: '22:00', nightEnd: '06:00' } },
       attendance: { status: 'PRESENT', workDurationMinutes: 600, outTime: new Date('2026-10-05T18:00:00Z') },
     });
-    const r = await service.log({ date: '2026-10-05', hours: 1 } as never, emp, 'org');
+    const r = await service.log({ date: '2026-10-05', hours: 1 }, emp, 'org');
     // 18:00 UTC is 23:30 in Asia/Kolkata, inside 22:00-06:00.
     expect(r).toMatchObject({ type: 'NIGHT', rateMultiplier: 2 });
   });
@@ -213,7 +213,7 @@ describe('overtime: logging', () => {
   it('is refused while the Overtime Pay component is off', async () => {
     const { service } = build({ overtimePayOn: false });
     await expect(
-      service.log({ date: '2026-10-05', hours: 1 } as never, emp, 'org'),
+      service.log({ date: '2026-10-05', hours: 1 }, emp, 'org'),
     ).rejects.toThrow(/Overtime Pay is turned off/);
   });
 
@@ -249,7 +249,7 @@ describe('overtime: logging', () => {
     ).resolves.toBeTruthy();
     const none = build({ attendance: null });
     await expect(
-      none.service.log({ date: '2026-10-05', hours: 1 } as never, emp, 'org'),
+      none.service.log({ date: '2026-10-05', hours: 1 }, emp, 'org'),
     ).resolves.toBeTruthy();
   });
 
@@ -260,7 +260,7 @@ describe('overtime: logging', () => {
       ],
     });
     await expect(
-      service.log({ date: '2026-10-05', hours: 1 } as never, emp, 'org'),
+      service.log({ date: '2026-10-05', hours: 1 }, emp, 'org'),
     ).rejects.toThrow(/already exists for 05-10-2026 \(status: approved\)/);
   });
 
@@ -281,7 +281,7 @@ describe('overtime: logging', () => {
 
   it('tells the reviewers and is audited', async () => {
     const { service, audit, notes } = build();
-    await service.log({ date: '2026-10-05', hours: 2 } as never, emp, 'org');
+    await service.log({ date: '2026-10-05', hours: 2 }, emp, 'org');
     expect(audit.at(-1)).toMatchObject({
       action: 'OVERTIME_LOGGED',
       details: { hours: 2, type: 'REGULAR' },

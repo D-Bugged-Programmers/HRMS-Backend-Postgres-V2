@@ -59,7 +59,7 @@ export class NewEmailRemindersService {
         select: { assetName: true, assetTag: true },
       });
       if (assets.length === 0) continue;
-      const lwd = formatDateDisplay(user.exitDate as string, '');
+      const lwd = formatDateDisplay(user.exitDate, '');
       const delivered = await this.notifier.send({
         organizationId,
         user,

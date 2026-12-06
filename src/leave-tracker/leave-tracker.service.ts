@@ -44,9 +44,8 @@ import { wfhDaysPerMonthOf } from '../organizations/org-wfh-policy';
 import { todayInOrgTz } from '../common/org-date';
 import {
   isWeeklyOff,
-  resolveShiftConfig,
-  resolveShiftConfigFor,
-  type OrganizationAttendancePrefs,
+    resolveShiftConfigFor,
+  type OrganizationAttendancePrefs
 } from '../attendance/attendance-shift-config';
 import {
   chargedKindsOf,
@@ -825,7 +824,7 @@ export class LeaveTrackerService {
           weeklyOffs,
           kinds: chargedKindsOf(
             effectiveLeaveRules(
-              l.leaveType.rules as unknown as LeaveRules,
+              l.leaveType.rules as LeaveRules,
               l.leaveType,
             ),
           ),

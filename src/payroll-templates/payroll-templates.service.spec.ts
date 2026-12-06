@@ -173,7 +173,7 @@ describe('payroll templates: the logo', () => {
     ]);
     await service.update(
       'a',
-      { companyLogoUrl: foreign } as never,
+      { companyLogoUrl: foreign },
       'org',
       'u1',
     );
@@ -194,7 +194,7 @@ describe('payroll templates: the logo', () => {
     const { service, store } = build([
       tpl('a', { isDefault: true, companyLogoUrl: 'org/branding/mine.png' }),
     ]);
-    await service.update('a', { name: 'X' } as never, 'org', 'u1');
+    await service.update('a', { name: 'X' }, 'org', 'u1');
     expect(store[0].companyLogoUrl).toBe('org/branding/mine.png');
   });
 });
@@ -206,12 +206,12 @@ describe('payroll templates: compulsory company details', () => {
       service.create(dto({ name: 'B', companyEmail: ' ' }), 'u1', 'org'),
     ).rejects.toThrow('Company email');
     await expect(
-      service.update('a', { companyName: '' } as never, 'org', 'u1'),
+      service.update('a', { companyName: '' }, 'org', 'u1'),
     ).rejects.toThrow('Company name');
     expect(store).toHaveLength(1);
     await service.update(
       'a',
-      { showSignatory: false, signatoryName: '' } as never,
+      { showSignatory: false, signatoryName: '' },
       'org',
       'u1',
     );

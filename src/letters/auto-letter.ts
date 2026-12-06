@@ -61,7 +61,7 @@ export async function handleEventLetter(
     const slot = letters ? await letters.prepareNextIssue(employeeId, key, organizationId) : key;
     if (mode === 'send' && letters) {
       const actor = await prisma.user.findFirst({ where: { id: actorId, organizationId } });
-      const result = actor ? await sendLetterQuietly(letters, logger, employeeId, slot, actor as never, organizationId) : false;
+      const result = actor ? await sendLetterQuietly(letters, logger, employeeId, slot, actor, organizationId) : false;
       if (result === true) return true;
       inPortal = result === 'portal';
     }
@@ -107,7 +107,7 @@ export async function handleHiringLetters(
       if (mode === 'off') continue;
       if (mode === 'send' && letters) {
         const actor = await prisma.user.findFirst({ where: { id: actorId, organizationId } });
-        if (actor && (await sendLetterQuietly(letters, logger, employeeId, key, actor as never, organizationId)) === true) continue;
+        if (actor && (await sendLetterQuietly(letters, logger, employeeId, key, actor, organizationId)) === true) continue;
       }
       toReview.push(EVENT_LETTER_LABELS[key]);
     }

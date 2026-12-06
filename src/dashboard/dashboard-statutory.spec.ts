@@ -6,7 +6,7 @@ const build = (versions: Record<string, { isEnabled: boolean } | null>) => {
     getEffective: async (module: string) => ({
       date: '2026-10-31',
       version: versions[module]
-        ? { config: {}, isEnabled: versions[module]!.isEnabled }
+        ? { config: {}, isEnabled: versions[module].isEnabled }
         : null,
     }),
   };

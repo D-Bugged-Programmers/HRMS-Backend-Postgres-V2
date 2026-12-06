@@ -13,7 +13,6 @@ import { requireReason, validateOrgCreate, validateOrgUpdate } from './cc-valida
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { AuthService } from '../auth/auth.service';
-import type { RegisterDto } from '../auth/dto/register.dto';
 import { CcPlansService } from './cc-plans.service';
 import { removeAllFiles } from './cc-storage';
 import { employeeLimit, monthlyCharge, likeEscape, intParam } from './cc-util';
@@ -188,13 +187,13 @@ export class CcCustomersService {
     const email = b.adminEmail.trim().toLowerCase();
     // The admin never sees this password: they set their own through the emailed link.
     const password = `${randomBytes(18).toString('base64url')}Aa1!`;
-    await this.auth.register({ organizationName: b.name.trim(), name: b.adminName.trim(), email, password } as RegisterDto, { preApproved: true });
+    await this.auth.register({ organizationName: b.name.trim(), name: b.adminName.trim(), email, password }, { preApproved: true });
     const [founder] = await this.prisma.$queryRaw<{ id: string; org: string }[]>`SELECT id, "organizationId" AS org FROM users WHERE lower(email) = ${email} LIMIT 1`;
     if (!founder) throw new NotFoundException('The organization was created but its admin could not be found.');
     // Created by a Super Admin, so the address is trusted: no confirmation email step.
     await this.prisma.$executeRaw`UPDATE users SET "emailVerified" = true, "emailVerificationToken" = NULL, "emailVerificationExpires" = NULL WHERE id = ${founder.id}`;
     if (b.planId) await this.plans.createSubscription({ organizationId: founder.org, planId: b.planId });
-    await this.auth.forgotPassword({ email } as never).catch((e) => this.logger.warn(`Could not email the set-password link to ${email}: ${e?.message}`));
+    await this.auth.forgotPassword({ email }).catch((e) => this.logger.warn(`Could not email the set-password link to ${email}: ${e?.message}`));
     return this.get(founder.org);
   }
 
@@ -275,7 +274,7 @@ export class CcCustomersService {
   async sendAdminReset(organizationId: string, userId: string, actorEmail: string) {
     const [u] = await this.prisma.$queryRaw<{ email: string }[]>`SELECT email FROM users WHERE id = ${userId} AND "organizationId" = ${organizationId} AND role = 'ADMIN' LIMIT 1`;
     if (!u) throw new NotFoundException('Admin not found in this organization.');
-    await this.auth.forgotPassword({ email: u.email } as never);
+    await this.auth.forgotPassword({ email: u.email });
     this.logger.warn(`Password reset link sent to ${u.email} (org ${organizationId}) by ${actorEmail}`);
     return { sent: true, email: u.email };
   }
@@ -422,7 +421,7 @@ export class CcCustomersService {
             try {
               await tx.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "organizationId" = $1`, id);
               await tx.$executeRawUnsafe('RELEASE SAVEPOINT cc_del');
-            } catch (e) {
+            } catch {
               await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT cc_del');
               blocked.push(t);
             }

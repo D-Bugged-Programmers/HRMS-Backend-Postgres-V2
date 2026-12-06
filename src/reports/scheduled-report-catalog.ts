@@ -35,7 +35,7 @@ export const SCHEDULED_REPORTS: Record<string, CatalogEntry> = {
     feature: 'feature.field_tracking',
     run: (c) =>
       c.ops.fieldVisitsReport(
-        { from: c.period.from, to: c.period.to } as never,
+        { from: c.period.from, to: c.period.to },
         c.actor,
       ),
   },
@@ -48,7 +48,7 @@ export const SCHEDULED_REPORTS: Record<string, CatalogEntry> = {
           from: c.period.from,
           to: c.period.to,
           department: c.department,
-        } as never,
+        },
         c.actor,
         c.organizationId,
       ),
@@ -62,7 +62,7 @@ export const SCHEDULED_REPORTS: Record<string, CatalogEntry> = {
           from: c.period.from,
           to: c.period.to,
           department: c.department,
-        } as never,
+        },
         c.actor,
         c.organizationId,
       ),
@@ -76,7 +76,7 @@ export const SCHEDULED_REPORTS: Record<string, CatalogEntry> = {
           from: c.period.from,
           to: c.period.to,
           department: c.department,
-        } as never,
+        },
         c.actor,
         c.organizationId,
       ),
@@ -90,7 +90,7 @@ export const SCHEDULED_REPORTS: Record<string, CatalogEntry> = {
           from: c.period.from,
           to: c.period.to,
           department: c.department,
-        } as never,
+        },
         c.actor,
         c.organizationId,
       ),
@@ -100,7 +100,7 @@ export const SCHEDULED_REPORTS: Record<string, CatalogEntry> = {
     covers: 'the period that just ended',
     run: (c) =>
       c.reports.departmentLeaveSummaryReport(
-        { from: c.period.from, to: c.period.to } as never,
+        { from: c.period.from, to: c.period.to },
         c.actor,
         c.organizationId,
       ),
@@ -109,14 +109,14 @@ export const SCHEDULED_REPORTS: Record<string, CatalogEntry> = {
     label: 'Leave balance report',
     covers: 'balances as of the run',
     run: (c) =>
-      c.reports.leaveBalanceReport({} as never, c.actor, c.organizationId),
+      c.reports.leaveBalanceReport({}, c.actor, c.organizationId),
   },
   loans: {
     label: 'Loan & advance register',
     covers: 'as of the run',
     run: (c) =>
       c.ops.loanRegisterReport(
-        { department: c.department } as never,
+        { department: c.department },
         c.actor,
         c.organizationId,
       ),
@@ -126,7 +126,7 @@ export const SCHEDULED_REPORTS: Record<string, CatalogEntry> = {
     covers: 'the current financial year',
     run: (c) =>
       c.ops.taxDeclarationStatusReport(
-        { department: c.department } as never,
+        { department: c.department },
         c.actor,
         c.organizationId,
       ),
@@ -140,7 +140,7 @@ export const SCHEDULED_REPORTS: Record<string, CatalogEntry> = {
           month: c.period.month,
           year: c.period.year,
           department: c.department,
-        } as never,
+        },
         c.actor,
         c.organizationId,
       ),
@@ -158,11 +158,11 @@ export const SCHEDULED_REPORTS: Record<string, CatalogEntry> = {
   'headcount-trend': {
     label: 'Headcount trend report',
     covers: 'the last 12 months',
-    run: (c) => c.reports.headcountTrendReport({} as never, c.organizationId),
+    run: (c) => c.reports.headcountTrendReport({}, c.organizationId),
   },
   attrition: {
     label: 'Attrition / turnover report',
     covers: 'the last 12 months',
-    run: (c) => c.reports.attritionReport({} as never, c.organizationId),
+    run: (c) => c.reports.attritionReport({}, c.organizationId),
   },
 };

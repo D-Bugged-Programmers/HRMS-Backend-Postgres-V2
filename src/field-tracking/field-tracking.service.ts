@@ -417,7 +417,7 @@ export class FieldTrackingService {
     // The people the caller looks after: never the caller themself (their own position is in My Route).
     const scope = await lookedAfterScope(
       this.db,
-      actor as never,
+      actor,
       actor.organizationId,
     );
     const tracked = await this.db.user.findMany({
@@ -566,7 +566,7 @@ export class FieldTrackingService {
     // The people the caller looks after: never the caller themself (their own position is in My Route).
     const scope = await lookedAfterScope(
       this.db,
-      actor as never,
+      actor,
       actor.organizationId,
     );
     const today = dateStrInOrgTz(
@@ -611,7 +611,7 @@ export class FieldTrackingService {
       if (
         !(await inReviewerScope(
           this.db,
-          actor as never,
+          actor,
           actor.organizationId,
           employeeId,
         ))

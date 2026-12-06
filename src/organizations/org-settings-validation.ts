@@ -333,7 +333,7 @@ function validatePolicies(p: Record<string, unknown>) {
     'autoApproveCompOffMaxDays',
     'autoApproveReimbursementMaxAmount',
   ]) {
-    if (p[key] !== undefined && p[key] !== null && (typeof p[key] !== 'number' || !Number.isFinite(p[key]) || (p[key] as number) < 0)) {
+    if (p[key] !== undefined && p[key] !== null && (typeof p[key] !== 'number' || !Number.isFinite(p[key]) || (p[key]) < 0)) {
       bad(`policies.${key} must be a number of 0 or more.`);
     }
   }
@@ -820,7 +820,7 @@ export function validateSectionData(data: Record<string, unknown>) {
     if (!data.signatories.every(isPlainObject)) {
       bad('signatories must be an array of objects.');
     }
-    validateSignatories(data.signatories as Record<string, unknown>[]);
+    validateSignatories(data.signatories);
   }
   if (isPlainObject(data.policies)) validatePolicies(data.policies);
   if (isPlainObject(data.orgPayrollAttendancePrefs)) {

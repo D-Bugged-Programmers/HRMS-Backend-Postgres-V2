@@ -3,7 +3,7 @@ describe('switching every email template on or off', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { EmailTemplatesService } = require('./email-templates.service');
   const build = (count: number) => {
-    const s = Object.create(EmailTemplatesService.prototype) as any;
+    const s = Object.create(EmailTemplatesService.prototype);
     const calls: any = { update: null, audit: [] };
     s.scopedPrisma = { emailTemplate: { updateMany: async (a: any) => { calls.update = a; return { count }; } } };
     s.auditLogService = { log: async (a: any) => { calls.audit.push(a); } };

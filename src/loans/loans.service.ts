@@ -936,7 +936,7 @@ export class LoansService {
         notificationPreferences: employee.notificationPreferences,
         variables: {
           employeeName: employee.name,
-          loanType: loanKind(loan.loanType as never),
+          loanType: loanKind(loan.loanType),
           amount: `₹${loan.principal}`,
           closedOn: dmyText(await orgToday(this.scopedPrisma, organizationId)),
         },

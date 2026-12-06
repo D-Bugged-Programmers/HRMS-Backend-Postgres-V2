@@ -327,7 +327,7 @@ export class CcBillingService {
   async createCoupon(b: Record<string, unknown>) {
     const d = this.couponData(b);
     if (!d.code || !d.type || d.value == null) throw new BadRequestException('Code, type and value are required.');
-    validateCouponInput(d as unknown as Record<string, unknown>);
+    validateCouponInput(d);
     await this.assertPlansExist(d.appliesToPlanIds);
     try { return this.couponOut(await this.prisma.ccCoupon.create({ data: d })); } catch { throw new ConflictException('A coupon with this code already exists.'); }
   }

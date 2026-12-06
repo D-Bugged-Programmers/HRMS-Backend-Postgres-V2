@@ -37,7 +37,7 @@ describe('hiring letters when someone is added', () => {
       send: async (_e: string, k: string) => { if (!sendOk) throw new Error('no email'); sent.push(k); },
     };
     const logger = { warn: () => undefined };
-    await handleHiringLetters({ letters, logger, prisma } as never, { employeeId: 'e1', actorId: 'hr', organizationId: 'o' });
+    await handleHiringLetters({ letters, logger, prisma }, { employeeId: 'e1', actorId: 'hr', organizationId: 'o' });
     return { notices, sent };
   };
   it('tells HR once for both letters by default', async () => {

@@ -49,7 +49,7 @@ describe('dayStatusFor (late arrival within the cut-off)', () => {
 
 describe('resolveShiftConfig carries the rule', () => {
   it('passes lateWithinCutoffPresent with the cut-off from the company rules', () => {
-    const c = resolveShiftConfig(null, { attendanceRules: { lateArrivalCutoffMinutes: 60, lateWithinCutoffPresent: true } } as never);
+    const c = resolveShiftConfig(null, { attendanceRules: { lateArrivalCutoffMinutes: 60, lateWithinCutoffPresent: true } });
     expect(c.lateArrivalCutoffMinutes).toBe(60);
     expect(c.lateWithinCutoffPresent).toBe(true);
   });

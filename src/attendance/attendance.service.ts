@@ -95,13 +95,12 @@ import { ApprovalDelegationService } from '../approval-delegation/approval-deleg
 import {
   enumerateDateStrings,
   isWeeklyOff,
-  resolveShiftConfig,
-  resolveShiftConfigFor,
+    resolveShiftConfigFor,
   type OrganizationAttendancePrefs,
   type ShiftConfig,
   statusForWorkedMinutes,
   dayStatusFor,
-  halfLeaveDayOutcome,
+  halfLeaveDayOutcome
 } from './attendance-shift-config';
 import { IngestPunchDto } from './dto/ingest-punch.dto';
 import { ManualPunchDto } from './dto/manual-punch.dto';
@@ -267,7 +266,6 @@ function buildShiftDateTime(
 // contains shiftStart(D) and shiftEnd(D+1). The boundary is derived from the
 // shift's own shiftEndTime/shiftStartTime — never a hardcoded cutoff — so no
 // punch is ever orphaned or silently dropped.
-const DAY_MS = 24 * 60 * 60 * 1000;
 const DAY_MINUTES = 24 * 60;
 
 function hhmmToMinutes(hhmm: string): number {
@@ -992,9 +990,9 @@ export class AttendanceService {
             { inTime, outTime: hasDanglingPunchIn ? null : outTime, workDurationMinutes, shiftStart, shiftEnd },
             shiftConfig,
             session,
-            { status: status as string, isLate, isEarlyOut },
+            { status: status, isLate, isEarlyOut },
           );
-          status = judged.status as AttendanceStatus;
+          status = judged.status;
           ({ isLate, isEarlyOut } = judged);
         }
       }
@@ -5137,7 +5135,7 @@ export class AttendanceService {
       isEarlyOut: shiftEnd.getTime() - outTime.getTime() > shiftConfig.earlyOutThresholdMinutes * 60000,
     };
     const session = shiftConfig.halfLeave
-      ? await this.halfLeaveSessionOn(this.scopedPrisma as unknown as Db, organizationId, row.employeeId, row.date)
+      ? await this.halfLeaveSessionOn(this.scopedPrisma, organizationId, row.employeeId, row.date)
       : undefined;
     const day = session === undefined ? judged : halfLeaveDayOutcome(times, shiftConfig, session, judged);
     return { inTime, outTime, workDurationMinutes, ...day, status: day.status as AttendanceStatus };

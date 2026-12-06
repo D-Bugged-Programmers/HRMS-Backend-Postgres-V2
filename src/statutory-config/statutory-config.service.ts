@@ -114,7 +114,7 @@ export class StatutoryConfigService {
             module,
             effectiveFrom: r.effectiveFrom,
             effectiveTo: next ? dayBefore(next.effectiveFrom) : null,
-            config: r.config as Prisma.InputJsonValue,
+            config: r.config,
             isEnabled,
             notes: r.notes,
           },

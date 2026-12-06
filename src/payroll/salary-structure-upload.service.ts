@@ -45,7 +45,7 @@ function text(v: unknown): string {
 }
 
 /** A money cell: blank = not given (null); otherwise a non-negative number (commas and a leading currency sign are ignored), else NaN. */
-function money(v: unknown): number | null | typeof NaN {
+function money(v: unknown): number | null   {
   const s = text(v).replace(/[,₹\s]/g, '');
   if (s === '') return null;
   const n = Number(s);
@@ -289,7 +289,7 @@ export class SalaryStructureUploadService {
       try {
         const saved = await this.employeeSalary.bulkSetStructure(
           employee.id,
-          { lines, effectiveFrom, ...(dto.backdateForArrears ? { backdateForArrears: true } : {}) } as never,
+          { lines, effectiveFrom, ...(dto.backdateForArrears ? { backdateForArrears: true } : {}) },
           actor.id,
           organizationId,
         );

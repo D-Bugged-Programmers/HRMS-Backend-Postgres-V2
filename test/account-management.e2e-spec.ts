@@ -177,7 +177,7 @@ describe('Account Management (e2e)', () => {
     expect(await ready('aAdmin', (all.body as Body).id)).toBe('COMPLETED');
     const file = await get('aAdmin', `/account-export/${(all.body as Body).id}/download`).buffer(true).parse((res, cb) => { const chunks: Buffer[] = []; res.on('data', (d: Buffer) => chunks.push(d)); res.on('end', () => cb(null, Buffer.concat(chunks))); }).expect(200);
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(file.body as unknown as ExcelJS.Buffer);
+    await wb.xlsx.load(file.body);
     expect(wb.worksheets.map((w) => w.name)).toEqual(expect.arrayContaining(['Employees', 'Leave balances', 'Departments', 'Locations & branches', 'Holidays', 'Asset inventory', 'Asset allocations', 'Resignations', 'Final settlements', 'Overtime', 'Comp-offs']));
     expect(wb.worksheets.length).toBe(cats.length - 1);
     const failed = ((await get('aAdmin', '/account-export/history')).body as { status: string }[]).filter((h) => h.status === 'FAILED');

@@ -183,7 +183,7 @@ describe('TDS challans: editing', () => {
     const { service, challans } = build({ challans: [existing()] });
     await service.updateChallan(
       'c1',
-      { tdsAmount: 5200 } as never,
+      { tdsAmount: 5200 },
       actor,
       'org',
     );
@@ -196,7 +196,7 @@ describe('TDS challans: editing', () => {
       statements: filedQ3,
     });
     await expect(
-      service.updateChallan('c1', { tdsAmount: 1 } as never, actor, 'org'),
+      service.updateChallan('c1', { tdsAmount: 1 }, actor, 'org'),
     ).rejects.toThrow(/already filed.*changed/);
     expect(challans[0].tdsAmount).toBe(5000);
   });
@@ -206,7 +206,7 @@ describe('TDS challans: editing', () => {
     await expect(
       service.updateChallan(
         'c1',
-        { depositDate: '2026-12-01' } as never,
+        { depositDate: '2026-12-01' },
         actor,
         'org',
       ),
@@ -227,7 +227,7 @@ describe('TDS challans: editing', () => {
     await expect(
       service.updateChallan(
         'c2',
-        { challanSerialNo: '00123', depositDate: '2026-11-06' } as never,
+        { challanSerialNo: '00123', depositDate: '2026-11-06' },
         actor,
         'org',
       ),
@@ -239,7 +239,7 @@ describe('TDS challans: editing', () => {
     await expect(
       service.updateChallan(
         'c1',
-        { bsrCode: '0510308', challanSerialNo: '00123' } as never,
+        { bsrCode: '0510308', challanSerialNo: '00123' },
         actor,
         'org',
       ),

@@ -656,7 +656,7 @@ export class EmployeeProfileService {
     // Details payroll reads (disability for the ESI ceiling, NPS enrolment and rate, PAN for TDS) changed: their open
     // payroll runs must be recalculated.
     const payrollKeys = ['hasDisability', 'npsEnrolled', 'npsEmployeeRate', 'panNumber'];
-    const changedKeys = Object.keys(((dto as unknown as { personalData?: Record<string, unknown> }).personalData ?? dto) as Record<string, unknown>);
+    const changedKeys = Object.keys(((dto as unknown as { personalData?: Record<string, unknown> }).personalData ?? dto));
     if (changedKeys.some((k) => payrollKeys.includes(k))) await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId: id }).catch(() => 0);
     return toSafe(await this.findEmployeeOrThrow(id, organizationId));
   }
@@ -1034,7 +1034,7 @@ export class EmployeeProfileService {
             { employeeId: id, key: letterKey, actorId: actor.id, organizationId },
           )
         : dto.sendLetter
-          ? await sendLetterQuietly(this.lettersService, this.logger, id, letterKey, actor as never, organizationId)
+          ? await sendLetterQuietly(this.lettersService, this.logger, id, letterKey, actor, organizationId)
           : null;
 
     return {

@@ -29,7 +29,7 @@ function run(opts: {
     ytdTDS: opts.ytdTDS,
     employmentMonthsInFY: opts.employmentMonths,
     declaration: opts.previousEmployerTDS
-      ? ({ previousEmployerTDS: opts.previousEmployerTDS } as never)
+      ? ({ previousEmployerTDS: opts.previousEmployerTDS })
       : null,
     taxSlabConfig: cfg(opts.regime ?? TaxRegime.NEW),
     financialYearStartMonth: 4,

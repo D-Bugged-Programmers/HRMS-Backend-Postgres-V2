@@ -5,7 +5,7 @@ type Row = Record<string, any>;
 
 function build(org: Row | null) {
   const upserts: Row[] = [];
-  const svc = Object.create(CcBillingService.prototype) as any;
+  const svc = Object.create(CcBillingService.prototype);
   svc.prisma = {
     ccFeatureFlag: { findUnique: async () => ({ key: 'x' }) },
     organization: { findFirst: async () => org },

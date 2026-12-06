@@ -44,7 +44,7 @@ function build(
     },
     fieldVisit: {
       updateMany: async (a: { where: { status: string } }) => {
-        visitUpdates.push(a as never);
+        visitUpdates.push(a);
         return {
           count:
             a.where.status === 'PLANNED'

@@ -68,7 +68,7 @@ describe('bulk salary structures report', () => {
     expect(keys.indexOf('m_BASIC')).toBeLessThan(keys.indexOf('d_PF'));
 
     // No structure on file: listed, not dropped.
-    const ravi = report.rows[1] as Record<string, unknown>;
+    const ravi = report.rows[1];
     expect(ravi.effectiveFrom).toBe('No salary structure on file');
     expect(ravi.ctcAnnual).toBeUndefined();
   });

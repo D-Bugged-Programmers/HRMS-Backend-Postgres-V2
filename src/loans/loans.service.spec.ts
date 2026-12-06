@@ -130,7 +130,7 @@ describe('loans: sanctioning', () => {
         interestRate: 0,
         tenureMonths: 12,
         ...thisMonth,
-      } as never,
+      },
       admin,
       'org',
     );
@@ -149,7 +149,7 @@ describe('loans: sanctioning', () => {
         interestRate: 12,
         tenureMonths: 12,
         ...thisMonth,
-      } as never,
+      },
       admin,
       'org',
     );
@@ -167,7 +167,7 @@ describe('loans: sanctioning', () => {
           interestRate: 5,
           tenureMonths: 2,
           ...thisMonth,
-        } as never,
+        },
         admin,
         'org',
       ),
@@ -183,7 +183,7 @@ describe('loans: sanctioning', () => {
           principal: 1000,
           tenureMonths: 2,
           ...thisMonth,
-        } as never,
+        },
         admin,
         'org',
       ),
@@ -196,7 +196,7 @@ describe('loans: sanctioning', () => {
           principal: 1000,
           tenureMonths: 2,
           ...thisMonth,
-        } as never,
+        },
         admin,
         'org',
       ),
@@ -214,7 +214,7 @@ describe('loans: sanctioning', () => {
           interestRate: 0,
           tenureMonths: 12,
           ...thisMonth,
-        } as never, // EMI 16,667
+        }, // EMI 16,667
         admin,
         'org',
       ),
@@ -229,7 +229,7 @@ describe('loans: sanctioning', () => {
           interestRate: 0,
           tenureMonths: 12,
           ...thisMonth,
-        } as never, // EMI 15,000
+        }, // EMI 15,000
         admin,
         'org',
       ),
@@ -258,7 +258,7 @@ describe('loans: sanctioning', () => {
           interestRate: 0,
           tenureMonths: 12,
           ...thisMonth,
-        } as never, // +6,000 = 16,000
+        }, // +6,000 = 16,000
         admin,
         'org',
       ),
@@ -281,7 +281,7 @@ describe('loans: sanctioning', () => {
           interestRate: 0,
           tenureMonths: 12,
           ...thisMonth,
-        } as never,
+        },
         admin,
         'org',
       ),
@@ -311,7 +311,7 @@ describe('loans: sanctioning', () => {
           interestRate: 0,
           tenureMonths: 12,
           ...thisMonth,
-        } as never,
+        },
         admin,
         'org',
       ), // EMI 13,000
@@ -325,7 +325,7 @@ describe('loans: sanctioning', () => {
           interestRate: 0,
           tenureMonths: 12,
           ...thisMonth,
-        } as never,
+        },
         admin,
         'org',
       ), // EMI 12,000
@@ -343,7 +343,7 @@ describe('loans: sanctioning', () => {
           interestRate: 0,
           tenureMonths: 2,
           ...thisMonth,
-        } as never,
+        },
         admin,
         'org',
       ),
@@ -364,7 +364,7 @@ describe('loans: sanctioning', () => {
           interestRate: 0,
           tenureMonths: 12,
           ...thisMonth,
-        } as never,
+        },
         hr,
         'org',
       ),
@@ -383,7 +383,7 @@ describe('loans: sanctioning', () => {
           tenureMonths: 12,
           startMonth: 1,
           startYear: 2020,
-        } as never,
+        },
         admin,
         'org',
       ),
@@ -398,7 +398,7 @@ describe('loans: sanctioning', () => {
           tenureMonths: 12,
           startMonth: 1,
           startYear: now.getUTCFullYear() + 3,
-        } as never,
+        },
         admin,
         'org',
       ),
@@ -460,7 +460,7 @@ describe('loans: employee requests', () => {
     });
     const out = await service.approve(
       'p',
-      { interestRate: 0, tenureMonths: 12, ...thisMonth } as never,
+      { interestRate: 0, tenureMonths: 12, ...thisMonth },
       admin,
       'org',
     );
@@ -490,7 +490,7 @@ describe('loans: employee requests', () => {
     await expect(
       service.approve(
         'p',
-        { interestRate: 0, ...thisMonth } as never,
+        { interestRate: 0, ...thisMonth },
         admin,
         'org',
       ),
@@ -503,13 +503,13 @@ describe('loans: employee requests', () => {
       loans: [{ id: 'a', employeeId: 'e1', status: LoanStatus.ACTIVE }],
     });
     await expect(
-      service.approve('a', { ...thisMonth } as never, admin, 'org'),
+      service.approve('a', { ...thisMonth }, admin, 'org'),
     ).rejects.toThrow(/Only a pending request can be approved/);
     await expect(
       service.reject('a', {} as never, admin, 'org'),
     ).rejects.toThrow(/Only a pending request can be rejected/);
     await expect(
-      service.approve('ghost', { ...thisMonth } as never, admin, 'org'),
+      service.approve('ghost', { ...thisMonth }, admin, 'org'),
     ).rejects.toThrow(/Loan not found/);
   });
 
@@ -531,7 +531,7 @@ describe('loans: employee requests', () => {
     await expect(
       mine.service.approve(
         'p',
-        { interestRate: 0, ...thisMonth } as never,
+        { interestRate: 0, ...thisMonth },
         hr,
         'org',
       ),
@@ -555,7 +555,7 @@ describe('loans: employee requests', () => {
     });
     await service.reject(
       'p',
-      { reason: 'Not eligible yet' } as never,
+      { reason: 'Not eligible yet' },
       admin,
       'org',
     );
@@ -581,7 +581,7 @@ describe('loans: status changes', () => {
     await expect(
       service.updateStatus(
         'a',
-        { status: LoanStatus.ACTIVE } as never,
+        { status: LoanStatus.ACTIVE },
         'org',
         'admin',
       ),
@@ -593,14 +593,14 @@ describe('loans: status changes', () => {
     await expect(
       service.updateStatus(
         'a',
-        { status: LoanStatus.CLOSED } as never,
+        { status: LoanStatus.CLOSED },
         'org',
         'admin',
       ),
     ).rejects.toThrow(/reason is required to close/);
     await service.updateStatus(
       'a',
-      { status: LoanStatus.CLOSED, reason: 'Waived by management' } as never,
+      { status: LoanStatus.CLOSED, reason: 'Waived by management' },
       'org',
       'admin',
     );
@@ -616,7 +616,7 @@ describe('loans: status changes', () => {
     await expect(
       service.updateStatus(
         'a',
-        { status: LoanStatus.CANCELLED } as never,
+        { status: LoanStatus.CANCELLED },
         'org',
         'admin',
       ),
@@ -628,7 +628,7 @@ describe('loans: status changes', () => {
     await expect(
       closed.service.updateStatus(
         'a',
-        { status: LoanStatus.ACTIVE } as never,
+        { status: LoanStatus.ACTIVE },
         'org',
         'admin',
       ),
@@ -639,7 +639,7 @@ describe('loans: status changes', () => {
     await expect(
       cancelled.service.updateStatus(
         'a',
-        { status: LoanStatus.CLOSED, reason: 'x' } as never,
+        { status: LoanStatus.CLOSED, reason: 'x' },
         'org',
         'admin',
       ),
@@ -650,7 +650,7 @@ describe('loans: status changes', () => {
     const { service, audit } = build({ loans: [active()] });
     await service.updateStatus(
       'a',
-      { status: LoanStatus.CANCELLED, reason: 'Left' } as never,
+      { status: LoanStatus.CANCELLED, reason: 'Left' },
       'org',
       'admin',
     );
@@ -675,7 +675,7 @@ describe('loans: repayments', () => {
     const { service, loans, repayments } = build({ loans: [active()] });
     const r = await service.recordRepayment(
       'a',
-      { amount: 4000, month: 10, year: 2026 } as never,
+      { amount: 4000, month: 10, year: 2026 },
       'org',
       'admin',
     );
@@ -695,7 +695,7 @@ describe('loans: repayments', () => {
     });
     await service.recordRepayment(
       'a',
-      { amount: 3000, month: 10, year: 2026 } as never,
+      { amount: 3000, month: 10, year: 2026 },
       'org',
       'admin',
     );
@@ -711,7 +711,7 @@ describe('loans: repayments', () => {
     });
     await service.recordRepayment(
       'a',
-      { amount: 8885, month: 10, year: 2026 } as never,
+      { amount: 8885, month: 10, year: 2026 },
       'org',
       'admin',
     );
@@ -733,7 +733,7 @@ describe('loans: repayments', () => {
       await expect(
         service.recordRepayment(
           'a',
-          { amount: 10, month: 10, year: 2026 } as never,
+          { amount: 10, month: 10, year: 2026 },
           'org',
         ),
       ).rejects.toThrow(/Only an active loan/);
@@ -748,14 +748,14 @@ describe('loans: repayments', () => {
     await expect(
       service.recordRepayment(
         'a',
-        { amount: 20000, month: 10, year: 2026 } as never,
+        { amount: 20000, month: 10, year: 2026 },
         'org',
       ),
     ).rejects.toThrow(/more than is still owed on the loan \(10000\)/);
     await expect(
       service.recordRepayment(
         'a',
-        { amount: 1000, month: 9, year: 2026 } as never,
+        { amount: 1000, month: 9, year: 2026 },
         'org',
       ),
     ).rejects.toThrow(/already recorded/);
@@ -768,7 +768,7 @@ describe('loans: repayments', () => {
     });
     await service.recordRepayment(
       'a',
-      { amount: 1000, month: 10, year: 2026, payrollRun: 'run1' } as never,
+      { amount: 1000, month: 10, year: 2026, payrollRun: 'run1' },
       'org',
     );
     expect(repayments.at(-1)).toMatchObject({ payrollRunId: 'run1' });
@@ -779,7 +779,7 @@ describe('loans: repayments', () => {
     await expect(
       service.recordRepayment(
         'ghost',
-        { amount: 1, month: 1, year: 2026 } as never,
+        { amount: 1, month: 1, year: 2026 },
         'org',
       ),
     ).rejects.toThrow(/Loan not found/);

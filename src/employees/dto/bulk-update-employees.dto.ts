@@ -36,7 +36,7 @@ export class BulkUpdateEmployeesDto {
 
   @ApiPropertyOptional({ enum: BULK_EMPLOYMENT_STATUSES })
   @IsOptional()
-  @IsIn(BULK_EMPLOYMENT_STATUSES as unknown as string[])
+  @IsIn(BULK_EMPLOYMENT_STATUSES)
   employmentStatus?: (typeof BULK_EMPLOYMENT_STATUSES)[number];
 
   // A status from the company's own list (a built-in key or one the company added); takes the place of employmentStatus above.

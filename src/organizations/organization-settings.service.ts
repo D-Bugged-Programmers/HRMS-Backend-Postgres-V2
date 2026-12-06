@@ -701,7 +701,7 @@ export class OrganizationSettingsService {
       section === 'contact' ||
       section === 'profile'
     ) {
-      normalizeOrgFields(data as Record<string, unknown>);
+      normalizeOrgFields(data);
       const error = validateOrgFields(data);
       if (error) throw new BadRequestException(error);
     }

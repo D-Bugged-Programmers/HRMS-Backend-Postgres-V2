@@ -238,7 +238,7 @@ function resolveShiftConfigWithoutZone(
 // that is not a valid list of weekday entries is ignored, so a bad value can never blank out someone's week.
 export function personalWeeklyOffs(person: { weeklyOffsOverride?: unknown } | null | undefined): WeeklyOffEntry[] | null {
   const v = person?.weeklyOffsOverride;
-  return Array.isArray(v) && v.length > 0 && v.every(isWeeklyOffEntry) ? (v as WeeklyOffEntry[]) : null;
+  return Array.isArray(v) && v.length > 0 && v.every(isWeeklyOffEntry) ? (v) : null;
 }
 
 // The company's day rules (Attendance rules): late-in / early-out grace and the minimum hours for Present / Half Day. Each one

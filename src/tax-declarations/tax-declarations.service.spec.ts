@@ -125,14 +125,14 @@ describe('tax declaration: an employee filing their own', () => {
       'org',
     );
     await service.upsert(
-      { financialYear: FY, section80C: 60000, submit: true } as never,
+      { financialYear: FY, section80C: 60000, submit: true },
       employee,
       'org',
     );
     expect(store[0].status).toBe(TaxDeclarationStatus.SUBMITTED);
     await expect(
       service.upsert(
-        { financialYear: FY, section80C: 1 } as never,
+        { financialYear: FY, section80C: 1 },
         employee,
         'org',
       ),
@@ -141,7 +141,7 @@ describe('tax declaration: an employee filing their own', () => {
 
   describe('submitting needs a saved regime', () => {
     const send = (service: TaxDeclarationsService, body: Record<string, unknown>, actor = employee) =>
-      service.upsert({ financialYear: FY, ...body } as never, actor, 'org');
+      service.upsert({ financialYear: FY, ...body }, actor, 'org');
     const draft = (extra: Row = {}) => ({ id: 'd1', organizationId: 'org', employeeId: 'e1', financialYear: FY, status: 'DRAFT', regimeChosen: 'NEW', regimeConfirmed: true, ...extra });
 
     it('is refused when nothing has been saved, also when the regime is sent with the submission', async () => {
@@ -195,7 +195,7 @@ describe('tax declaration: an employee filing their own', () => {
 
     it('HR setting New over an unchosen default makes it chosen', async () => {
       const { service, store } = build({ existing: draft({ regimeConfirmed: false }) });
-      await service.setRegimeForEmployees({ employeeIds: ['e1'], financialYear: FY, regime: 'NEW' as never, reason: 'start of year' }, hr, 'org');
+      await service.setRegimeForEmployees({ employeeIds: ['e1'], financialYear: FY, regime: 'NEW', reason: 'start of year' }, hr, 'org');
       expect(store[0]).toMatchObject({ regimeChosen: 'NEW', regimeConfirmed: true });
     });
   });
@@ -203,14 +203,14 @@ describe('tax declaration: an employee filing their own', () => {
   it('cannot file for a financial year that has not started', async () => {
     const { service } = build();
     await expect(
-      service.upsert({ financialYear: '2027-28' } as never, employee, 'org'),
+      service.upsert({ financialYear: '2027-28' }, employee, 'org'),
     ).rejects.toThrow(/hasn't started yet/);
   });
 
   it('an employee is forced onto their own record whatever employeeId they send', async () => {
     const { service, store } = build();
     await service.upsert(
-      { financialYear: FY, employeeId: 'someone-else' } as never,
+      { financialYear: FY, employeeId: 'someone-else' },
       employee,
       'org',
     );
@@ -220,7 +220,7 @@ describe('tax declaration: an employee filing their own', () => {
   it('is refused when the organisation has switched Tax Declaration off', async () => {
     const { service } = build({ orgPrefs: { enableTaxDeclaration: false } });
     await expect(
-      service.upsert({ financialYear: FY } as never, employee, 'org'),
+      service.upsert({ financialYear: FY }, employee, 'org'),
     ).rejects.toThrow(/currently disabled/);
     await expect(service.get(undefined, FY, employee, 'org')).rejects.toThrow(
       /currently disabled/,
@@ -230,13 +230,13 @@ describe('tax declaration: an employee filing their own', () => {
   it('a chosen city decides the metro flag', async () => {
     const { service, store } = build();
     await service.upsert(
-      { financialYear: FY, hraCity: 'Mumbai' } as never,
+      { financialYear: FY, hraCity: 'Mumbai' },
       employee,
       'org',
     );
     expect(store[0]).toMatchObject({ hraCity: 'Mumbai', isMetroCity: true });
     await service.upsert(
-      { financialYear: FY, hraCity: 'Nashik' } as never,
+      { financialYear: FY, hraCity: 'Nashik' },
       employee,
       'org',
     );
@@ -253,7 +253,7 @@ describe('tax declaration: previous employer figures', () => {
           financialYear: FY,
           previousEmployerIncome: 1000,
           previousEmployerTDS: 5000,
-        } as never,
+        },
         employee,
         'org',
       ),
@@ -275,14 +275,14 @@ describe('tax declaration: previous employer figures', () => {
     });
     await expect(
       service.upsert(
-        { financialYear: FY, previousEmployerTDS: 120000 } as never,
+        { financialYear: FY, previousEmployerTDS: 120000 },
         employee,
         'org',
       ),
     ).rejects.toThrow(/cannot be more than the income paid/);
     await expect(
       service.upsert(
-        { financialYear: FY, previousEmployerTDS: 8000 } as never,
+        { financialYear: FY, previousEmployerTDS: 8000 },
         employee,
         'org',
       ),
@@ -297,7 +297,7 @@ describe('tax declaration: previous employer figures', () => {
           financialYear: FY,
           previousEmployerIncome: 5000,
           previousEmployerTDS: 5000,
-        } as never,
+        },
         employee,
         'org',
       ),
@@ -327,14 +327,14 @@ describe('tax declaration: HR and managers', () => {
   it('HR can set Section 89 relief on someone else, but never on their own declaration', async () => {
     const other = build();
     await other.service.upsert(
-      { financialYear: FY, employeeId: 'e9', section89Relief: 4000 } as never,
+      { financialYear: FY, employeeId: 'e9', section89Relief: 4000 },
       hr,
       'org',
     );
     expect(other.store[0].section89Relief).toBe(4000);
     const own = build();
     await own.service.upsert(
-      { financialYear: FY, section89Relief: 4000 } as never,
+      { financialYear: FY, section89Relief: 4000 },
       hr,
       'org',
     );
@@ -355,7 +355,7 @@ describe('tax declaration: HR and managers', () => {
     const { service } = build();
     await expect(
       service.upsert(
-        { financialYear: FY, employeeId: 'e9', section80C: 1 } as never,
+        { financialYear: FY, employeeId: 'e9', section80C: 1 },
         manager,
         'org',
       ),
@@ -368,7 +368,7 @@ describe('tax declaration: HR and managers', () => {
     const { service } = build({ employeeInOrg: false });
     await expect(
       service.upsert(
-        { financialYear: FY, employeeId: 'other-org' } as never,
+        { financialYear: FY, employeeId: 'other-org' },
         hr,
         'org',
       ),
@@ -386,7 +386,7 @@ describe('tax declaration: HR and managers', () => {
       },
     });
     await service.upsert(
-      { financialYear: FY, section80C: 90000 } as never,
+      { financialYear: FY, section80C: 90000 },
       employee,
       'org',
     );
@@ -454,7 +454,7 @@ describe('tax regime: the employee changes it once a year', () => {
     const { service } = build({ existing: submitted(), payrollRuns: 3 });
     await expect(
       service.upsert(
-        { financialYear: FY, section80C: 90000 } as never,
+        { financialYear: FY, section80C: 90000 },
         employee,
         'org',
       ),

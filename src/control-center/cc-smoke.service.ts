@@ -118,7 +118,7 @@ export class CcSmokeService {
       const reads = guarded.filter((r) => r.method === 'GET');
       const writes = guarded.filter((r) => r.method !== 'GET');
       const publicCount = rs.length - guarded.length;
-      if (guarded.length === 0) return { name, ok: true, detail: `${publicCount} public route${publicCount === 1 ? '' : 's'}`, ms: Date.now() - t0 } as SmokeCheck;
+      if (guarded.length === 0) return { name, ok: true, detail: `${publicCount} public route${publicCount === 1 ? '' : 's'}`, ms: Date.now() - t0 };
       const bad: string[] = [];
       await pool(reads, 6, async (r) => {
         try {
@@ -129,8 +129,8 @@ export class CcSmokeService {
         }
       });
       const parts = [`${reads.length} read`, `${writes.length} write`, ...(publicCount ? [`${publicCount} public`] : [])].join(' · ');
-      if (bad.length) return { name, ok: false, detail: `${bad.length} of ${reads.length} read routes wrong: ${bad.slice(0, 2).join('; ')}${bad.length > 2 ? '…' : ''}`, ms: Date.now() - t0 } as SmokeCheck;
-      return { name, ok: true, detail: parts, ms: Date.now() - t0 } as SmokeCheck;
+      if (bad.length) return { name, ok: false, detail: `${bad.length} of ${reads.length} read routes wrong: ${bad.slice(0, 2).join('; ')}${bad.length > 2 ? '…' : ''}`, ms: Date.now() - t0 };
+      return { name, ok: true, detail: parts, ms: Date.now() - t0 };
     });
     checks.push(...results);
     return checks;
