@@ -19,6 +19,7 @@ import * as crypto from 'crypto';
 import {
   EMPLOYEE_RELATION_ORDER_BY,
   compareEmployees,
+  EMPLOYEE_ORDER_BY,
 } from '../common/employee-order';
 import { assertPunchTimeSane } from './punch-time-bounds';
 import {
@@ -6483,7 +6484,7 @@ export class AttendanceService {
           role: { in: [Role.HR, Role.ADMIN] },
         },
         include: { department: true, workSchedule: true },
-        orderBy: { employeeId: 'asc' },
+        orderBy: EMPLOYEE_ORDER_BY,
       }),
       this.prisma.organization.findUnique({ where: { id: organizationId } }),
     ]);

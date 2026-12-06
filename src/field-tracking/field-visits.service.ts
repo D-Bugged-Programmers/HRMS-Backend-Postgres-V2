@@ -44,6 +44,7 @@ import {
   VISIT,
   type VisitInput,
 } from './field-visits-logic';
+import { EMPLOYEE_ORDER_BY } from '../common/employee-order';
 
 type Actor = Pick<User, 'id' | 'role' | 'organizationId' | 'name'> &
   Partial<User>;
@@ -665,7 +666,7 @@ export class FieldVisitsService {
     const people = await this.db.user.findMany({
       where: { organizationId: actor.organizationId, id: { in: [...ids] } },
       select: { id: true, name: true, employeeId: true, designation: true },
-      orderBy: { name: 'asc' },
+      orderBy: EMPLOYEE_ORDER_BY,
     });
     const range = {
       gte: dayRangeInOrgTz(from, tz).gte,

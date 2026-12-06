@@ -52,6 +52,7 @@ import { SalaryStructurePdfService } from './salary-structure-pdf.service';
 import { assessStructure } from './salary-structure-status';
 
 import { dmyText } from '../payroll/format-date';
+import { EMPLOYEE_ORDER_BY } from '../common/employee-order';
 // A stored effective date as YYYY-MM-DD, whether the column hands back a string or a Date.
 const dateOnly = (v: Date | string): string =>
   typeof v === 'string' ? v.slice(0, 10) : v.toISOString().slice(0, 10);
@@ -610,7 +611,7 @@ export class EmployeeSalaryComponentsService {
     const employees = await this.scopedPrisma.user.findMany({
       where: { organizationId, isActive: true, excludeFromPayroll: false },
       select: { id: true, name: true, employeeId: true },
-      orderBy: { name: 'asc' },
+      orderBy: EMPLOYEE_ORDER_BY,
     });
     const rows: {
       id: string;

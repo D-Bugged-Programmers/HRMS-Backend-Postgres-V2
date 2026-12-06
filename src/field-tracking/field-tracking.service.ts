@@ -41,6 +41,7 @@ import {
   type CleanPing,
   type RawPing,
 } from './field-tracking-logic';
+import { EMPLOYEE_ORDER_BY } from '../common/employee-order';
 
 export const FIELD_TRACKING_FLAG = 'feature.field_tracking';
 // How many of the newest location points the live view keeps for each person (the trail it works the status and position out of).
@@ -435,7 +436,7 @@ export class FieldTrackingService {
         fieldTrackingConsentAt: true,
         department: { select: { name: true } },
       },
-      orderBy: { name: 'asc' },
+      orderBy: EMPLOYEE_ORDER_BY,
     });
     const now = new Date();
     const cfg = await this.getSettings(actor.organizationId);
