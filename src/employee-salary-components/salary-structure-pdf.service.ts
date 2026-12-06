@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
 import * as path from 'path';
+import { resolvePdfTheme } from '../payroll/pdf-theme';
 import { BrandingLookupService } from '../company-brands/branding-lookup.service';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
@@ -103,6 +104,9 @@ export interface SalaryStructureDocInput {
   // The employee's own PF / ESI / PT (deducted from pay) and what the company pays on top, as the Salary Details screen lists them.
   // `notApplicable` lines are PF / ESI the company has on that are nil for this person.
   employeeLines?: ContributionLine[];
+  // The company's brand colours; unset or the saved defaults show the app teal (see payroll/pdf-theme.ts).
+  brandPrimary?: string | null;
+  brandSecondary?: string | null;
   employerLines?: { code: string; name: string; amount: number; notApplicable?: boolean }[];
 }
 
@@ -201,11 +205,12 @@ export function renderSalaryStructurePdf(
 
     // The structure: three summary figures, then one block per part (earnings, your contributions, employer contributions,
     // variable pay) with its own total, and the Total CTC bar. Green is pay, red is taken from pay.
-    const GREEN = '#17803d';
-    const RED = '#b42318';
+    const theme = resolvePdfTheme([input.brandPrimary], [input.brandSecondary]);
+    const GREEN = theme.primary;
+    const RED = '#b33e36';
     const BAND = '#eef0f5';
-    const TINT = '#e8eefb';
-    const TINT_BORDER = '#b8c7ea';
+    const TINT = theme.soft;
+    const TINT_BORDER = theme.softBorder;
     const colA = CONTENT_W * 0.5;
     const colB = CONTENT_W * 0.25;
     const colC = CONTENT_W * 0.25;
@@ -365,6 +370,8 @@ export class SalaryStructurePdfService {
           companyLogoUrl: true,
           watermarkLogo: true,
           timezone: true,
+          primaryColor: true,
+          secondaryColor: true,
         },
       }),
       this.scopedPrisma.user.findFirst({
@@ -424,6 +431,8 @@ export class SalaryStructurePdfService {
       breakdown,
       employeeLines,
       employerLines,
+      brandPrimary: org?.primaryColor ?? null,
+      brandSecondary: org?.secondaryColor ?? null,
     });
     const filename = `${`${employee.employeeId}-Salary Structure`
       .replace(/[\\/:*?"<>|\r\n]+/g, ' ')

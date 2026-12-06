@@ -36,6 +36,7 @@ import { attachWatermark } from '../common/pdf-watermark';
 import { decryptPersonalData } from '../common/personal-data-crypto';
 import { FONTS_DIR, ROBOTO_FILES } from '../common/fonts-dir';
 import { formatHours } from '../common/format-hours';
+import { resolvePdfTheme } from './pdf-theme';
 
 /**
  * Pure port of the original release's payslipPdfController module — THE universal
@@ -79,8 +80,8 @@ const INK_900 = '#14161d';
 const INK_600 = '#4c5262';
 const INK_400 = '#98a1b3';
 const BORDER = '#e5e7eb';
-const EARN_GREEN = '#0f9d58';
-const DEDUCT_RED = '#d93025';
+const EARN_GREEN = '#23584e';
+const DEDUCT_RED = '#b33e36';
 
 const FONT_MAP: Record<
   string,
@@ -153,8 +154,12 @@ const isPrintableCurrencySymbol = (symbol: string) =>
 const needsRupeeFont = (value: string, currentFont: string) =>
   /[₹€£¥]/.test(value) && !currentFont.startsWith('Roboto');
 
-const safeHex = (hex: string | null | undefined, fallback: string) =>
-  /^#[0-9a-fA-F]{6}$/.test(hex || '') ? (hex as string) : fallback;
+// A header colour the template chose itself; the saved blue / purple defaults count as not chosen (the header then follows the primary).
+const chosenHeader = (hex: string | null | undefined) =>
+  /^#[0-9a-fA-F]{6}$/.test(hex || '') &&
+  !['#0646b8', '#5546e0'].includes((hex as string).toLowerCase())
+    ? (hex as string)
+    : null;
 
 interface PayrollLine {
   code: string;
@@ -287,6 +292,9 @@ interface PrintInfo {
   registrationLine: string;
   timeFormat: TimeFormatPattern;
   timeZone: string;
+  // The organization's own brand colours (General Settings > Branding), used when the payslip template has none of its own.
+  brandPrimary?: string | null;
+  brandSecondary?: string | null;
 }
 
 @Injectable()
@@ -580,6 +588,8 @@ export class PayslipPdfService {
         labourLicenseNumber: true,
         timezone: true,
         policies: true,
+        primaryColor: true,
+        secondaryColor: true,
       },
     });
     // Organization Settings > Registration Details, printed under the header contact line when filled in. A sister company's
@@ -609,6 +619,8 @@ export class PayslipPdfService {
       // The organisation's General Settings: the "Generated on" line is in its Time Format and timezone.
       timeFormat: timeFormat === '24' ? '24' : '12',
       timeZone: org?.timezone || DEFAULT_TIMEZONE,
+      brandPrimary: org?.primaryColor ?? null,
+      brandSecondary: org?.secondaryColor ?? null,
     };
   }
 
@@ -656,9 +668,15 @@ export class PayslipPdfService {
     const money = (n: number | null | undefined) =>
       `${currencySymbol}${currencySymbol === 'Rs.' ? ' ' : ''}${Number(n || 0).toLocaleString('en-IN')}`;
 
-    const primary = safeHex(template.primaryColor, '#0646b8');
-    const secondary = safeHex(template.secondaryColor, '#14161d');
-    const headerColor = safeHex(template.headerColor, primary);
+    // The company's own colour when it has chosen one (template first, then its brand); otherwise the app's teal.
+    const theme = resolvePdfTheme(
+      [template.primaryColor, printInfo.brandPrimary],
+      [template.secondaryColor, printInfo.brandSecondary],
+    );
+    const primary = theme.primary;
+    const secondary = theme.secondary;
+    const headerColor =
+      chosenHeader(template.headerColor) ?? primary;
     const fonts = FONT_MAP[template.fontFamily] ?? FONT_MAP.HELVETICA;
 
     // companyLogoUrl is a durable relativeKey (see payroll-templates.service.ts's
@@ -1030,14 +1048,15 @@ export class PayslipPdfService {
         );
       }
 
+      // A light card in the brand colour rather than a heavy dark block: the figure is what matters.
       doc
         .roundedRect(netX, y, netW, cardH, 8)
-        .fillAndStroke(secondary, secondary);
-      doc.font(fonts.regular).fontSize(8).fillColor('#FFFFFF');
+        .fillAndStroke(theme.soft, theme.softBorder);
+      doc.font(fonts.regular).fontSize(8).fillColor(INK_600);
       text('NET PAY', netX + 10, y + 12);
-      doc.font(fonts.bold).fontSize(19).fillColor('#FFFFFF');
+      doc.font(fonts.bold).fontSize(19).fillColor(secondary);
       text(money(run.netPay), netX + 10, y + 26, { width: netW - 20 });
-      doc.font(fonts.oblique).fontSize(6.6).fillColor('#d8d8e6');
+      doc.font(fonts.oblique).fontSize(6.6).fillColor(INK_600);
       text(run.netPayInWords || '', netX + 10, y + 54, {
         width: netW - 20,
         lineBreak: true,
