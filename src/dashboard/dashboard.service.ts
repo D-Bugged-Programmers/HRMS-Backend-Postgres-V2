@@ -6,14 +6,16 @@
 // Important: departmentHeadDashboard() intentionally ports a quirk from the original release — a manager with no
 // department matches every other no-department user via departmentId: null, not zero rows.
 // computeHeadcountTrend() is shared with the Reports module so headcount numbers stay consistent everywhere.
+import { loanIneligibilityReason } from '../loans/loan-eligibility';
 import { formatHours } from '../common/format-hours';
 import { approverDayLimit } from '../overtime/overtime-policy';
 import { getEffectiveOvertime, notEligibleOvertimeIds } from '../overtime/overtime.service';
 import { withWfhMonthLimit, wfhLimitNote } from '../attendance/wfh-month-limit';
 import { isOvertimePayEnabled } from '../overtime/overtime-pay';
+import { shiftDepartmentFor } from '../attendance/shift-rules';
 import { reviewerScope } from '../common/dept-scope';
 import { employedOnWhere } from '../common/managers';
-import { REQUEST_TYPE_MODULE, disabledModulesOf, gate } from '../module-access/module-gate';
+import { REQUEST_TYPE_MODULE, compOffOn, disabledModulesOf, gate } from '../module-access/module-gate';
 import {
   pageRequest,
   slicePage,
@@ -82,6 +84,7 @@ import {
     resolveShiftConfigFor,
   type OrganizationAttendancePrefs
 } from '../attendance/attendance-shift-config';
+import { EMPLOYEE_RELATION_ORDER_BY } from '../common/employee-order';
 
 type Actor = Omit<User, 'password'>;
 
@@ -611,6 +614,30 @@ export class DashboardService {
     };
   }
 
+  // A month's overtime for the dashboards: approved and waiting hours, and the hours that count for pay (approved hours x the
+  // rate multiplier). null when overtime is switched off. `employeeIds` null = the whole company.
+  private async overtimeMonth(organizationId: string, monthPrefix: string, employeeIds: string[] | null, viewerId: string | null) {
+    if (!(await isOvertimePayEnabled(this.scopedPrisma, organizationId))) return null;
+    const hidden = viewerId && employeeIds?.length === 1 && employeeIds[0] === viewerId ? [] : await notEligibleOvertimeIds(this.scopedPrisma, organizationId);
+    const rows = await this.scopedPrisma.overtimeRecord.findMany({
+      where: {
+        organizationId,
+        ...(employeeIds ? { employeeId: { in: employeeIds } } : {}),
+        date: { startsWith: monthPrefix },
+        status: { in: [OvertimeStatus.APPROVED, OvertimeStatus.PENDING] },
+        ...(hidden.length ? { id: { notIn: hidden } } : {}),
+      },
+      select: { hours: true, status: true, rateMultiplier: true },
+    });
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    let approvedHours = 0, pendingHours = 0, payableHours = 0, pendingCount = 0;
+    for (const r of rows) {
+      if (r.status === OvertimeStatus.APPROVED) { approvedHours += r.hours; payableHours += r.hours * (r.rateMultiplier || 1); }
+      else { pendingHours += r.hours; pendingCount += 1; }
+    }
+    return { approvedHours: r2(approvedHours), pendingHours: r2(pendingHours), payableHours: r2(payableHours), pendingCount };
+  }
+
   // 11.2 Department Head Dashboard: team attendance, pending approvals,
   // leave trends. Self-scoped to the caller's own department — ported
   // exactly from the original release's `where: { department: req.user.department }`,
@@ -678,9 +705,44 @@ export class DashboardService {
           employee: { select: { name: true, employeeId: true } },
           leaveType: { select: { name: true, code: true, displayOrder: true } },
         },
-        orderBy: { closing: 'asc' },
+        orderBy: [...EMPLOYEE_RELATION_ORDER_BY, { closing: 'asc' }],
       }), []),
     ]);
+
+    // Team today: attendance counts, who is out in the next 7 days, overtime and comp-off waiting.
+    const today = todayInOrgTz(await this.getOrgTimezone(organizationId));
+    const weekEnd = new Date(new Date(`${today}T00:00:00.000Z`).getTime() + 7 * 86400000).toISOString().slice(0, 10);
+    const [teamRows, outLeaves, teamOvertime, pendingCompOffs] = await Promise.all([
+      gate(off, 'module.attendance', async () => this.scopedPrisma.attendance.findMany({
+        where: { organizationId, employeeId: { in: ids }, date: today },
+        select: { status: true, isLate: true, workArrangement: true, inTime: true, outTime: true },
+      }), []),
+      gate(off, 'module.leave', async () => this.scopedPrisma.leave.findMany({
+        where: { organizationId, employeeId: { in: ids }, status: LeaveStatus.APPROVED, startDate: { lte: weekEnd }, endDate: { gte: today } },
+        include: { employee: { select: { name: true, employeeId: true } }, leaveType: { select: { name: true } } },
+        orderBy: { startDate: 'asc' },
+        take: 50,
+      }), []),
+      this.overtimeMonth(organizationId, today.slice(0, 7), ids, null),
+      (await compOffOn(organizationId)) ? this.scopedPrisma.compOff.count({ where: { organizationId, employeeId: { in: ids }, status: CompOffStatus.PENDING } }) : Promise.resolve(null),
+    ]);
+    const teamToday = off.has('module.attendance') ? null : {
+      present: teamRows.filter((r) => (r.status === AttendanceStatus.PRESENT || r.status === AttendanceStatus.HALF_DAY) && !(r.inTime && !r.outTime)).length,
+      checkedIn: teamRows.filter((r) => r.status === AttendanceStatus.PRESENT && r.inTime && !r.outTime).length,
+      late: teamRows.filter((r) => r.isLate && (r.status === AttendanceStatus.PRESENT || r.status === AttendanceStatus.HALF_DAY)).length,
+      absent: teamRows.filter((r) => r.status === AttendanceStatus.ABSENT).length,
+      onLeave: teamRows.filter((r) => r.status === AttendanceStatus.ON_LEAVE).length,
+      wfh: teamRows.filter((r) => r.workArrangement === WorkArrangement.WFH && r.status !== AttendanceStatus.ON_LEAVE).length,
+    };
+    const whosOut = outLeaves.map((l) => ({
+      id: l.id,
+      employee: l.employee.name,
+      employeeId: l.employee.employeeId,
+      leaveType: l.leaveType.name,
+      startDate: l.startDate,
+      endDate: l.endDate,
+      today: l.startDate <= today,
+    }));
 
     const leaveTypeByIdForTrends = new Map(
       leaveTypesForTrends.map((lt) => [lt.id, lt]),
@@ -713,6 +775,10 @@ export class DashboardService {
 
     return {
       teamSize: ids.length,
+      teamToday,
+      whosOut,
+      teamOvertime,
+      pendingCompOffs,
       pendingApprovals: {
         leaves: pendingLeaves,
         regularizations: pendingRegularizations,
@@ -1252,7 +1318,7 @@ export class DashboardService {
     const loans = includeHrQueues && !off.has('module.loans_reimbursements')
       ? await this.scopedPrisma.loan.findMany({
           where: where.loans,
-          include: { employee: employeeSelect },
+          include: { employee: { select: { name: true, employeeId: true, profileImage: true, employmentStatus: true, employeeType: true } } },
           orderBy: { createdAt: 'desc' },
           take: WANT,
         })
@@ -1313,6 +1379,8 @@ export class DashboardService {
         principal: l.principal,
         tenureMonths: l.tenureMonths,
         reason: l.reason,
+        // Which of "Confirmed" / "Permanent" the employee does not meet (null when both), for the approver to weigh.
+        eligibilityNote: loanIneligibilityReason(l.employee),
         date: l.createdAt.toISOString().slice(0, 10),
         endDate: null as string | null,
         requestedAt: l.createdAt,
@@ -1799,7 +1867,30 @@ export class DashboardService {
       }
     }
 
+    // Today: the shift, the punches and the hours so far; this month's overtime (null when overtime is off).
+    const me = await this.scopedPrisma.user.findFirst({ where: { id: actor.id, organizationId }, include: { department: true } });
+    const [todayRow, shiftRules, myOvertime] = await Promise.all([
+      gate(off, 'module.attendance', async () => this.scopedPrisma.attendance.findFirst({
+        where: { organizationId, employeeId: actor.id, date: today },
+        select: { status: true, inTime: true, outTime: true, isLate: true, workArrangement: true },
+      }), null),
+      this.scopedPrisma.shiftRule.findMany({ where: { organizationId, isActive: true } }),
+      this.overtimeMonth(organizationId, monthPrefix, [actor.id], actor.id),
+    ]);
+    const shiftDept = me ? shiftDepartmentFor(me.department, me, shiftRules) : null;
+    const todayCard = off.has('module.attendance') ? null : {
+      date: today,
+      shift: shiftDept ? { name: (shiftDept as { shiftRuleName?: string | null }).shiftRuleName ?? shiftDept.name ?? null, start: shiftDept.shiftStartTime, end: shiftDept.shiftEndTime } : null,
+      status: todayRow?.status ?? null,
+      inTime: todayRow?.inTime ?? null,
+      outTime: todayRow?.outTime ?? null,
+      isLate: todayRow?.isLate ?? false,
+      workArrangement: todayRow?.workArrangement ?? null,
+    };
+
     return {
+      today: todayCard,
+      myOvertime,
       attendanceSummary: summary,
       wfhThisMonth,
       // Working days in this month for the employee's own schedule (weekly offs + holidays excluded), and how many
@@ -1864,6 +1955,7 @@ export class DashboardService {
       Date.UTC(today.getFullYear(), today.getMonth() - (months - 1), 1),
     );
     const windowStartDateStr = windowStart.toISOString().slice(0, 10);
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
     // Someone whose account was switched off without a completed exit (an onboarding cancelled, a duplicate, a test
     // account) never worked here as far as headcount goes: counting them as a joiner with no matching leaver left the
@@ -1885,7 +1977,8 @@ export class DashboardService {
       leftBeforeWindow,
     ] = await Promise.all([
       this.scopedPrisma.user.findMany({
-        where: { organizationId, joiningDate: { gte: windowStart }, ...countedPeople },
+        // Someone whose joining date is still ahead has not joined yet, so is neither a joiner nor in the headcount (the HR Overview counts the same way).
+        where: { organizationId, joiningDate: { gte: windowStart, lte: new Date(`${todayStr}T23:59:59.999Z`) }, ...countedPeople },
         select: { joiningDate: true },
       }),
       this.scopedPrisma.offboardingCase.findMany({
@@ -1897,7 +1990,7 @@ export class DashboardService {
         select: { lastWorkingDay: true },
       }),
       this.scopedPrisma.user.count({
-        where: { organizationId, isActive: true },
+        where: { organizationId, isActive: true, ...employedOnWhere(todayStr) },
       }),
       this.scopedPrisma.user.count({
         where: { organizationId, joiningDate: { lt: windowStart }, ...countedPeople },
@@ -2111,6 +2204,18 @@ export class DashboardService {
       this.countEmployeesMissingMandatoryDocuments(organizationId, onBooksToday),
     ]);
 
+    // People about to be paid without what payroll needs: bank account number / IFSC, and PAN for the tax deducted.
+    const payPeople = off.has('module.payroll') ? [] : await this.scopedPrisma.user.findMany({
+      where: { organizationId, ...onBooksToday },
+      select: { personalData: true },
+    });
+    const has = (pd: unknown, key: string) => typeof (pd as Record<string, unknown> | null)?.[key] === 'string' && String((pd as Record<string, unknown>)[key]).trim() !== '';
+    const missingPayDetails = off.has('module.payroll') ? null : {
+      bank: payPeople.filter((u) => !has(u.personalData, 'bankAccountNo') || !has(u.personalData, 'bankIFSC')).length,
+      pan: payPeople.filter((u) => !has(u.personalData, 'panNumber')).length,
+    };
+    const overtimeThisMonth = await this.overtimeMonth(organizationId, today.slice(0, 7), null, null);
+
     // Payroll: the month's stage is the least advanced run (the month isn't done until every run is).
     const STAGE: PayrollRunStatus[] = [
       PayrollRunStatus.DRAFT,
@@ -2173,7 +2278,8 @@ export class DashboardService {
           date: u.probationEndDate,
         })),
       },
-      alerts: { missingDocuments, compliance },
+      alerts: { missingDocuments, compliance, missingPayDetails },
+      overtimeThisMonth,
     };
   }
 
