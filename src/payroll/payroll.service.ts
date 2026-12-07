@@ -252,6 +252,7 @@ const PAYROLL_HISTORY_ACTIONS = [
   'PAYROLL_APPROVED',
   'PAYROLL_LOCKED',
   'PAYROLL_PAID',
+  'PAYROLL_MARKED_UNPAID',
   'PAYROLL_UNLOCKED',
   'PAYROLL_RUN_DELETED',
   'PAYROLL_MONTH_DELETED',
@@ -3289,6 +3290,20 @@ export class PayrollService {
         return;
       }
 
+      // Figures from an uploaded sheet are not a calculation: working them out again would replace them. Edit the payslip, or
+      // delete it and run payroll, to change them.
+      if (run?.importedAt) {
+        results.push(run);
+        skipped.push({
+          employeeId: employee.id,
+          name: employee.name,
+          code: employee.employeeId,
+          reason:
+            'Payroll for this month was uploaded from a sheet, so it is not recalculated. Edit the payslip, or delete it and run payroll again.',
+        });
+        return;
+      }
+
       // One employee's misconfigured/missing salary structure must not
       // abort the whole company's payroll run — isolate it.
       try {
@@ -6160,6 +6175,104 @@ export class PayrollService {
 
   // Several locked or paid runs, one reason. Each goes through unlock() itself, so every rule of the single unlock holds for
   // each run; the ones that cannot be unlocked are listed with why, and never stop the rest.
+  // Takes a paid run one step back to Locked: the payment is cleared (date, mode, bank reference) and the payslip stays
+  // locked, so it can be paid again or unlocked from there. Only an Admin: marking salary unpaid reopens money that has gone out.
+  async markUnpaid(
+    id: string,
+    dto: UnlockPayrollDto,
+    actor: Actor,
+    organizationId: string,
+  ) {
+    const run = await this.scopedPrisma.payrollRun.findFirst({
+      where: { id, organizationId },
+    });
+    if (!run) throw new NotFoundException('Payroll run not found.');
+    assertNotFinalSettlementRun(run);
+    assertNotOwnPayroll(actor, run.employeeId, 'mark as unpaid');
+    if (actor.role !== Role.ADMIN) {
+      throw new ForbiddenException(
+        'Only an Admin can mark paid payroll as unpaid.',
+      );
+    }
+    if (run.status !== PayrollRunStatus.PAID) {
+      throw new BadRequestException('Only paid payroll can be marked as unpaid.');
+    }
+    if ((dto.reason ?? '').trim().length < 5) {
+      throw new BadRequestException(
+        'Give a reason of at least 5 characters for marking payroll unpaid.',
+      );
+    }
+    const { count } = await this.scopedPrisma.payrollRun.updateMany({
+      where: { id, organizationId, status: PayrollRunStatus.PAID },
+      data: {
+        status: PayrollRunStatus.LOCKED,
+        paidAt: null,
+        paidById: null,
+        paymentMode: null,
+        paymentReference: null,
+        paymentDate: null,
+        // Paid again later, the employee gets the payslip e-mail again.
+        payslipEmailSentAt: null,
+      },
+    });
+    if (count === 0) {
+      throw new ConflictException(
+        'This payroll run was already marked unpaid (or its status changed). Reload it to see its current state.',
+      );
+    }
+    await this.auditLogService.log({
+      actorId: actor.id,
+      action: 'PAYROLL_MARKED_UNPAID',
+      module: 'PAYROLL',
+      organizationId,
+      targetId: id,
+      details: {
+        reason: dto.reason.trim(),
+        employeeId: run.employeeId,
+        month: run.month,
+        year: run.year,
+        previousPayment: {
+          paidAt: run.paidAt,
+          mode: run.paymentMode,
+          reference: run.paymentReference,
+          date: run.paymentDate,
+        },
+      },
+    });
+    return this.scopedPrisma.payrollRun.findFirstOrThrow({
+      where: { id, organizationId },
+    });
+  }
+
+  // Each paid run is marked unpaid exactly as the single action would; the ones refused are listed with why.
+  async bulkMarkUnpaid(
+    dto: BulkUnlockPayrollDto,
+    actor: Actor,
+    organizationId: string,
+  ) {
+    const done: PayrollRun[] = [];
+    const skipped: TransitionSkip[] = [];
+    for (const id of [...new Set(dto.ids)]) {
+      try {
+        done.push(
+          await this.markUnpaid(id, { reason: dto.reason }, actor, organizationId),
+        );
+      } catch (err) {
+        const response = (err as { response?: { message?: string | string[] } })
+          .response;
+        const message = Array.isArray(response?.message)
+          ? response.message.join(' ')
+          : response?.message;
+        skipped.push({
+          id,
+          status: 'mark_unpaid_refused',
+          reason: message ?? (err as Error).message,
+        });
+      }
+    }
+    return { updatedCount: done.length, skipped, runs: done };
+  }
+
   async bulkUnlock(
     dto: BulkUnlockPayrollDto,
     actor: Actor,

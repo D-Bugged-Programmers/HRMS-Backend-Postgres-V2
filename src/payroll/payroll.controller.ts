@@ -589,6 +589,29 @@ export class PayrollController {
     return this.payrollService.bulkUnlock(dto, caller, caller.organizationId);
   }
 
+  // Mark paid runs unpaid (back to Locked), Admin only; each is refused or done on its own.
+  @Post('bulk-mark-unpaid')
+  @Roles(Role.ADMIN)
+  @UseGuards(RolesGuard)
+  @Throttle({ default: { limit: EXPENSIVE_OP_THROTTLE_LIMIT, ttl: 60_000 } })
+  bulkMarkUnpaid(
+    @Body() dto: BulkUnlockPayrollDto,
+    @CurrentUser() caller: Caller,
+  ) {
+    return this.payrollService.bulkMarkUnpaid(dto, caller, caller.organizationId);
+  }
+
+  @Post(':id/mark-unpaid')
+  @Roles(Role.ADMIN)
+  @UseGuards(RolesGuard)
+  markUnpaid(
+    @Param('id') id: string,
+    @Body() dto: UnlockPayrollDto,
+    @CurrentUser() caller: Caller,
+  ) {
+    return this.payrollService.markUnpaid(id, dto, caller, caller.organizationId);
+  }
+
   // Show (or hide again) locked or paid payslips to their employees.
   @Post('publish')
   @Roles(Role.ADMIN, Role.HR)

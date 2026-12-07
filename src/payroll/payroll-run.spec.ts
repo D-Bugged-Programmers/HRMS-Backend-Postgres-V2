@@ -319,6 +319,32 @@ describe('payroll calculate', () => {
     expect(store.find((x) => x.id === 'd')?.status).toBe('CALCULATED');
   });
 
+  it('an uploaded run keeps its figures: recalculation skips it and says why', async () => {
+    const { service, store } = build(
+      [emp('1')],
+      [
+        {
+          id: 'u',
+          employeeId: '1',
+          status: 'CALCULATED',
+          month: 9,
+          year: 2026,
+          isFinalSettlement: false,
+          runSequence: 0,
+          grossSalary: 1,
+          importedAt: new Date(),
+        },
+      ],
+    );
+    const spy = jest
+      .spyOn(service, 'calculatePayroll')
+      .mockResolvedValue(calcResult() as never);
+    const r = await service.calculate({ month: 9, year: 2026 }, admin, 'org');
+    expect(spy).not.toHaveBeenCalled();
+    expect(r.skipped[0].reason).toMatch(/uploaded from a sheet/);
+    expect(store[0].grossSalary).toBe(1);
+  });
+
   it("one employee's failure does not stop the others, and says who and why", async () => {
     const { service, store } = build([emp('1'), emp('2')]);
     jest
@@ -551,6 +577,42 @@ describe('payroll manual adjustment', () => {
       'org',
     );
     expect(store[0].grossSalary).toBe(44000);
+  });
+
+  it('a paid run can be marked unpaid by an Admin: back to Locked with the payment cleared', async () => {
+    const { service, store, audit } = setup(
+      stored({
+        status: 'PAID',
+        paidAt: new Date(),
+        paidById: 'x',
+        paymentMode: 'NEFT',
+        paymentReference: 'UTR1',
+      }),
+    );
+    await service.markUnpaid('r1', { reason: 'paid by mistake' }, admin, 'org');
+    expect(store[0]).toMatchObject({
+      status: 'LOCKED',
+      paidAt: null,
+      paidById: null,
+      paymentMode: null,
+      paymentReference: null,
+    });
+    expect(audit.at(-1)).toMatchObject({ action: 'PAYROLL_MARKED_UNPAID' });
+  });
+
+  it('only an Admin can mark unpaid, only a paid run, and a reason is needed', async () => {
+    const hr = { id: 'hr', role: Role.HR } as never;
+    const paid = setup(stored({ status: 'PAID' }));
+    await expect(
+      paid.service.markUnpaid('r1', { reason: 'paid by mistake' }, hr, 'org'),
+    ).rejects.toThrow(/Only an Admin/);
+    await expect(
+      paid.service.markUnpaid('r1', { reason: 'no' }, admin, 'org'),
+    ).rejects.toThrow(/reason/);
+    const locked = setup(stored({ status: 'LOCKED' }));
+    await expect(
+      locked.service.markUnpaid('r1', { reason: 'paid by mistake' }, admin, 'org'),
+    ).rejects.toThrow(/Only paid payroll/);
   });
 
   it('the audit entry records the reason and the figures before and after', async () => {

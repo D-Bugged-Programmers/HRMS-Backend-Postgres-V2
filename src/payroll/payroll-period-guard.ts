@@ -105,6 +105,8 @@ export async function markPayrollInputsChanged(
       employeeId,
       isFinalSettlement: false,
       runSequence: 0,
+      // Figures uploaded from a sheet do not depend on records, so a change to them never makes the run outdated.
+      importedAt: null,
       status: {
         in: [
           PayrollRunStatus.CALCULATED,
@@ -138,6 +140,8 @@ export async function markPayrollStaleForFinancialYear(
       financialYear,
       isFinalSettlement: false,
       runSequence: 0,
+      // Figures uploaded from a sheet do not depend on records, so a change to them never makes the run outdated.
+      importedAt: null,
       status: {
         in: [
           PayrollRunStatus.CALCULATED,
@@ -170,6 +174,8 @@ export async function markOpenPayrollStale(
       ...(scope.employeeId ? { employeeId: scope.employeeId } : {}),
       isFinalSettlement: false,
       runSequence: 0,
+      // Figures uploaded from a sheet do not depend on records, so a change to them never makes the run outdated.
+      importedAt: null,
       status: { in: [PayrollRunStatus.CALCULATED, PayrollRunStatus.VERIFIED, PayrollRunStatus.APPROVED] },
       ...(from ? { OR: [{ year: { gt: from.year } }, { year: from.year, month: { gte: from.month } }] } : {}),
     },

@@ -100,8 +100,13 @@ export class PayrollHistoryService {
       const existing = mine.find((r) => !r.isFinalSettlement);
       const opening = openings.find((o) => o.employeeId === user?.id);
       const joined = user?.joiningDate ? new Date(user.joiningDate).toISOString().slice(0, 10) : null;
+      // An earlier upload (now Calculated, or an older one saved as Paid) and a calculated payroll can be replaced; anything
+      // verified, approved or locked since is left alone.
       const replaceable =
-        !existing || !!existing.importedAt || existing.status === PayrollRunStatus.DRAFT || existing.status === PayrollRunStatus.CALCULATED;
+        !existing ||
+        (!!existing.importedAt && existing.status === PayrollRunStatus.PAID) ||
+        existing.status === PayrollRunStatus.DRAFT ||
+        existing.status === PayrollRunStatus.CALCULATED;
       const problem = !user
         ? 'No employee has this code.'
         : seen.has(user.id)
@@ -136,7 +141,12 @@ export class PayrollHistoryService {
       const data = {
         brandId: user.brandId ?? null,
         financialYear,
-        status: PayrollRunStatus.PAID,
+        // Calculated, not Paid: an uploaded month goes through Verify, Approve, Lock and Pay like any other payroll.
+        status: PayrollRunStatus.CALCULATED,
+        verifiedAt: null,
+        verifiedById: null,
+        approvedAt: null,
+        approvedById: null,
         payslipNumber,
         attendanceSummary: {
           totalDaysInMonth: daysInMonth,
@@ -159,10 +169,13 @@ export class PayrollHistoryService {
         netPayInWords: amountInWords(lines.netPay),
         calculatedAt: now,
         calculatedById: actor.id,
-        lockedAt: now,
-        lockedById: actor.id,
-        paidById: actor.id,
-        lockEffectsAppliedAt: now,
+        lockedAt: null,
+        lockedById: null,
+        paidAt: null,
+        paidById: null,
+        lockEffectsAppliedAt: null,
+        payslipSnapshot: Prisma.DbNull,
+        // Marks the figures as uploaded: a recalculation leaves them alone (it would replace them with a calculation).
         importedAt: now,
         publishedAt: null,
         publishedById: null,
@@ -178,7 +191,7 @@ export class PayrollHistoryService {
             where: {
               id: existing.id,
               organizationId,
-              OR: [{ importedAt: { not: null } }, { status: { in: [PayrollRunStatus.DRAFT, PayrollRunStatus.CALCULATED] } }],
+              OR: [{ importedAt: { not: null }, status: { in: [PayrollRunStatus.PAID, PayrollRunStatus.CALCULATED] } }, { status: { in: [PayrollRunStatus.DRAFT, PayrollRunStatus.CALCULATED] } }],
             },
             data,
           });

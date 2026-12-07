@@ -60,13 +60,15 @@ describe('past payroll upload', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('saves a paid, unpublished payslip whose loan and leave effects never run', async () => {
+  it('saves a calculated, unpublished payslip that is verified, approved, locked and paid like any other', async () => {
     const { run, create } = setup();
     await run(false);
     const data = create.mock.calls[0][0].data;
-    expect(data).toMatchObject({ status: 'PAID', netPay: 12983, financialYear: '2025-26', publishedAt: null, organizationId: 'org' });
+    expect(data).toMatchObject({ status: 'CALCULATED', netPay: 12983, financialYear: '2025-26', publishedAt: null, organizationId: 'org' });
     expect(data.importedAt).toBeInstanceOf(Date);
-    expect(data.lockEffectsAppliedAt).toBeInstanceOf(Date);
+    expect(data.lockEffectsAppliedAt).toBeNull();
+    expect(data.lockedAt).toBeNull();
+    expect(data.paidById).toBeNull();
   });
 
   it('never overwrites a locked or paid payslip it did not upload', async () => {
@@ -77,7 +79,7 @@ describe('past payroll upload', () => {
   });
 
   it('replaces a calculated run or an earlier upload', async () => {
-    for (const over of [{}, { status: 'PAID', importedAt: new Date() }]) {
+    for (const over of [{}, { importedAt: new Date() }, { status: 'PAID', importedAt: new Date() }]) {
       const { run, updateMany, create } = setup([existingRun(over)]);
       await run(false);
       expect(updateMany).toHaveBeenCalled();

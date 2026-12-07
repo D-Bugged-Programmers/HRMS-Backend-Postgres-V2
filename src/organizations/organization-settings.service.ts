@@ -838,6 +838,7 @@ export class OrganizationSettingsService {
             organizationId,
             isFinalSettlement: false,
             runSequence: 0,
+            importedAt: null,
             status: { in: ['CALCULATED', 'VERIFIED', 'APPROVED'] },
           },
           data: { status: 'CALCULATED', inputsChangedAt: new Date() },
