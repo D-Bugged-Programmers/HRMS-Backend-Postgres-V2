@@ -724,6 +724,9 @@ export class PayrollService {
       lopDaysOverride?: number;
       // The same for Leave Without Pay days (unpaid leave): a manual correction made when editing the run.
       lwpDaysOverride?: number;
+      // Late-mark days of pay deducted, typed by hand when editing the run: replaces what the late-mark rule gives, and the
+      // Late Mark Deduction line is worked out again from it.
+      latePenaltyDaysOverride?: number;
       // Final settlement: the pending-salary preview is allowed to be negative (the settlement nets it against
       // recoveries), tax is trued up on actual income (no projection of months that will not be worked), and
       // one-off taxable settlement payments (leave encashment, bonus) are taxed with it.
@@ -1019,6 +1022,13 @@ export class PayrollService {
       attendanceSummary.lateMarks,
       resolveAttendanceRules(org?.attendancePayrollPrefs),
     );
+    if (options?.latePenaltyDaysOverride !== undefined) {
+      attendanceSummary.latePenaltyDays = round(
+        options.latePenaltyDaysOverride,
+        'nearest',
+        2,
+      );
+    }
     attendanceSummary.absenceSandwichDays = absentThroughout
       ? 0
       : sandwichedOffDays.size;
@@ -5053,10 +5063,14 @@ export class PayrollService {
       year: number;
       attendanceSummary: unknown;
     },
-    dto: { lopDaysOverride?: number; lwpDaysOverride?: number },
+    dto: { lopDaysOverride?: number; lwpDaysOverride?: number; latePenaltyDaysOverride?: number },
     organizationId: string,
   ) {
-    if (dto.lopDaysOverride === undefined && dto.lwpDaysOverride === undefined)
+    if (
+      dto.lopDaysOverride === undefined &&
+      dto.lwpDaysOverride === undefined &&
+      dto.latePenaltyDaysOverride === undefined
+    )
       return null;
     const summary = run.attendanceSummary as {
       lopDays?: number;
@@ -5068,6 +5082,7 @@ export class PayrollService {
       run.year,
       organizationId,
       {
+        latePenaltyDaysOverride: dto.latePenaltyDaysOverride,
         // Whichever one was not corrected keeps the run's own figure.
         lopDaysOverride: dto.lopDaysOverride ?? summary?.lopDays,
         lwpDaysOverride:
@@ -5082,7 +5097,7 @@ export class PayrollService {
   // Earnings and deductions for corrected days, without saving anything.
   async previewAdjust(
     id: string,
-    dto: { lopDaysOverride?: number; lwpDaysOverride?: number },
+    dto: { lopDaysOverride?: number; lwpDaysOverride?: number; latePenaltyDaysOverride?: number },
     actor: Actor,
     organizationId: string,
   ) {
@@ -5106,7 +5121,9 @@ export class PayrollService {
     // Opening the edit screen (no days changed): every active employee deduction component, with what it works out to today,
     // so one the run does not carry can still be filled in. A statutory one only if it applies to this person. Nothing is saved.
     const opening =
-      dto.lopDaysOverride === undefined && dto.lwpDaysOverride === undefined;
+      dto.lopDaysOverride === undefined &&
+      dto.lwpDaysOverride === undefined &&
+      dto.latePenaltyDaysOverride === undefined;
     const today = opening
       ? await this.calculatePayroll(
           run.employeeId,
@@ -5430,6 +5447,9 @@ export class PayrollService {
           : {}),
         ...(dto.lwpDaysOverride !== undefined
           ? { lwpDaysOverride: dto.lwpDaysOverride }
+          : {}),
+        ...(dto.latePenaltyDaysOverride !== undefined
+          ? { latePenaltyDaysOverride: dto.latePenaltyDaysOverride }
           : {}),
       },
     });

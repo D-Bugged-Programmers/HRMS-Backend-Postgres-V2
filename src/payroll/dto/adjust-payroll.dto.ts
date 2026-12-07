@@ -93,6 +93,13 @@ export class AdjustPayrollDto {
   @IsNumber()
   @Min(0)
   lwpDaysOverride?: number;
+
+  // Days of pay deducted for late marks, typed by hand: the Late Mark Deduction is worked out again from them.
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  latePenaltyDaysOverride?: number;
 }
 
 // What the edit screen sends to see a day correction worked out before saving it.
@@ -108,4 +115,11 @@ export class PreviewAdjustPayrollDto {
   @IsNumber()
   @Min(0)
   lwpDaysOverride?: number;
+
+  // Days of pay deducted for late marks, typed by hand: the Late Mark Deduction is worked out again from them.
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  latePenaltyDaysOverride?: number;
 }
