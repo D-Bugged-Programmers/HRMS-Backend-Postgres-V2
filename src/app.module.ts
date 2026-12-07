@@ -86,6 +86,8 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { PasswordRotationGuard } from './common/guards/password-rotation.guard';
 import { ModuleAccessModule } from './module-access/module-access.module';
+import { MaintenanceModule } from './maintenance/maintenance.module';
+import { MaintenanceGuard } from './maintenance/maintenance.guard';
 import { PlatformBrandModule } from './platform-brand/platform-brand.module';
 import { AccountManagementModule } from './account-management/account-management.module';
 import { MyRequestsModule } from './my-requests/my-requests.module';
@@ -185,6 +187,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
     CustomFieldsModule,
     ControlCenterModule,
     ModuleAccessModule,
+    MaintenanceModule,
     PlatformBrandModule,
     AccountManagementModule,
     MyRequestsModule,
@@ -229,6 +232,8 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
     { provide: APP_GUARD, useClass: PasswordRotationGuard },
     // Refuses routes of a module the company's Super Admin switched off (module.* flags in the Control Center).
     { provide: APP_GUARD, useClass: ModuleGuard },
+    // While the Control Panel's maintenance mode is on, signed-in HRMS requests get 503 MAINTENANCE (allowlisted accounts excepted).
+    { provide: APP_GUARD, useClass: MaintenanceGuard },
     { provide: APP_INTERCEPTOR, useClass: WfhHiddenInterceptor },
     // Every error response (HttpException or not) comes out in one
     // consistent {statusCode, message, error, path, timestamp} shape —

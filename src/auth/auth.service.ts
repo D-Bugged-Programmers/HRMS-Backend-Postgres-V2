@@ -20,6 +20,7 @@ import {
   ServiceUnavailableException,
   Inject,
   Injectable,
+  Optional,
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -44,6 +45,7 @@ import {
   aadhaarRequiredFor,
 } from '../employees/personal-data';
 import { UsersService } from '../users/users.service';
+import { MaintenanceService } from '../maintenance/maintenance.service';
 import { sisterCompaniesOn } from '../module-access/module-gate';
 import { companyInitials, uniqueEmployeeIdPrefix } from '../common/employee-id-prefix';
 import { takenEmployeeIdPrefixes } from '../common/employee-id-prefixes';
@@ -155,6 +157,8 @@ export class AuthService {
     private readonly emailService: EmailService,
     private readonly controlCenter: ControlCenterClient,
     private readonly jwt: JwtService,
+    // Optional so the many tests that build AuthService by hand need not supply it; in the app it is always injected.
+    @Optional() private readonly maintenance?: MaintenanceService,
   ) {}
 
   /**
@@ -477,6 +481,8 @@ export class AuthService {
     if (!(await this.usersService.isOrganizationActive(user.organizationId))) {
       throw new UnauthorizedException(await this.usersService.organizationBlockedMessage(user.organizationId));
     }
+    // Maintenance (Control Panel): only someone who proved the password learns it, and allowlisted accounts still get in.
+    await this.maintenance?.assertOpenFor(user.email);
     // The company's sign-in method (Policies > Sign-in): only someone who proved the password is told which way to sign in.
     const orgRow = await this.scopedPrisma.organization.findFirst({ where: { id: user.organizationId }, select: { policies: true } });
     const loginPolicy = readLoginPolicy(orgRow?.policies);
