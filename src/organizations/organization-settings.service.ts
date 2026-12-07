@@ -733,6 +733,7 @@ export class OrganizationSettingsService {
       data.companyName = name;
     }
     let previousAttendancePrefs: OrganizationAttendancePrefs | null = null;
+    let overtimePolicyChanged = false;
     if (section === 'policies' && data.orgPayrollAttendancePrefs) {
       // attendancePayrollPrefs (read by AttendanceService.
       // recalculateAttendanceForDay) had no write path at all before this
@@ -748,6 +749,8 @@ export class OrganizationSettingsService {
       const existingOrg = await this.findOrThrow(organizationId);
       previousAttendancePrefs =
         existingOrg.attendancePayrollPrefs as OrganizationAttendancePrefs | null;
+      const overtimeOf = (p: unknown) => (p as { overtimePolicy?: unknown } | null)?.overtimePolicy ?? null;
+      overtimePolicyChanged = !isDeepStrictEqual(overtimeOf(existingOrg.orgPayrollAttendancePrefs), overtimeOf(data.orgPayrollAttendancePrefs));
       const effectivePrefs = data.orgPayrollAttendancePrefs as Record<
         string,
         unknown
@@ -824,6 +827,29 @@ export class OrganizationSettingsService {
         const changed = !isDeepStrictEqual(previousAttendancePrefs, data.attendancePayrollPrefs);
         void this.attendanceService.rederiveCurrentMonth(organizationId, [], actorId, everyone.map((u) => u.id), changed);
       }
+      // Some rules only act at payroll (late-mark deduction, half-day deduction and cover): no attendance day changes, so
+      // nothing above would tell a payroll already calculated that it is out of date. When the rules changed, every run
+      // not yet locked is marked out of date; "Recalculate outdated" then brings it up to the new rules. Locked and paid
+      // runs are untouched.
+      const rulesOf = (p: unknown) => (p as { attendanceRules?: unknown } | null)?.attendanceRules ?? null;
+      if (!isDeepStrictEqual(rulesOf(previousAttendancePrefs), rulesOf(data.attendancePayrollPrefs))) {
+        await this.scopedPrisma.payrollRun.updateMany({
+          where: {
+            organizationId,
+            isFinalSettlement: false,
+            runSequence: 0,
+            status: { in: ['CALCULATED', 'VERIFIED', 'APPROVED'] },
+          },
+          data: { status: 'CALCULATED', inputsChangedAt: new Date() },
+        });
+      }
+    }
+
+    // The overtime policy changed: overtime suggested from punches and still waiting for a decision is judged again under
+    // it, for every day not in a locked or paid payroll month (not only this and last month). One no longer qualifying is
+    // removed, the others get their new hours, type and rate. Overtime already approved or rejected is never touched.
+    if (overtimePolicyChanged) {
+      void this.attendanceService.recheckPendingOvertime(organizationId, actorId).catch(() => undefined);
     }
 
     if (section === 'policies' && data.orgPayrollAttendancePrefs) {
