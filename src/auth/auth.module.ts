@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
+import { MaintenanceModule } from '../maintenance/maintenance.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAccessStrategy } from './strategies/jwt-access.strategy';
@@ -68,6 +69,8 @@ import { PlatformInternalModule } from '../platform-internal/platform-internal.m
     // single module-level JwtModule config), so this registration just
     // makes JwtService available for injection.
     JwtModule.register({}),
+    // For MaintenanceService: sign-in is refused during maintenance unless the account is on the allowlist.
+    MaintenanceModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtAccessStrategy],

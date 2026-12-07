@@ -154,15 +154,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     let message: string | string[];
     let error: string;
+    // A machine-readable reason some errors carry (e.g. MODULE_DISABLED, MAINTENANCE), so the apps can react to it.
+    let code: string | undefined;
     if (isHttp) {
       const body = exception.getResponse();
       if (typeof body === 'string') {
         message = body;
         error = exception.name;
       } else {
-        const b = body as { message?: string | string[]; error?: string };
+        const b = body as { message?: string | string[]; error?: string; code?: unknown };
         message = b.message ?? exception.message;
         error = b.error ?? exception.name;
+        if (typeof b.code === 'string') code = b.code;
       }
       // An upload over the category's size limit arrives as a bare "File too large"; say what the limit is.
       if (status === 413 && message === MULTER_FILE_TOO_LARGE) {
@@ -211,6 +214,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       message,
       error,
       ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+      ...(code !== undefined ? { code } : {}),
       path: request.url,
       timestamp: new Date().toISOString(),
     });
