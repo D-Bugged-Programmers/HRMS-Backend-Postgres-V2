@@ -1011,11 +1011,11 @@ export class PayslipPdfService {
       const lopFullDays = a.lopDays ?? null;
       const attFields: [string, string | number][] = [
         ['Working Days', a.workingDays ?? '-'],
-        ['Present Days', a.presentDays ?? '-'],
+        // Paid leave is paid like a worked day, so it is counted with the present days.
+        ['Present Days (incl. paid leave)', a.presentDays == null ? '-' : Math.round((Number(a.presentDays) + Number(a.paidLeaveDays ?? 0)) * 100) / 100],
         ['Half Days', a.halfDays ?? '-'],
         ['Weekly Offs', a.weeklyOffs ?? '-'],
         ['Holidays', a.holidays ?? '-'],
-        ['Paid Leave', a.paidLeaveDays ?? '-'],
         ['Unpaid Leave', a.unpaidLeaveDays ?? '-'],
         ['LOP Days', lopFullDays ?? '-'],
         // Last month's days paid in advance (payroll run before the month ended) and then not worked, deducted now.
