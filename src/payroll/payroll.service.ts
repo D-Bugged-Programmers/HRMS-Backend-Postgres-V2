@@ -2362,6 +2362,7 @@ export class PayrollService {
       where: { id: employeeId, organizationId },
       select: {
         personalData: true,
+        gender: true,
         workLocation: { select: { cityClass: true, state: true } },
         department: {
           select: {
@@ -2377,19 +2378,24 @@ export class PayrollService {
     const cityClass = effectiveWorkLocation(user)?.cityClass ?? 'NON_METRO';
     const dates = [...new Set(rows.map((r) => r.effectiveFrom))].sort();
     return dates.map((effectiveFrom) => {
-      const lines = employerLinesForStructure({
+      const args = {
         components: withCityHra(components, cityClass),
         settings,
         rows: resolveCurrentRows(rows, effectiveFrom),
         profile: {
           disabled: hasDisability(user.personalData),
           nps: npsProfileOf(user.personalData),
+          state: effectiveWorkLocation(user)?.state ?? null,
+          gender: user.gender ?? null,
         },
-      });
+      };
+      const lines = employerLinesForStructure(args);
       return {
         effectiveFrom,
         employerMonthly: lines.reduce((s, l) => s + l.amount, 0),
         lines,
+        // The employee's own PF, ESI, Professional Tax and NPS under this revision.
+        employeeLines: employeeContributionLinesForStructure(args),
       };
     });
   }
