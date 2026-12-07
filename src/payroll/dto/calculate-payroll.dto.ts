@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsUUID, Max, Min, ArrayMaxSize, IsArray } from 'class-validator';
 
 export class CalculatePayrollDto {
   @ApiProperty({ minimum: 1, maximum: 12 })
@@ -18,6 +18,13 @@ export class CalculatePayrollDto {
   @IsOptional()
   @IsUUID()
   employeeId?: string;
+
+  // Only these people ("Recalculate outdated"), in one request. The bulk rules still apply (someone who has left is skipped).
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID('4', { each: true })
+  employeeIds?: string[];
 
   // Ignored when employeeId is set (that's already a single explicit
   // target). Only applies to the bulk "run for everyone" path — lets HR

@@ -3089,11 +3089,18 @@ export class PayrollService {
   ) {
     const today = await this.orgToday(organizationId);
     this.assertMonthStarted(dto.month, dto.year, today);
-    const employees = await this.targetEmployees(
-      dto.employeeId,
-      organizationId,
-      dto.excludeEmployeeIds,
-    );
+    const employees =
+      !dto.employeeId && dto.employeeIds?.length
+        ? await this.scopedPrisma.user.findMany({
+            // Named people already have a run for the month, so the standing excludeFromPayroll flag does not apply.
+            where: { id: { in: dto.employeeIds }, organizationId, isActive: true },
+            orderBy: EMPLOYEE_ORDER_BY,
+          })
+        : await this.targetEmployees(
+            dto.employeeId,
+            organizationId,
+            dto.excludeEmployeeIds,
+          );
     await this.assertNoPendingLeave(
       dto,
       organizationId,
