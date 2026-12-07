@@ -19,6 +19,7 @@ import { ReviewLeaveEncashmentDto } from './dto/review-leave-encashment.dto';
 import { QueryLeaveEncashmentDto } from './dto/query-leave-encashment.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { BulkDecisionDto, runBulk } from '../common/bulk-decision';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 type Caller = Omit<User, 'password'>;
@@ -30,6 +31,15 @@ export class LeaveEncashmentsController {
   constructor(
     private readonly leaveEncashmentsService: LeaveEncashmentsService,
   ) {}
+
+  @Patch('bulk-review')
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
+  @UseGuards(RolesGuard)
+  bulkReview(@Body() dto: BulkDecisionDto, @CurrentUser() caller: Caller) {
+    return runBulk(dto.ids, (id) =>
+      this.leaveEncashmentsService.review(id, { status: dto.decision, comments: dto.comments }, caller, caller.organizationId),
+    );
+  }
 
   // No @Roles() — any authenticated caller (self-scoped for EMPLOYEE,
   // service-side).

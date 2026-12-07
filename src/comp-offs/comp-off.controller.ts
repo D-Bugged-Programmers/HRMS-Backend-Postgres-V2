@@ -21,6 +21,7 @@ import { ReviewCompOffDto } from './dto/review-comp-off.dto';
 import { ListCompOffsQueryDto } from './dto/list-comp-offs-query.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { BulkDecisionDto, runBulk } from '../common/bulk-decision';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 type Caller = Omit<User, 'password'>;
@@ -30,6 +31,15 @@ type Caller = Omit<User, 'password'>;
 @Controller('comp-offs')
 export class CompOffController {
   constructor(private readonly compOffService: CompOffService) {}
+
+  @Patch('bulk-review')
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
+  @UseGuards(RolesGuard)
+  bulkReview(@Body() dto: BulkDecisionDto, @CurrentUser() caller: Caller) {
+    return runBulk(dto.ids, (id) =>
+      this.compOffService.review(id, { decision: dto.decision, comments: dto.comments }, caller, caller.organizationId),
+    );
+  }
 
   @Get()
   findAll(@Query() query: ListCompOffsQueryDto, @CurrentUser() caller: Caller) {

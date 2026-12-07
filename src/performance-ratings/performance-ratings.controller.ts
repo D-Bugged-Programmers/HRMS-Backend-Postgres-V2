@@ -3,6 +3,7 @@
 // Important: EMPLOYEE can only reach GET (self-only, APPROVED-only — enforced in the service's findAll,
 // never trust the query for that scoping); upsert/approve/reject stay narrower per-route below.
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -21,6 +22,7 @@ import { ApprovePerformanceRatingDto } from './dto/approve-performance-rating.dt
 import { RejectPerformanceRatingDto } from './dto/reject-performance-rating.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { BulkDecisionDto, runBulk } from '../common/bulk-decision';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 type Caller = Omit<User, 'password'>;
@@ -32,6 +34,20 @@ export class PerformanceRatingsController {
   constructor(
     private readonly performanceRatingsService: PerformanceRatingsService,
   ) {}
+
+  @Patch('bulk-review')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  bulkReview(@Body() dto: BulkDecisionDto, @CurrentUser() caller: Caller) {
+    const reason = dto.comments?.trim() ?? '';
+    if (dto.decision === 'REJECTED' && !reason)
+      throw new BadRequestException('A reason is required to reject a rating.');
+    return runBulk(dto.ids, (id) =>
+      dto.decision === 'REJECTED'
+        ? this.performanceRatingsService.reject(id, { reason }, caller, caller.organizationId)
+        : this.performanceRatingsService.approve(id, {}, caller, caller.organizationId),
+    );
+  }
 
   @Get('variable-pay-status')
   @Roles(Role.ADMIN, Role.HR, Role.MANAGER)

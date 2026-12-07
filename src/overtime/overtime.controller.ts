@@ -29,6 +29,7 @@ import { QueryOvertimeDto } from './dto/query-overtime.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { OvertimeEligibilityQueryDto } from './dto/overtime-eligibility.dto';
+import { BulkDecisionDto, runBulk } from '../common/bulk-decision';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 type Caller = Omit<User, 'password'>;
@@ -53,6 +54,15 @@ export class OvertimeController {
     private readonly ruleSets: OvertimeRuleSetsService,
     private readonly reportService: OvertimeReportService,
   ) {}
+
+  @Patch('bulk-review')
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
+  @UseGuards(RolesGuard)
+  bulkReview(@Body() dto: BulkDecisionDto, @CurrentUser() caller: Caller) {
+    return runBulk(dto.ids, (id) =>
+      this.overtimeService.review(id, { status: dto.decision, comments: dto.comments }, caller, caller.organizationId),
+    );
+  }
 
   // ---- Overtime report and department budgets (Admin / HR) ----
   @Get('report')

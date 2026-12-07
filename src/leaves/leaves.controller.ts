@@ -32,6 +32,7 @@ import {
 } from './dto/leave-cancel-request.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { BulkDecisionDto, runBulk } from '../common/bulk-decision';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 type Caller = Omit<User, 'password'>;
@@ -44,6 +45,15 @@ export class LeavesController {
     private readonly leavesService: LeavesService,
     private readonly stampRepair: LeaveStampRepairService,
   ) {}
+
+  @Patch('bulk-review')
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
+  @UseGuards(RolesGuard)
+  bulkReview(@Body() dto: BulkDecisionDto, @CurrentUser() caller: Caller) {
+    return runBulk(dto.ids, (id) =>
+      this.leavesService.review(id, { decision: dto.decision, comments: dto.comments }, caller, caller.organizationId),
+    );
+  }
 
   // Admin: puts back the holidays / weekly offs that older leave approvals wrongly marked as On Leave. dryRun (the default) only
   // reports what it would change; send { "dryRun": false } to apply. Declared before the parameterised routes.

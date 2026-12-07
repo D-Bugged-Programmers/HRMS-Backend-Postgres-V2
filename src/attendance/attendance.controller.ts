@@ -38,6 +38,7 @@ import { BackfillAttendanceDto } from './dto/backfill-attendance.dto';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { BulkDecisionDto, runBulk } from '../common/bulk-decision';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { EXPENSIVE_OP_THROTTLE_LIMIT } from '../common/throttle.constants';
 
@@ -47,6 +48,30 @@ type Caller = Omit<User, 'password'>;
 @Controller('attendance')
 export class AttendanceController {
   constructor(private readonly attendanceService: AttendanceService) {}
+
+  @Patch('regularization/bulk-review')
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
+  @UseGuards(RolesGuard)
+  @ApiBearerAuth('access-token')
+  bulkReviewRegularization(@Body() dto: BulkDecisionDto, @CurrentUser() caller: Caller) {
+    return runBulk(dto.ids, (id) =>
+      this.attendanceService.reviewRegularization(id, { decision: dto.decision, comments: dto.comments }, caller, caller.organizationId),
+    );
+  }
+
+  @Patch('work-arrangement/bulk-review')
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
+  @UseGuards(RolesGuard)
+  @ApiBearerAuth('access-token')
+  bulkReviewWfh(@Body() dto: BulkDecisionDto, @CurrentUser() caller: Caller) {
+    // The id of a multi-day request arrives as "group:<requestId>".
+    const body = { decision: dto.decision, comments: dto.comments };
+    return runBulk(dto.ids, (id) =>
+      id.startsWith('group:')
+        ? this.attendanceService.reviewWfhRequestGroup(id.slice(6), body, caller, caller.organizationId)
+        : this.attendanceService.reviewWorkArrangement(id, body, caller, caller.organizationId),
+    );
+  }
 
   // Machine-to-machine webhook from the Face API device — exempt from the
   // global JwtAuthGuard, authenticated instead by a shared-secret header.

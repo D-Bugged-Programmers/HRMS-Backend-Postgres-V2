@@ -5,6 +5,7 @@
 //   one for themselves (request), which sits PENDING until an HR/Admin approve()s or reject()s it — reads
 //   self-scope in the service either way.
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -26,6 +27,7 @@ import { RecordRepaymentDto } from './dto/record-repayment.dto';
 import { QueryLoanDto } from './dto/query-loan.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
+import { BulkDecisionDto, runBulk } from '../common/bulk-decision';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 type Caller = Omit<User, 'password'>;
@@ -36,6 +38,23 @@ import { MAX_LOAN_INTEREST_RATE, MAX_LOAN_TENURE_MONTHS } from './loan-limits';
 @Controller('loans')
 export class LoansController {
   constructor(private readonly loansService: LoansService) {}
+
+  @Patch('bulk-review')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  bulkReview(@Body() dto: BulkDecisionDto, @CurrentUser() caller: Caller) {
+    // Approving a loan needs its own terms, so only rejecting is offered in bulk.
+    if (dto.decision !== 'REJECTED')
+      throw new BadRequestException('Loan requests are approved one at a time.');
+    const reason = dto.comments?.trim() ?? '';
+    if (reason.length < 10)
+      throw new BadRequestException(
+        'Enter the reason for rejecting (at least 10 characters) - it is shared with the employee.',
+      );
+    return runBulk(dto.ids, (id) =>
+      this.loansService.reject(id, { reason }, caller, caller.organizationId),
+    );
+  }
 
   // The server's limits on a sanction, so a client shows the same figures it will be held to.
   @Get('limits')
