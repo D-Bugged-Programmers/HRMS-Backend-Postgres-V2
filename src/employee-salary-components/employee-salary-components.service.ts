@@ -659,12 +659,48 @@ export class EmployeeSalaryComponentsService {
     const newFrom = dto.newEffectiveFrom ?? oldFrom;
     const moved = newFrom !== oldFrom;
     const lines = new Map((dto.lines ?? []).map((l) => [l.componentCode, l]));
-    for (const code of lines.keys()) {
-      if (!rows.some((r) => r.componentCode === code)) {
+    // A line for a component the revision does not carry yet adds it to the revision (a fixed monthly / yearly amount).
+    const addLines = [...lines.values()].filter(
+      (l) => !rows.some((r) => r.componentCode === l.componentCode),
+    );
+    for (const l of addLines) {
+      if (l.fixedAmount === undefined) {
         throw new BadRequestException(
-          `${code} is not part of the revision dated ${dmyText(oldFrom)}.`,
+          `${l.componentCode} is not part of the revision dated ${dmyText(oldFrom)}; give an amount to add it.`,
         );
       }
+    }
+    const addComponents = new Map<string, SalaryComponent>();
+    for (const l of addLines) {
+      const component = await this.scopedPrisma.salaryComponent.findFirst({
+        where: {
+          organizationId,
+          code: l.componentCode,
+          isActive: true,
+          isStatutory: false,
+        },
+      });
+      if (!component) {
+        throw new BadRequestException(
+          `${l.componentCode} is not a salary component that can be added here.`,
+        );
+      }
+      // One value per component per date: it must not already have a value running on the revision's date.
+      const others = await this.scopedPrisma.employeeSalaryComponent.findMany({
+        where: { organizationId, employeeId, componentCode: l.componentCode },
+      });
+      if (
+        others.some(
+          (o) =>
+            o.effectiveFrom <= newFrom &&
+            (o.effectiveTo === null || o.effectiveTo >= newFrom),
+        )
+      ) {
+        throw new BadRequestException(
+          `${component.name} already has a value on ${dmyText(newFrom)}. Edit it in the revision that holds it.`,
+        );
+      }
+      addComponents.set(l.componentCode, component);
     }
 
     const previous = new Map<string, EmployeeSalaryComponent>();
@@ -741,6 +777,36 @@ export class EmployeeSalaryComponentsService {
             });
           }
         }
+        for (const l of addLines) {
+          const component = addComponents.get(l.componentCode) as SalaryComponent;
+          // Ends the day before the component's next value, if it has a later one; otherwise it keeps running.
+          const later = await tx.employeeSalaryComponent.findMany({
+            where: {
+              organizationId,
+              employeeId,
+              componentCode: l.componentCode,
+              effectiveFrom: { gt: newFrom },
+            },
+            orderBy: { effectiveFrom: 'asc' },
+            take: 1,
+          });
+          await tx.employeeSalaryComponent.create({
+            data: {
+              organizationId,
+              employeeId,
+              componentId: component.id,
+              componentCode: component.code,
+              valueType: 'FIXED',
+              fixedAmount: l.fixedAmount as number,
+              amountBasis: l.amountBasis ?? 'MONTHLY',
+              isEnabled: l.isEnabled ?? true,
+              revisionNote: dto.revisionNote ?? '',
+              effectiveFrom: newFrom,
+              effectiveTo: later[0] ? dayBefore(later[0].effectiveFrom) : null,
+              createdById: actorId,
+            },
+          });
+        }
       });
     } catch (err) {
       if (
@@ -769,7 +835,11 @@ export class EmployeeSalaryComponentsService {
     });
     // Pay inputs changed: open (calculated, not locked) payroll runs must be recalculated before sign-off.
     await markOpenPayrollStale(this.scopedPrisma, organizationId, { employeeId }, undefined).catch(() => 0);
-    return { effectiveFrom: newFrom, updated: rows.length };
+    return {
+      effectiveFrom: newFrom,
+      updated: rows.length,
+      added: addLines.length,
+    };
   }
 
   // Distinct start dates, after the 1st of `month` (YYYY-MM), of revisions that replaced an earlier salary, with the

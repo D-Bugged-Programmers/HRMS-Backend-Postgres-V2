@@ -702,3 +702,57 @@ describe('salary summaries for the directory', () => {
     expect(s.hasStructure).toBe(false);
   });
 });
+
+describe('salary structure: editing a revision to add a component', () => {
+  it('adds a component the revision did not carry, starting on the revision date', async () => {
+    const { service, rows } = build({
+      rows: [open('BASIC', 50000, '2026-01-12')],
+    });
+    const res = await service.editRevision(
+      'e1',
+      {
+        effectiveFrom: '2026-01-12',
+        lines: [{ componentCode: 'HRA', fixedAmount: 5000 }],
+      } as never,
+      'admin',
+      'org',
+    );
+    expect(res.added).toBe(1);
+    expect(rows.find((r) => r.componentCode === 'HRA')).toMatchObject({
+      effectiveFrom: '2026-01-12',
+      effectiveTo: null,
+      valueType: 'FIXED',
+      fixedAmount: 5000,
+      amountBasis: 'MONTHLY',
+    });
+  });
+
+  it('refuses a component that already has a value running on that date', async () => {
+    const { service } = build({
+      rows: [open('BASIC', 50000, '2026-01-12'), open('HRA', 4000, '2026-01-01')],
+    });
+    await expect(
+      service.editRevision(
+        'e1',
+        {
+          effectiveFrom: '2026-01-12',
+          lines: [{ componentCode: 'HRA', fixedAmount: 5000 }],
+        } as never,
+        'admin',
+        'org',
+      ),
+    ).rejects.toThrow(/already has a value/);
+  });
+
+  it('a new component needs an amount', async () => {
+    const { service } = build({ rows: [open('BASIC', 50000, '2026-01-12')] });
+    await expect(
+      service.editRevision(
+        'e1',
+        { effectiveFrom: '2026-01-12', lines: [{ componentCode: 'HRA' }] } as never,
+        'admin',
+        'org',
+      ),
+    ).rejects.toThrow(/give an amount/);
+  });
+});
