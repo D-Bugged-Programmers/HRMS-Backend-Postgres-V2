@@ -727,21 +727,28 @@ describe('salary structure: editing a revision to add a component', () => {
     });
   });
 
-  it('refuses a component that already has a value running on that date', async () => {
-    const { service } = build({
+  it('a component that already runs from an earlier revision is revised from this date', async () => {
+    const { service, rows } = build({
       rows: [open('BASIC', 50000, '2026-01-12'), open('HRA', 4000, '2026-01-01')],
     });
-    await expect(
-      service.editRevision(
-        'e1',
-        {
-          effectiveFrom: '2026-01-12',
-          lines: [{ componentCode: 'HRA', fixedAmount: 5000 }],
-        } as never,
-        'admin',
-        'org',
-      ),
-    ).rejects.toThrow(/already has a value/);
+    await service.editRevision(
+      'e1',
+      {
+        effectiveFrom: '2026-01-12',
+        lines: [{ componentCode: 'HRA', fixedAmount: 5000 }],
+      } as never,
+      'admin',
+      'org',
+    );
+    const hra = rows.filter((r) => r.componentCode === 'HRA');
+    expect(hra).toHaveLength(2);
+    expect(hra.find((r) => r.fixedAmount === 4000)).toMatchObject({
+      effectiveTo: '2026-01-11',
+    });
+    expect(hra.find((r) => r.fixedAmount === 5000)).toMatchObject({
+      effectiveFrom: '2026-01-12',
+      effectiveTo: null,
+    });
   });
 
   it('a new component needs an amount', async () => {

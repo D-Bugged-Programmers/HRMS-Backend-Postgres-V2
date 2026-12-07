@@ -671,6 +671,8 @@ export class EmployeeSalaryComponentsService {
       }
     }
     const addComponents = new Map<string, SalaryComponent>();
+    // Earlier values of an added component that are still running on the revision's date: they end the day before it.
+    const closing: EmployeeSalaryComponent[] = [];
     for (const l of addLines) {
       const component = await this.scopedPrisma.salaryComponent.findFirst({
         where: {
@@ -685,20 +687,23 @@ export class EmployeeSalaryComponentsService {
           `${l.componentCode} is not a salary component that can be added here.`,
         );
       }
-      // One value per component per date: it must not already have a value running on the revision's date.
+      // One value per component per date. A value that started earlier and is still running is closed the day before
+      // (this revision then sets the new value from its date, as a revision of that component would).
       const others = await this.scopedPrisma.employeeSalaryComponent.findMany({
         where: { organizationId, employeeId, componentCode: l.componentCode },
       });
-      if (
-        others.some(
-          (o) =>
-            o.effectiveFrom <= newFrom &&
-            (o.effectiveTo === null || o.effectiveTo >= newFrom),
-        )
-      ) {
+      if (others.some((o) => o.effectiveFrom === newFrom)) {
         throw new BadRequestException(
-          `${component.name} already has a value on ${dmyText(newFrom)}. Edit it in the revision that holds it.`,
+          `${component.name} already has a value starting on ${dmyText(newFrom)}. Change it in the list above instead of adding it.`,
         );
+      }
+      for (const o of others) {
+        if (
+          o.effectiveFrom < newFrom &&
+          (o.effectiveTo === null || o.effectiveTo >= newFrom)
+        ) {
+          closing.push(o);
+        }
       }
       addComponents.set(l.componentCode, component);
     }
@@ -776,6 +781,12 @@ export class EmployeeSalaryComponentsService {
               data: { effectiveTo: dayBefore(newFrom) },
             });
           }
+        }
+        for (const o of closing) {
+          await tx.employeeSalaryComponent.updateMany({
+            where: { id: o.id, organizationId },
+            data: { effectiveTo: dayBefore(newFrom) },
+          });
         }
         for (const l of addLines) {
           const component = addComponents.get(l.componentCode) as SalaryComponent;
