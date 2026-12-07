@@ -61,6 +61,7 @@ function build(employees: Row[], runs: Row[] = [], extraPrisma: Row = {}) {
       findFirst: async (a: Row) =>
         employees.find((e) => e.id === a?.where?.id && e.isActive) ?? null,
     },
+    auditLog: { findMany: async () => [] },
     department: { findMany: async () => [] },
     settlement: { findMany: async () => [] },
     employeeOpeningBalance: {
@@ -703,5 +704,32 @@ describe('attendance gaps warning', () => {
     );
     const gaps = await service.getAttendanceGaps(10, 2026, 'org');
     expect(gaps.map((g) => g.employeeId)).toEqual(['a', 'b']);
+  });
+});
+
+describe('days corrected by hand survive a recalculation', () => {
+  const withLogs = (details: Record<string, unknown>[]) => {
+    const service = build([], []).service as any;
+    service.scopedPrisma = {
+      auditLog: { findMany: async () => details.map((d) => ({ details: d })) },
+    };
+    return service;
+  };
+  const run = {
+    id: 'r1',
+    attendanceSummary: { lopDays: 0, unpaidLeaveDays: 1, latePenaltyDays: 2 },
+  };
+
+  it('carries the days an Edit Payroll correction changed, as the run holds them', async () => {
+    const service = withLogs([{ lopDaysOverride: 0 }, { latePenaltyDaysOverride: 2 }]);
+    await expect(service.manualDaysOfRun(run, 'org')).resolves.toEqual({
+      lopDaysOverride: 0,
+      latePenaltyDaysOverride: 2,
+    });
+  });
+
+  it('a run that was never corrected (or edited lines only) follows attendance', async () => {
+    const service = withLogs([{ netPay: 100, reason: 'PF base corrected' }]);
+    await expect(service.manualDaysOfRun(run, 'org')).resolves.toBeUndefined();
   });
 });

@@ -3112,6 +3112,9 @@ export class PayrollService {
       reason: string;
     }[] = [];
 
+    // Runs recalculated with the LOP / LWP / late days someone corrected by hand kept (said in the result).
+    const keptManualDays: { employeeId: string; name: string; code: string; lop?: number; lwp?: number; late?: number }[] = [];
+
     // One batched existence check instead of one findFirst per employee —
     // the per-employee calculatePayroll()/create/update below still has to
     // run individually (real computation, and one employee's failure must
@@ -3289,11 +3292,27 @@ export class PayrollService {
       // One employee's misconfigured/missing salary structure must not
       // abort the whole company's payroll run — isolate it.
       try {
+        // A run whose days were corrected by hand (Edit Payroll) keeps those days when it is worked out again, instead of
+        // going back to what attendance alone gives. Type the attendance days into Edit Payroll to use them instead.
+        const manualDays = run
+          ? await this.manualDaysOfRun(run, organizationId)
+          : undefined;
+        if (manualDays) {
+          keptManualDays.push({
+            employeeId: employee.id,
+            name: employee.name,
+            code: employee.employeeId,
+            lop: manualDays.lopDaysOverride,
+            lwp: manualDays.lwpDaysOverride,
+            late: manualDays.latePenaltyDaysOverride,
+          });
+        }
         const calc = await this.calculatePayroll(
           employee.id,
           dto.month,
           dto.year,
           organizationId,
+          manualDays,
         );
         const badField = nonFiniteMoneyField(calc);
         if (badField) {
@@ -3520,6 +3539,7 @@ export class PayrollService {
       skipped,
       warnings,
       notices,
+      keptManualDays,
     };
   }
 
@@ -5092,6 +5112,47 @@ export class PayrollService {
             : summary?.unpaidLeaveDays),
       },
     );
+  }
+
+  // The LOP / LWP / late-mark days a person corrected by hand on this run (Edit Payroll writes them to the audit trail),
+  // as the run holds them now. undefined when none was ever corrected.
+  private async manualDaysOfRun(
+    run: { id: string; attendanceSummary: unknown },
+    organizationId: string,
+  ) {
+    const logs = await this.scopedPrisma.auditLog.findMany({
+      where: {
+        organizationId,
+        action: 'PAYROLL_ADJUSTED',
+        targetId: run.id,
+      },
+      select: { details: true },
+    });
+    const corrected = (key: string) =>
+      logs.some(
+        (l) =>
+          (l.details as Record<string, unknown> | null)?.[key] !== undefined,
+      );
+    const summary = (run.attendanceSummary ?? {}) as {
+      lopDays?: number;
+      unpaidLeaveDays?: number;
+      latePenaltyDays?: number;
+    };
+    const out: {
+      lopDaysOverride?: number;
+      lwpDaysOverride?: number;
+      latePenaltyDaysOverride?: number;
+    } = {};
+    if (corrected('lopDaysOverride') && summary.lopDays !== undefined)
+      out.lopDaysOverride = summary.lopDays;
+    if (corrected('lwpDaysOverride') && summary.unpaidLeaveDays !== undefined)
+      out.lwpDaysOverride = summary.unpaidLeaveDays;
+    if (
+      corrected('latePenaltyDaysOverride') &&
+      summary.latePenaltyDays !== undefined
+    )
+      out.latePenaltyDaysOverride = summary.latePenaltyDays;
+    return Object.keys(out).length ? out : undefined;
   }
 
   // Earnings and deductions for corrected days, without saving anything.
