@@ -163,11 +163,11 @@ describe('payroll workflow: the sign-off chain', () => {
     ]);
   });
 
-  it('a run with nothing to pay (gross 0) cannot be verified', async () => {
+  it('a run with nothing to pay (gross 0) can be verified; HR sees it flagged beforehand', async () => {
     const { service } = build([run({ grossSalary: 0, netPay: 0 })]);
-    await expect(service.verify('r1', hr('v1'), 'org')).rejects.toThrow(
-      /gross is 0/,
-    );
+    await expect(service.verify('r1', hr('v1'), 'org')).resolves.toMatchObject({
+      status: 'VERIFIED',
+    });
   });
 
   it('a negative net pay can never move forward', async () => {

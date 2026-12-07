@@ -6643,27 +6643,8 @@ export class PayrollService {
         skipped.push({ id: run.id, status: 'negative_net_pay' });
         continue;
       }
-      // A run with nothing to pay is not something to sign off: it is what an employee with no salary structure (or a
-      // month that has not been worked) calculates to. Recalculate it first.
-      // A month that is loss-of-pay throughout (no payable days at all) is a real, explained zero, so it may proceed.
-      const att = (run.attendanceSummary ?? {}) as {
-        payableDays?: number;
-        lopDays?: number;
-      };
-      const fullLop = Number(att.payableDays) === 0 && Number(att.lopDays) > 0;
-      if (
-        config.toStatus === PayrollRunStatus.VERIFIED &&
-        run.grossSalary <= 0 &&
-        !fullLop
-      ) {
-        skipped.push({
-          id: run.id,
-          status: 'zero_gross',
-          reason:
-            "This payroll run has no earnings (gross is 0) - check the employee's salary structure and attendance, then recalculate it before verifying.",
-        });
-        continue;
-      }
+      // A run with nothing to pay (gross 0) can be verified: HR sees it flagged in "Before you run" (No earnings this
+      // month) and decides. A negative net is still refused above.
       // Attendance, leave or overtime changed after this run was calculated: its figures are out of date.
       if (run.inputsChangedAt) {
         skipped.push({
