@@ -689,7 +689,9 @@ export class AttendanceService {
       existing &&
       noPunchSinceSet &&
       (existing.source === AttendanceSource.REGULARIZED ||
-        existing.source === AttendanceSource.EXCEL_IMPORT)
+        existing.source === AttendanceSource.EXCEL_IMPORT ||
+        // A half day of leave whose worked half came from an upload keeps those times too.
+        (isHalfLeaveStamp(existing) && existing.leaveOverriddenSource === AttendanceSource.EXCEL_IMPORT))
     ) {
       if (!opts?.rejudgeStored || (!existing.inTime && !existing.outTime)) {
         return existing;
@@ -1226,6 +1228,8 @@ export class AttendanceService {
         if (!isEmployedOn(employee.exitDate, row.date)) return;
         const hasPunch = !!(row.inTime || row.outTime);
         if (row.date > yesterday && !hasPunch) return;
+        // An uploaded or regularized day with no times (a Work From Home upload) has nothing to judge: it stays as set.
+        if (!hasPunch && (row.source === AttendanceSource.EXCEL_IMPORT || row.source === AttendanceSource.REGULARIZED)) return;
         const department = employee.departmentId
           ? (departmentById.get(employee.departmentId) ?? null)
           : null;
@@ -6022,6 +6026,13 @@ export class AttendanceService {
           // from the batched pre-fetch and create a duplicate.
           existingByKey.set(`${empId}:${date}`, createdRow);
         }
+        // The file is now the record for this day: punches already there are set aside (kept, but no longer counted), as a
+        // manual entry does. Without this the 01:00 / 08:00 sweeps rebuilt the day from them and undid the upload. A punch
+        // that arrives after the upload still counts.
+        await this.scopedPrisma.punch.updateMany({
+          where: { organizationId, employeeId: empId, punchTime: shiftPunchWindow(date, shiftConfig), replacedAt: null },
+          data: { replacedAt: new Date() },
+        });
         // Work on a weekly off / holiday (or past the shift end) in the imported sheet becomes a pending overtime
         // request, exactly as a live punch would - the approver then decides how it is compensated. Never lets a
         // failure here fail the row: the attendance itself is already saved.
