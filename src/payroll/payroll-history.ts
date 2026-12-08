@@ -50,7 +50,6 @@ export function historyRowProblem(row: PayrollHistoryRowDto, daysInMonth: number
   const deductions = total(DEDUCTIONS.map(([key]) => ({ amount: Number(row[key]) })));
   if (Math.abs(deductions - row.totalDeduction) > TOLERANCE) return `Deductions add up to ${deductions}, but Total Deduction is ${row.totalDeduction}.`;
   if (Math.abs(row.totalGross - row.totalDeduction - row.netPay) > TOLERANCE) return 'Net Pay is not Total Gross minus Total Deduction.';
-  if (row.totalGross <= 0) return 'Total Gross is zero.';
   if (row.netPay < 0) return 'Net Pay is negative.';
   return null;
 }

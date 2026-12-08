@@ -26,6 +26,9 @@ describe('past salary sheet row', () => {
 
   it('refuses totals that do not add up', () => {
     expect(historyRowProblem(row(), 30)).toBeNull();
+    // A month with nothing paid (absent throughout) is still taken.
+    const nothing = Object.fromEntries(Object.entries(row()).map(([k, v]) => [k, typeof v === 'number' ? 0 : v]));
+    expect(historyRowProblem(nothing as ReturnType<typeof row>, 30)).toBeNull();
     expect(historyRowProblem(row({ totalGross: 16000 }), 30)).toContain('Total Gross');
     expect(historyRowProblem(row({ totalDeduction: 3000 }), 30)).toContain('Total Deduction');
     expect(historyRowProblem(row({ netPay: 1 }), 30)).toContain('Net Pay');
