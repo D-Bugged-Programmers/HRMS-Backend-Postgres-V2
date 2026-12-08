@@ -1,6 +1,6 @@
 // Purpose: Exposes endpoints to apply for, list, update, review, and cancel leave requests, plus balance/team-calendar views.
 // Responsibilities: Validates DTOs and delegates all logic to LeavesService.
-// Important: Most routes have no @Roles() and self-scope in the service; team-calendar/credit-history/review are ADMIN/HR/MANAGER.
+// Important: Most routes have no @Roles() and self-scope in the service; team-calendar/review are ADMIN/HR/MANAGER, credit-history is ADMIN/HR.
 import {
   Body,
   BadRequestException,
@@ -180,7 +180,7 @@ export class LeavesController {
   }
 
   @Get('credit-history')
-  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
+  @Roles(Role.ADMIN, Role.HR)
   @UseGuards(RolesGuard)
   creditHistory(@CurrentUser() caller: Caller) {
     return this.leavesService.getCreditHistory(caller.organizationId);

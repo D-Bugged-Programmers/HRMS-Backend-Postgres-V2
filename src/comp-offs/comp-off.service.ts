@@ -256,7 +256,11 @@ export class CompOffService {
     });
     // Companies that turned on automatic approval: a self-raised request for a day off that the punches confirm was worked
     // (checked above), within the allowed days, is approved right away through the normal review path.
-    if (targetEmployeeId === actor.id && compOff.status === 'PENDING') {
+    if (
+      targetEmployeeId === actor.id &&
+      compOff.status === 'PENDING' &&
+      (await this.punchesConfirm(targetEmployeeId, dto.earnedForDate, compOff.daysEarned, organizationId))
+    ) {
       const approved = await this.tryAutoApprove(
         compOff.id,
         compOff.daysEarned,
@@ -572,6 +576,24 @@ export class CompOffService {
       throw new BadRequestException(
         `${dmyText(date)} is a regular working day, so it does not earn a comp-off. Comp-off is only for work on a weekly off or a holiday - if this day was a public holiday, add it to the Holiday calendar first.`,
       );
+    }
+  }
+
+  // True only when the recorded hours of that day earn at least the days claimed. A day with no punches is not
+  // confirmed: it waits for an approver.
+  private async punchesConfirm(
+    employeeId: string,
+    date: string,
+    daysClaimed: number,
+    organizationId: string,
+  ): Promise<boolean> {
+    const employee = await this.loadEarner(employeeId, organizationId);
+    if (!employee) return false;
+    try {
+      const { days, hoursWorked } = await this.daysEarnedFor(employee, date, organizationId);
+      return hoursWorked !== null && days >= daysClaimed;
+    } catch {
+      return false;
     }
   }
 

@@ -58,6 +58,9 @@ import { getOrgLeaveSwitches } from '../organizations/org-leave-switches';
 import { requireReason } from '../common/require-reason';
 type Actor = Omit<User, 'password'>;
 
+// Web and mobile show a rejected request carrying this note as "Withdrawn".
+export const WITHDRAWN_NOTE = 'Withdrawn by the employee.';
+
 interface EncashmentRule {
   allowed?: boolean;
   maxDaysPerYear?: number;
@@ -342,6 +345,71 @@ export class LeaveEncashmentsService {
     return created;
   }
 
+  // The employee takes back a request nobody has decided yet: it is closed and the held days return to the balance.
+  async withdraw(id: string, actor: Actor, organizationId: string) {
+    const row = await this.scopedPrisma.leaveEncashment.findFirst({
+      where: { id, organizationId },
+    });
+    if (!row) throw new NotFoundException('Leave encashment request not found.');
+    if (row.employeeId !== actor.id) {
+      throw new ForbiddenException('You can only withdraw your own request.');
+    }
+    const result = await this.scopedPrisma.$transaction(async (tx) => {
+      const { count } = await tx.leaveEncashment.updateMany({
+        where: { id, organizationId, status: LeaveEncashmentStatus.PENDING },
+        data: { status: LeaveEncashmentStatus.REJECTED, decisionNote: WITHDRAWN_NOTE },
+      });
+      if (count === 0) {
+        throw new ConflictException('Only a pending request can be withdrawn.');
+      }
+      if (row.leaveTypeId) await this.releaseHeldDays(tx, row, organizationId);
+      return tx.leaveEncashment.findFirstOrThrow({ where: { id, organizationId } });
+    });
+    await this.auditLogService.log({
+      actorId: actor.id,
+      action: 'LEAVE_ENCASHMENT_WITHDRAWN',
+      module: 'LEAVE',
+      organizationId,
+      targetId: id,
+      details: { employeeId: row.employeeId },
+    });
+    await this.timelineService.logEvent({
+      organizationId,
+      employeeId: row.employeeId,
+      eventKey: 'LEAVE_ENCASHMENT_REVIEWED',
+      performedById: actor.id,
+      description: 'Leave encashment request withdrawn.',
+    });
+    return result;
+  }
+
+  private async releaseHeldDays(
+    tx: Prisma.TransactionClient,
+    row: { employeeId: string; leaveTypeId: string | null; days: number },
+    organizationId: string,
+  ) {
+    const cfg = await getLeaveYearConfig(tx, organizationId);
+    const tz =
+      (
+        await tx.organization.findFirst({
+          where: { id: organizationId },
+          select: { timezone: true },
+        })
+      )?.timezone ?? 'Asia/Kolkata';
+    const balanceRow = await this.leaveBalanceService.ensureBalanceRow(
+      tx,
+      row.employeeId,
+      row.leaveTypeId!,
+      currentLeaveYear(localDateStr(tz), cfg),
+      organizationId,
+    );
+    await tx.leaveBalance.updateMany({
+      where: { id: balanceRow.id, organizationId },
+      data: { pending: { decrement: row.days } },
+    });
+    await this.leaveBalanceService.recalculate(tx, balanceRow.id, organizationId);
+  }
+
   // Single-level review, matching Overtime — no "already reviewed" guard,
   // ported as-is (the old controller allows re-targeting APPROVED<->PROCESSED
   // freely).
@@ -452,31 +520,7 @@ export class LeaveEncashmentsService {
 
       // Rejected: the days held at request time go back to the employee.
       if (dto.status === LeaveEncashmentStatus.REJECTED && row.leaveTypeId) {
-        const decisionCfg = await getLeaveYearConfig(tx, organizationId);
-        const decisionTz =
-          (
-            await tx.organization.findFirst({
-              where: { id: organizationId },
-              select: { timezone: true },
-            })
-          )?.timezone ?? 'Asia/Kolkata';
-        const year = currentLeaveYear(localDateStr(decisionTz), decisionCfg);
-        const balanceRow = await this.leaveBalanceService.ensureBalanceRow(
-          tx,
-          row.employeeId,
-          row.leaveTypeId,
-          year,
-          organizationId,
-        );
-        await tx.leaveBalance.updateMany({
-          where: { id: balanceRow.id, organizationId },
-          data: { pending: { decrement: row.days } },
-        });
-        await this.leaveBalanceService.recalculate(
-          tx,
-          balanceRow.id,
-          organizationId,
-        );
+        await this.releaseHeldDays(tx, row, organizationId);
       }
 
       return tx.leaveEncashment.findFirstOrThrow({

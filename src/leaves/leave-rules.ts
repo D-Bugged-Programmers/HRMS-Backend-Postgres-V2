@@ -284,6 +284,18 @@ function isHolidayOrWeeklyOff(
   return isWeeklyOff(dateStr, weeklyOffs);
 }
 
+// The off days between a previous leave of the same type and one starting on `startDate` that the sandwich rule charges
+// to the later one (0 when it is a real break).
+export function sandwichGapDays(
+  startDate: string,
+  priorLeaveEndDate: string | null | undefined,
+  holidayDates: Set<string>,
+  weeklyOffs: WeeklyOffEntry[],
+  kinds: SandwichKinds,
+): number {
+  return computeSandwichAdjustedDays(0, startDate, priorLeaveEndDate, holidayDates, weeklyOffs, kinds);
+}
+
 // If the gap between a prior same-type leave's end and this request's
 // start is 1-3 days AND every gap day is a holiday/weekly-off, those gap
 // days get folded into totalDays too (the employee didn't really get a
@@ -470,6 +482,25 @@ export function checkLeaveRules(
         'The selected dates fall entirely on weekly-offs/holidays — there are no working days to apply leave for.',
       );
     }
+  }
+  // Off days are charged only when they fall between leave days: a request made up of nothing but off days is refused,
+  // even for a type whose sandwich rule would count them.
+  if (
+    !request.isHalfDay &&
+    !rules.countCalendarDays &&
+    rangeIsValid &&
+    (kinds.weeklyOffs || kinds.holidays) &&
+    totalDays > 0 &&
+    countWorkingDaysInclusive(
+      request.startDate,
+      request.endDate,
+      context.holidayDates,
+      context.weeklyOffs,
+    ) === 0
+  ) {
+    errors.push(
+      'The selected dates fall entirely on weekly-offs/holidays — there are no working days to apply leave for.',
+    );
   }
   if (
     !request.isHalfDay &&

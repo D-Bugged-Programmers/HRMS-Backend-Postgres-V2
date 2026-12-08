@@ -68,6 +68,12 @@ export class LeaveEncashmentsController {
     );
   }
 
+  // No @Roles() — the service allows only the person who raised the request.
+  @Patch(':id/withdraw')
+  withdraw(@Param('id') id: string, @CurrentUser() caller: Caller) {
+    return this.leaveEncashmentsService.withdraw(id, caller, caller.organizationId);
+  }
+
   @Patch(':id/review')
   @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
   @UseGuards(RolesGuard)

@@ -64,9 +64,11 @@ import {
   effectiveLeaveRules,
   rangesOverlap,
   rejectedLeaveDates,
+  sandwichGapDays,
   splitDaysByYear,
   LeaveRules,
 } from './leave-rules';
+import { readStoredFile } from '../files/file-storage.config';
 import {
   negativeBalanceRuleFor,
   splitForLossOfPay,
@@ -307,31 +309,36 @@ export class LeavesService {
 
   async apply(dto: ApplyLeaveDto, actor: Actor, organizationId: string) {
     await this.assertLeaveNotFrozen(actor, organizationId, dto.startDate);
-    // A leave cannot be dated more than a year ahead (a typo such as 2035 would otherwise become a pending request).
-    if (dto.startDate && dto.endDate) {
-      const limit = new Date(`${await orgToday(this.scopedPrisma, organizationId)}T00:00:00Z`);
-      limit.setUTCFullYear(limit.getUTCFullYear() + 1);
-      const limitYmd = limit.toISOString().slice(0, 10);
-      if (dto.startDate > limitYmd || dto.endDate > limitYmd) {
-        throw new BadRequestException(
-          'Leave can be applied up to one year ahead. Check the dates.',
-        );
-      }
-    }
-    // A leave for a month whose payroll is already locked/paid could never take effect in that payslip.
-    if (dto.startDate && dto.endDate) {
-      await assertPayrollMonthsUnlocked(
-        this.scopedPrisma,
-        organizationId,
-        actor.id,
-        monthsBetween(dto.startDate, dto.endDate),
-        'leave',
-        { startDate: dto.startDate, endDate: dto.endDate },
-      );
-    }
+    await this.assertDatesCanTakeEffect(dto, actor, organizationId);
     const lossOfPay = await this.planLossOfPaySplit(dto, actor, organizationId);
     if (!lossOfPay) return this.createLeaveInternal(dto, actor, organizationId);
     return this.applyWithLossOfPay(dto, actor, organizationId, lossOfPay);
+  }
+
+  // A leave cannot be dated more than a year ahead (a typo such as 2035 would otherwise become a request).
+  private async assertNotTooFarAhead(startDate: string, endDate: string, organizationId: string) {
+    const limit = new Date(`${await orgToday(this.scopedPrisma, organizationId)}T00:00:00Z`);
+    limit.setUTCFullYear(limit.getUTCFullYear() + 1);
+    const limitYmd = limit.toISOString().slice(0, 10);
+    if (startDate > limitYmd || endDate > limitYmd) {
+      throw new BadRequestException(
+        'Leave can be applied up to one year ahead. Check the dates.',
+      );
+    }
+  }
+
+  private async assertDatesCanTakeEffect(dto: ApplyLeaveDto, actor: Actor, organizationId: string) {
+    if (!dto.startDate || !dto.endDate) return;
+    await this.assertNotTooFarAhead(dto.startDate, dto.endDate, organizationId);
+    // A leave for a month whose payroll is already locked/paid could never take effect in that payslip.
+    await assertPayrollMonthsUnlocked(
+      this.scopedPrisma,
+      organizationId,
+      actor.id,
+      monthsBetween(dto.startDate, dto.endDate),
+      'leave',
+      { startDate: dto.startDate, endDate: dto.endDate },
+    );
   }
 
   // Company switch Allow Negative Leave Balance, mode "Mark as Loss of Pay": when the request needs more days than the
@@ -503,8 +510,7 @@ export class LeavesService {
     };
   }
 
-  // History of periodic accrual/carry-forward runs, visible to whoever can
-  // approve leave (HR triggers them, Managers get a read-only view) —
+  // History of periodic accrual/carry-forward runs, for Admin and HR —
   // mirrors the original release's getCreditHistory, sourced from the audit log
   // rather than a dedicated table since these are infrequent admin actions.
   async getCreditHistory(organizationId: string) {
@@ -522,7 +528,7 @@ export class LeavesService {
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
-    return { history: logs };
+    return { history: logs.map(({ ipAddress, requestId, ...log }) => log) };
   }
 
   async findAll(
@@ -937,15 +943,23 @@ export class LeavesService {
       );
     }
     await this.assertLeaveNotFrozen(actor, organizationId, String(existing.startDate), dto.startDate);
-    if (existing.status !== LeaveStatus.PENDING) {
+    // A returned leave is waiting for the employee to correct it and send it again.
+    if (existing.status !== LeaveStatus.PENDING && existing.status !== LeaveStatus.RETURNED) {
       throw new BadRequestException(
-        'Only pending leave requests can be edited.',
+        'Only pending or returned leave requests can be edited.',
       );
     }
+    await this.assertDatesCanTakeEffect(dto, actor, organizationId);
 
     // The original is replaced inside createLeaveInternal's own transaction, after the new request has been checked: a
     // request that fails validation or the balance check leaves the original exactly as it was.
-    return this.createLeaveInternal(dto, actor, organizationId, existing);
+    // The document already on the request stays unless a new one is sent.
+    return this.createLeaveInternal(
+      { ...dto, attachmentUrl: dto.attachmentUrl || existing.attachmentUrl || undefined },
+      actor,
+      organizationId,
+      existing,
+    );
   }
 
   async review(
@@ -1253,6 +1267,9 @@ export class LeavesService {
             organizationId,
           );
         }
+      }
+      if (decision !== 'APPROVED') {
+        await this.releaseSandwichDays(tx, leave, organizationId);
       }
     });
 
@@ -1661,6 +1678,10 @@ export class LeavesService {
       // to reverse, which the guarded update above just confirmed is
       // still accurate (no other caller could have changed it first).
       await this.releaseHold(tx, leave, organizationId);
+      // (a returned leave already gave these back when it was returned)
+      if (leave.status === LeaveStatus.PENDING || leave.status === LeaveStatus.APPROVED) {
+        await this.releaseSandwichDays(tx, leave, organizationId);
+      }
       // The leave's days stop counting: a calculated payroll for those months is out of date.
       if (leave.status === LeaveStatus.APPROVED) {
         await markPayrollInputsChanged(
@@ -1759,6 +1780,127 @@ export class LeavesService {
             : { pending: { decrement: part.days } },
       });
       await this.leaveBalanceService.recalculate(tx, row.id, organizationId);
+    }
+  }
+
+  // A later leave of the same type may have been charged the off days between it and this one (the sandwich rule). Once
+  // this one is cancelled, rejected or returned those days are no longer between two leaves, so they are given back. A
+  // month whose payroll is already locked is left as it was paid.
+  private async releaseSandwichDays(
+    tx: Prisma.TransactionClient,
+    released: Leave,
+    organizationId: string,
+  ) {
+    const leaveType = await tx.leaveType.findFirst({
+      where: { id: released.leaveTypeId, organizationId },
+    });
+    if (!leaveType) return;
+    const rules = effectiveLeaveRules(leaveType.rules as unknown as LeaveRules, leaveType);
+    const kinds = chargedKindsOf(rules);
+    if (rules.countCalendarDays || (!kinds.weeklyOffs && !kinds.holidays)) return;
+    const same = {
+      organizationId,
+      employeeId: released.employeeId,
+      leaveTypeId: released.leaveTypeId,
+      id: { not: released.id },
+      status: { in: [LeaveStatus.PENDING, LeaveStatus.APPROVED] },
+    };
+    const later = await tx.leave.findFirst({
+      where: {
+        ...same,
+        isHalfDay: false,
+        startDate: { gt: released.endDate, lte: addDaysStr(released.endDate, 4) },
+      },
+      orderBy: { startDate: 'asc' },
+    });
+    if (!later) return;
+    const person = await tx.user.findFirst({
+      where: { id: released.employeeId, organizationId },
+      select: { departmentId: true, weeklyOffsOverride: true },
+    });
+    const [holidays, org, dept, prior] = await Promise.all([
+      this.holidaysFor({ departmentId: person?.departmentId ?? null }, organizationId),
+      tx.organization.findFirst({ where: { id: organizationId } }),
+      person?.departmentId
+        ? tx.department.findFirst({ where: { id: person.departmentId, organizationId } })
+        : Promise.resolve(null),
+      tx.leave.findFirst({
+        where: { ...same, endDate: { lt: later.startDate } },
+        orderBy: { endDate: 'desc' },
+      }),
+    ]);
+    const { weeklyOffs } = resolveShiftConfigFor(
+      dept,
+      person,
+      org?.attendancePayrollPrefs as OrganizationAttendancePrefs | null,
+    );
+    const holidayDates = new Set(holidays.map((h) => h.date));
+    const gapFrom = (end: string | undefined) =>
+      sandwichGapDays(later.startDate, end, holidayDates, weeklyOffs, kinds);
+    const charged = gapFrom(released.endDate);
+    const own = countChargedDaysInclusive(later.startDate, later.endDate, holidayDates, weeklyOffs, kinds);
+    const back = charged - gapFrom(prior?.endDate);
+    // Only days that really were added to the later leave.
+    if (back <= 0 || later.totalDays - own < charged) return;
+    try {
+      await assertPayrollMonthsUnlocked(
+        tx,
+        organizationId,
+        later.employeeId,
+        monthsBetween(later.startDate, later.endDate),
+        'leave',
+        { startDate: later.startDate, endDate: later.endDate },
+      );
+    } catch {
+      return;
+    }
+    const parts = yearPartsOf(later, await getLeaveYearConfig(tx, organizationId));
+    let left = back;
+    const split = parts.map((part) => {
+      const days = Math.min(part.days, left);
+      left -= days;
+      return { year: part.year, days: part.days - days, given: days };
+    });
+    await tx.leave.updateMany({
+      where: { id: later.id, organizationId },
+      data: {
+        totalDays: later.totalDays - back,
+        ...(Array.isArray(later.yearSplit)
+          ? { yearSplit: split.map(({ year, days }) => ({ year, days })) }
+          : {}),
+      },
+    });
+    if (isCompOffType(leaveType)) {
+      if (later.status === LeaveStatus.APPROVED) {
+        await this.compOffService.releaseForLeave(tx, later.employeeId, back, organizationId);
+      }
+    } else if (!isUnbalancedType(leaveType)) {
+      for (const part of split) {
+        if (part.given <= 0) continue;
+        const row = await this.leaveBalanceService.ensureBalanceRow(
+          tx,
+          later.employeeId,
+          later.leaveTypeId,
+          part.year,
+          organizationId,
+        );
+        await tx.leaveBalance.updateMany({
+          where: { id: row.id, organizationId },
+          data:
+            later.status === LeaveStatus.APPROVED
+              ? { availed: { decrement: part.given } }
+              : { pending: { decrement: part.given } },
+        });
+        await this.leaveBalanceService.recalculate(tx, row.id, organizationId);
+      }
+    }
+    if (later.status === LeaveStatus.APPROVED) {
+      await markPayrollInputsChanged(
+        tx,
+        organizationId,
+        later.employeeId,
+        monthsBetween(later.startDate, later.endDate),
+      );
     }
   }
 
@@ -1932,7 +2074,7 @@ export class LeavesService {
     dto: ApplyLeaveDto,
     actor: Actor,
     organizationId: string,
-    // Set when this request replaces an existing PENDING one (an edit): that leave is left out of the overlap and gap
+    // Set when this request replaces an existing PENDING or RETURNED one (an edit): that leave is left out of the overlap and gap
     // checks, and is cancelled - with its balance hold released - inside the same transaction that creates the new one.
     replacing?: Leave,
     // Set by the leave import (migration of past leave): the leave is recorded on the employee's behalf, so the
@@ -1967,6 +2109,14 @@ export class LeavesService {
     // request would silently proceed.
     if (!opts?.importing && !isEligible(leaveType, { ...actor, department: actor.departmentId ? await this.scopedPrisma.department.findFirst({ where: { id: actor.departmentId, organizationId }, select: { workLocationId: true } }) : null })) {
       throw new ForbiddenException('You are not eligible for this leave type.');
+    }
+
+    // The supporting document must be a file that was really uploaded here, not any text typed into the request.
+    if (!opts?.importing && dto.attachmentUrl && dto.attachmentUrl !== replacing?.attachmentUrl) {
+      const key = dto.attachmentUrl;
+      if (!key.startsWith(`${organizationId}/`) || key.includes('..') || !(await readStoredFile(key))) {
+        throw new BadRequestException('The supporting document could not be found. Upload it again.');
+      }
     }
 
     // Nobody is on leave before they have joined.
@@ -2253,7 +2403,7 @@ export class LeavesService {
           where: {
             id: replacing.id,
             organizationId,
-            status: LeaveStatus.PENDING,
+            status: replacing.status,
           },
           data: { status: LeaveStatus.CANCELLED },
         });
@@ -2477,6 +2627,7 @@ export class LeavesService {
     if (dto.endDate < dto.startDate) {
       throw new BadRequestException('The end date cannot be before the start date.');
     }
+    await this.assertNotTooFarAhead(dto.startDate, dto.endDate, organizationId);
     const leaveType = await this.scopedPrisma.leaveType.findFirst({
       where: { id: dto.leaveTypeId, organizationId, isActive: true },
     });

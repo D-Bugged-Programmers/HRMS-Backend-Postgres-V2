@@ -495,12 +495,18 @@ export class LeaveTypesService {
       );
     }
 
-    await this.assertNoDuplicate(
-      organizationId,
-      dto.name ?? existing.name,
-      dto.code ?? existing.code,
-      id,
-    );
+    // Checked only when the name or code is being changed, so an older pair that differs by capitals can still be edited.
+    if (
+      (dto.name !== undefined && dto.name !== existing.name) ||
+      (dto.code !== undefined && dto.code !== existing.code)
+    ) {
+      await this.assertNoDuplicate(
+        organizationId,
+        dto.name ?? existing.name,
+        dto.code ?? existing.code,
+        id,
+      );
+    }
 
     // Quota-affecting edits must reach existing balance rows too (they're
     // only computed at row-creation time) — done in the same transaction so
@@ -914,7 +920,10 @@ export class LeaveTypesService {
     const duplicate = await this.scopedPrisma.leaveType.findFirst({
       where: {
         organizationId,
-        OR: [{ name }, { code }],
+        OR: [
+          { name: { equals: name, mode: 'insensitive' } },
+          { code: { equals: code, mode: 'insensitive' } },
+        ],
         ...(excludeId && { id: { not: excludeId } }),
       },
     });
