@@ -1959,6 +1959,27 @@ export class AttendanceService {
         this.manualPunchWindowMessage(windowStart, (await this.getAttendanceRules(organizationId)).manualPunchWindowDays),
       );
     }
+    // The day already holds exactly this In and Out: nothing is written, and the caller is told so.
+    if (outPunchTime) {
+      const current = await this.scopedPrisma.punch.findMany({
+        where: { organizationId, employeeId: user.id, punchTime: shiftPunchWindow(attendanceDate, manualShiftConfig), replacedAt: null },
+        orderBy: { punchTime: 'asc' },
+      });
+      const minute = (at: Date) => Math.floor(at.getTime() / 60_000);
+      const same =
+        current?.length === 2 &&
+        [punchTime, outPunchTime].every(
+          (at, i) =>
+            minute(current[i].punchTime) === minute(at) &&
+            current[i].halfDay === (dto.halfDay === true) &&
+            (!dto.location?.trim() || current[i].location === dto.location.trim()),
+        );
+      if (same) {
+        const attendance = await this.currentAttendanceForDay(user.id, attendanceDate, organizationId);
+        return { punch: current[0], outPunch: current[1], attendance, unchanged: true };
+      }
+    }
+
     await assertPayrollPeriodUnlocked(
       this.scopedPrisma,
       organizationId,
@@ -2106,6 +2127,7 @@ export class AttendanceService {
     return {
       total,
       succeeded: total - failures.length,
+      unchanged: outcomes.filter((o) => o.ok && 'unchanged' in o.value).length,
       failed: failures.length,
       failures,
     };
@@ -2146,6 +2168,11 @@ export class AttendanceService {
     if (windowStart && date < windowStart) {
       throw new BadRequestException(this.manualPunchWindowMessage(windowStart, (await this.getAttendanceRules(organizationId)).manualPunchWindowDays));
     }
+    const existing = await this.scopedPrisma.attendance.findFirst({ where: { organizationId, employeeId, date } });
+    // Already marked Absent for the same reason: nothing to write.
+    if (existing?.status === AttendanceStatus.ABSENT && existing.absentReason === reason && !existing.inTime) {
+      return { unchanged: true };
+    }
     await assertPayrollPeriodUnlocked(this.scopedPrisma, organizationId, user.id, date);
     const [holiday, leave, shiftConfig] = await Promise.all([
       this.scopedPrisma.holiday.findFirst({
@@ -2165,7 +2192,6 @@ export class AttendanceService {
       where: { organizationId, employeeId, punchTime: shiftPunchWindow(date, shiftConfig), replacedAt: null },
       data: { replacedAt: new Date() },
     });
-    const existing = await this.scopedPrisma.attendance.findFirst({ where: { organizationId, employeeId, date } });
     if (existing) {
       await this.scopedPrisma.attendance.updateMany({ where: { id: existing.id, organizationId }, data: absent });
     } else {
@@ -2180,6 +2206,7 @@ export class AttendanceService {
       targetId: attendance.id,
       details: { employeeId, attendanceDate: date, reason, previousStatus: existing?.status ?? null },
     });
+    return { unchanged: false };
   }
 
   async markAbsentBulk(dto: MarkAbsentDto, organizationId: string, actorId: string) {
@@ -2195,7 +2222,8 @@ export class AttendanceService {
         ? []
         : [{ employeeId: jobs[i].employeeId, employeeName: byId.get(jobs[i].employeeId)?.name ?? null, employeeCode: byId.get(jobs[i].employeeId)?.employeeId ?? null, punchTime: `${jobs[i].date}T12:00:00.000Z`, message: o.message }],
     );
-    return { total: jobs.length, succeeded: jobs.length - failures.length, failed: failures.length, failures };
+    const unchanged = outcomes.filter((o) => o.ok && o.value.unchanged).length;
+    return { total: jobs.length, succeeded: jobs.length - failures.length, unchanged, failed: failures.length, failures };
   }
 
   async selfPunch(dto: SelfPunchDto, actor: Actor, organizationId: string) {
@@ -4471,10 +4499,8 @@ export class AttendanceService {
         'The requested Out time',
       );
     }
-    if (!dto.requestedInTime && !dto.requestedOutTime) {
-      throw new BadRequestException(
-        'Enter the In time, the Out time, or both for the regularization.',
-      );
+    if (!dto.requestedInTime || !dto.requestedOutTime) {
+      throw new BadRequestException('Enter both the In time and the Out time.');
     }
     if (dto.requestedInTime && dto.requestedOutTime) {
       const spanMs =
@@ -4499,19 +4525,6 @@ export class AttendanceService {
     const existing = await this.scopedPrisma.attendance.findFirst({
       where: { organizationId, employeeId: actor.id, date: dto.date },
     });
-    // Asking for only the In or only the Out time works when the day already has the other one (a forgotten punch-out).
-    // With nothing recorded on the other side the day could never get a full In/Out pair, so say so now instead of
-    // leaving a request that no one can approve.
-    if (!dto.requestedInTime && !existing?.inTime) {
-      throw new BadRequestException(
-        'There is no In time recorded for this date - enter both the In time and the Out time.',
-      );
-    }
-    if (!dto.requestedOutTime && !existing?.outTime) {
-      throw new BadRequestException(
-        'There is no Out time recorded for this date - enter both the In time and the Out time.',
-      );
-    }
     // A fresh 'none'/never-requested row, or one HR/Manager already
     // rejected, can be (re)submitted — matches this app's own precedent
     // elsewhere of allowing resubmission after rejection (see

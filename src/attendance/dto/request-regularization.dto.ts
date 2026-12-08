@@ -13,15 +13,15 @@ export class RequestRegularizationDto {
   @IsValidCalendarDateString()
   date!: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiProperty()
+  @IsNotEmpty({ message: 'Enter the In time.' })
   @IsISO8601()
-  requestedInTime?: string;
+  requestedInTime!: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiProperty()
+  @IsNotEmpty({ message: 'Enter the Out time.' })
   @IsISO8601()
-  requestedOutTime?: string;
+  requestedOutTime!: string;
 
   @ApiProperty()
   @IsNotEmpty()
