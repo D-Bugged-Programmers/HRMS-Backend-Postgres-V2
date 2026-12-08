@@ -17,12 +17,11 @@ export class InitiateOffboardingDto {
   @IsString()
   reason?: string;
 
-  // The employmentStatus complete() applies when the exit finishes. Defaults to RELEASED. RESIGNED is still accepted
+  // The employmentStatus complete() applies when the exit finishes. Required. RESIGNED is still accepted
   // from an older client and treated as RELEASED (a resignation ends as Released; RESIGNED is the notice stage).
-  @ApiPropertyOptional({
+  @ApiProperty({
     enum: ['RELEASED', 'TERMINATED', 'ABSCONDED'],
   })
-  @IsOptional()
-  @IsIn(['RESIGNED', 'RELEASED', 'TERMINATED', 'ABSCONDED'])
-  exitStatus?: EmploymentStatus;
+  @IsIn(['RESIGNED', 'RELEASED', 'TERMINATED', 'ABSCONDED'], { message: 'Choose the exit type.' })
+  exitStatus!: EmploymentStatus;
 }

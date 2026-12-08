@@ -11,6 +11,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 
 export class UpdateDepartmentDto {
@@ -99,11 +100,10 @@ export class UpdateDepartmentDto {
   @IsUUID()
   workLocationId?: string | null;
 
-  @ApiPropertyOptional({
-    description:
-      "null unassigns the work schedule (keeps whatever shift fields the department already has); a valid id copies that schedule's hours/working-days/off-pattern/break minutes onto this department, same as assigning from the Work Schedules page.",
-  })
-  @IsOptional()
-  @IsUUID()
-  workScheduleId?: string | null;
+  // Left out keeps the current schedule; it cannot be cleared. A new id copies that schedule's hours, working days,
+  // off pattern and break minutes onto this department, same as assigning from the Work Schedules page.
+  @ApiPropertyOptional()
+  @ValidateIf((o: UpdateDepartmentDto) => o.workScheduleId !== undefined)
+  @IsUUID('all', { message: 'Select a work schedule for the department.' })
+  workScheduleId?: string;
 }

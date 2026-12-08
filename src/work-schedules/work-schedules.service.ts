@@ -284,6 +284,9 @@ export class WorkSchedulesService {
     // partial update that only changes workingDays still needs to be
     // checked against the schedule's current alternateWeeklyOffs, and
     // vice versa.
+    // Leaving a field out keeps it; sending it empty (null) is refused.
+    if (dto.workingDays === null) throw new BadRequestException('Select at least one working day.');
+    if (dto.alternateWeeklyOffs === null) throw new BadRequestException('The off-day pattern is required.');
     const workingDays = dto.workingDays ?? (existing.workingDays as number[]);
     const alternateWeeklyOffs =
       dto.alternateWeeklyOffs ??

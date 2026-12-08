@@ -1,7 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsInt,
@@ -45,7 +47,10 @@ export class CreateWorkScheduleDto {
 
   @ApiProperty({ type: [Number], description: '0=Sunday ... 6=Saturday' })
   @IsArray()
-  @ArrayMinSize(1)
+  @ArrayMinSize(1, { message: 'Select at least one working day.' })
+  // Six at most: every schedule has an off-day pattern, so at least one day is a weekly (or alternate) off.
+  @ArrayMaxSize(6, { message: 'Keep at least one day off: leave it out of the working days.' })
+  @ArrayUnique()
   @IsInt({ each: true })
   @Min(0, { each: true })
   @Max(6, { each: true })
