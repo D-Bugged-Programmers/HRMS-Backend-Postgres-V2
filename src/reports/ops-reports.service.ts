@@ -17,7 +17,7 @@ import { Prisma, User } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { deptScopedEmployeeIds, isScopedReviewer } from '../common/dept-scope';
-import { ReportColumn } from './report-export';
+import { ReportColumn, reportDateValue } from './report-export';
 import { OpsReportQueryDto } from './dto/ops-report-queries.dto';
 import {
   REPORT_ROW_LIMIT,
@@ -165,6 +165,8 @@ export class OpsReportsService {
       missed: p.missed,
       cancelled: p.cancelled,
       stillOpen: p.planned + p.checkedIn,
+      pendingApproval: p.pendingApproval,
+      rejected: p.rejected,
       outsideRange: p.outsideRange,
       timeAtClients: hm(p.minutesAtClients),
       daysTracked: p.daysTracked,
@@ -179,6 +181,8 @@ export class OpsReportsService {
       { header: 'Missed', key: 'missed', width: 9 },
       { header: 'Cancelled', key: 'cancelled', width: 11 },
       { header: 'Still open', key: 'stillOpen', width: 11 },
+      { header: 'Waiting for approval', key: 'pendingApproval', width: 16 },
+      { header: 'Not approved', key: 'rejected', width: 13 },
       { header: 'Checked in far from client', key: 'outsideRange', width: 16 },
       { header: 'Time at clients', key: 'timeAtClients', width: 15 },
       { header: 'Days tracked', key: 'daysTracked', width: 12 },
@@ -186,7 +190,7 @@ export class OpsReportsService {
     ];
     return {
       title: 'Field Visits Report',
-      subtitle: `${data.from} to ${data.to}`,
+      subtitle: `${reportDateValue(data.from)} to ${reportDateValue(data.to)}`,
       columns,
       rows,
       filename: 'field_visits_report',

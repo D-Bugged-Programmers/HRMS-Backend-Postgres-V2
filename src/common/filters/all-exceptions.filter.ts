@@ -156,16 +156,19 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let error: string;
     // A machine-readable reason some errors carry (e.g. MODULE_DISABLED, MAINTENANCE), so the apps can react to it.
     let code: string | undefined;
+    // The records a "this already exists" warning is about, so the apps can list them and offer to go on anyway.
+    let existing: unknown[] | undefined;
     if (isHttp) {
       const body = exception.getResponse();
       if (typeof body === 'string') {
         message = body;
         error = exception.name;
       } else {
-        const b = body as { message?: string | string[]; error?: string; code?: unknown };
+        const b = body as { message?: string | string[]; error?: string; code?: unknown; existing?: unknown };
         message = b.message ?? exception.message;
         error = b.error ?? exception.name;
         if (typeof b.code === 'string') code = b.code;
+        if (Array.isArray(b.existing)) existing = b.existing;
       }
       // An upload over the category's size limit arrives as a bare "File too large"; say what the limit is.
       if (status === 413 && message === MULTER_FILE_TOO_LARGE) {
@@ -215,6 +218,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       error,
       ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
       ...(code !== undefined ? { code } : {}),
+      ...(existing !== undefined ? { existing } : {}),
       path: request.url,
       timestamp: new Date().toISOString(),
     });

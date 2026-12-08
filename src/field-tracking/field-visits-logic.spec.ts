@@ -5,6 +5,9 @@ import {
   daysBetween,
   summarizeVisits,
   visitMinutes,
+  cleanPoint,
+  dmy,
+  isRealDate,
 } from './field-visits-logic';
 
 const client = { latitude: 19.07, longitude: 72.87, radiusMeters: 150 };
@@ -114,5 +117,18 @@ describe('field visits: totals and dates', () => {
         new Date('2026-11-05T09:00:00Z'),
       ),
     ).toBe(0);
+  });
+});
+
+describe('field visits: dates and points', () => {
+  it('accepts only dates that exist, and writes them DD-MM-YYYY', () => {
+    expect(isRealDate('2028-02-29')).toBe(true);
+    for (const bad of ['2026-13-45', '2027-02-30', '2027-02-29', 'tomorrow']) expect(isRealDate(bad)).toBe(false);
+    expect(dmy('2026-12-08')).toBe('08-12-2026');
+  });
+  it('drops an impossible check-out position', () => {
+    expect(cleanPoint(999, 999)).toEqual({ latitude: null, longitude: null });
+    expect(cleanPoint(19.07, undefined)).toEqual({ latitude: null, longitude: null });
+    expect(cleanPoint(19.07, 72.87)).toEqual({ latitude: 19.07, longitude: 72.87 });
   });
 });

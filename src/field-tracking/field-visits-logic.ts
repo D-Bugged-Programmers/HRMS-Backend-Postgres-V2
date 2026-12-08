@@ -143,6 +143,8 @@ export function summarizeVisits(visits: VisitForTotals[]) {
     completed: count('COMPLETED'),
     missed: count('MISSED'),
     cancelled: count('CANCELLED'),
+    pendingApproval: count('PENDING_APPROVAL'),
+    rejected: count('REJECTED'),
     outsideRange: visits.filter((v) => v.checkInWithinRange === false).length,
     minutesAtClients: visits.reduce((s, v) => s + (v.durationMinutes ?? 0), 0),
   };
@@ -153,6 +155,22 @@ export function addDays(date: string, n: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
+}
+
+/** A YYYY-MM-DD that exists on the calendar (not 2026-13-45 or 30 February). */
+export function isRealDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const t = Date.parse(`${date}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === date;
+}
+
+/** How a date reads in messages: DD-MM-YYYY. */
+export const dmy = (date: string): string => date.split('-').reverse().join('-');
+
+/** A latitude / longitude pair from the phone, or nulls when it is missing or impossible. */
+export function cleanPoint(latitude: unknown, longitude: unknown): { latitude: number | null; longitude: number | null } {
+  const ok = typeof latitude === 'number' && typeof longitude === 'number' && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
+  return ok ? { latitude, longitude } : { latitude: null, longitude: null };
 }
 
 export function daysBetween(from: string, to: string): number {

@@ -38,7 +38,10 @@ import {
   addDays,
   assessCheckIn,
   cleanVisitInput,
+  cleanPoint,
   daysBetween,
+  dmy,
+  isRealDate,
   summarizeVisits,
   visitMinutes,
   VISIT,
@@ -65,7 +68,6 @@ const ACTIVE_STATUSES: FieldVisitStatus[] = [
   FieldVisitStatus.COMPLETED,
 ];
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 @Injectable()
 export class FieldVisitsService {
@@ -146,7 +148,7 @@ export class FieldVisitsService {
   private assertWithinDailyLimit(maxVisitsPerDay: number, day: string, existingCount: number) {
     if (maxVisitsPerDay > 0 && existingCount >= maxVisitsPerDay) {
       throw new BadRequestException(
-        `The daily limit of ${maxVisitsPerDay} client visit${maxVisitsPerDay === 1 ? '' : 's'} per employee is already reached for ${day}.`,
+        `The daily limit of ${maxVisitsPerDay} client visit${maxVisitsPerDay === 1 ? '' : 's'} per employee is already reached for ${dmy(day)}.`,
       );
     }
   }
@@ -170,7 +172,7 @@ export class FieldVisitsService {
   ) {
     throw new ConflictException({
       code: 'FIELD_VISIT_ALREADY_ON_DATE',
-      message: `${employeeName} already has ${existing.some((e) => e.createdById === e.employeeId) ? 'a self-assigned field visit' : existing.length === 1 ? 'a field visit' : `${existing.length} field visits`} on ${day}.${existing.some((e) => e.createdById === e.employeeId) ? ' Review it before adding another.' : ''}`,
+      message: `${employeeName} already has ${existing.some((e) => e.createdById === e.employeeId) ? 'a self-assigned field visit' : existing.length === 1 ? 'a field visit' : `${existing.length} field visits`} on ${dmy(day)}.${existing.some((e) => e.createdById === e.employeeId) ? ' Review it before adding another.' : ''}`,
       existing: existing.map((e) => ({
         id: e.id,
         clientName: e.clientName,
@@ -207,10 +209,8 @@ export class FieldVisitsService {
     const clean = cleanVisitInput(input);
     if (!clean.ok) throw new BadRequestException(clean.reason);
     const today = await this.today(actor.organizationId);
-    const scheduledFor =
-      input.scheduledFor && DATE.test(input.scheduledFor)
-        ? input.scheduledFor
-        : today;
+    if (input.scheduledFor && !isRealDate(input.scheduledFor)) throw new BadRequestException('Enter a valid date.');
+    const scheduledFor = input.scheduledFor || today;
     if (scheduledFor < today)
       throw new BadRequestException(
         'A visit cannot be planned for a past day.',
@@ -256,7 +256,7 @@ export class FieldVisitsService {
           organizationId: actor.organizationId,
           userId: employeeId,
           title: 'New field visit',
-          message: `${actor.name} planned a visit to ${visit.clientName} for you on ${scheduledFor}.`,
+          message: `${actor.name} planned a visit to ${visit.clientName} for you on ${dmy(scheduledFor)}.`,
           category: NotificationCategory.ATTENDANCE,
         });
       } catch {
@@ -285,8 +285,8 @@ export class FieldVisitsService {
   ) {
     await this.assertOn(actor.organizationId);
     const today = await this.today(actor.organizationId);
-    const from = q.from && DATE.test(q.from) ? q.from : today;
-    const to = q.to && DATE.test(q.to) ? q.to : from;
+    const from = q.from && isRealDate(q.from) ? q.from : today;
+    const to = q.to && isRealDate(q.to) ? q.to : from;
     if (to < from)
       throw new BadRequestException('The end date is before the start date.');
     if (daysBetween(from, to) > VISIT.maxRangeDays)
@@ -294,8 +294,10 @@ export class FieldVisitsService {
         `Choose at most ${VISIT.maxRangeDays} days.`,
       );
     const scope = await this.scopeWhere(actor);
+    // Their own visits are always theirs to see (a manager's team scope leaves themselves out).
     if (
       q.employeeId &&
+      q.employeeId !== actor.id &&
       scope.employeeId &&
       !scope.employeeId.in.includes(q.employeeId)
     ) {
@@ -328,7 +330,7 @@ export class FieldVisitsService {
   async mine(user: Actor, date?: string) {
     await this.assertOn(user.organizationId);
     const day =
-      date && DATE.test(date) ? date : await this.today(user.organizationId);
+      date && isRealDate(date) ? date : await this.today(user.organizationId);
     const rows = await this.db.fieldVisit.findMany({
       where: {
         organizationId: user.organizationId,
@@ -366,19 +368,21 @@ export class FieldVisitsService {
     });
     if (!clean.ok) throw new BadRequestException(clean.reason);
     const today = await this.today(actor.organizationId);
-    const scheduledFor =
-      input.scheduledFor && DATE.test(input.scheduledFor)
-        ? input.scheduledFor
-        : v.scheduledFor;
+    if (input.scheduledFor && !isRealDate(input.scheduledFor)) throw new BadRequestException('Enter a valid date.');
+    const scheduledFor = input.scheduledFor || v.scheduledFor;
     if (scheduledFor < today)
       throw new BadRequestException(
         'A visit cannot be planned for a past day.',
       );
     const movedDay = scheduledFor !== v.scheduledFor;
+    if (movedDay && daysBetween(today, scheduledFor) > VISIT.maxAheadDays)
+      throw new BadRequestException(`Plan at most ${VISIT.maxAheadDays} days ahead.`);
     const { maxVisitsPerDay } = await this.tracking.getSettings(actor.organizationId);
-    // An employee changing the client, place or day of their own approved visit sends it back for approval.
+    // An employee changing the client, place, map pin, allowed distance or day of their own approved visit sends it back for approval.
     const selfEdit = actor.role === Role.EMPLOYEE && v.employeeId === actor.id;
-    const material = movedDay || clean.value.clientName !== v.clientName || clean.value.address !== v.address;
+    const material =
+      movedDay ||
+      (['clientName', 'address', 'latitude', 'longitude', 'radiusMeters'] as const).some((k) => clean.value[k] !== v[k]);
     const backToApproval = selfEdit && v.status === FieldVisitStatus.PLANNED && material;
     const res = await this.withDayLock(actor.organizationId, v.employeeId, scheduledFor, async (tx) => {
       if (movedDay) {
@@ -400,6 +404,7 @@ export class FieldVisitsService {
     });
     if (res.count === 0) throw new ConflictException('This visit was just changed. Reload and try again.');
     if (backToApproval) await this.askForApproval(actor, await this.load(actor, id));
+    await this.tellEmployee(actor, v.employeeId, 'Field visit changed', `${actor.name} changed your visit to ${clean.value.clientName} on ${dmy(scheduledFor)}.`);
     return this.load(actor, id);
   }
 
@@ -410,7 +415,7 @@ export class FieldVisitsService {
       throw new BadRequestException('Only a planned visit can be cancelled.');
     if (!(await this.mayChange(actor, v)))
       throw new ForbiddenException('You cannot cancel this visit.');
-    await this.db.fieldVisit.updateMany({
+    const res = await this.db.fieldVisit.updateMany({
       where: {
         id,
         organizationId: actor.organizationId,
@@ -418,6 +423,7 @@ export class FieldVisitsService {
       },
       data: { status: FieldVisitStatus.CANCELLED, outcome: `Cancelled: ${reason.trim()}` },
     });
+    if (res.count === 0) throw new ConflictException('This visit was just changed. Reload and try again.');
     await this.audit.log({
       actorId: actor.id,
       action: 'FIELD_VISIT_CANCELLED',
@@ -425,7 +431,24 @@ export class FieldVisitsService {
       organizationId: actor.organizationId,
       targetId: id,
     });
+    await this.tellEmployee(actor, v.employeeId, 'Field visit cancelled', `${actor.name} cancelled your visit to ${v.clientName} on ${dmy(v.scheduledFor)}. Reason: ${reason.trim()}`);
     return this.load(actor, id);
+  }
+
+  // A notice to the employee when someone else changes or cancels their visit.
+  private async tellEmployee(actor: Actor, employeeId: string, title: string, message: string) {
+    if (employeeId === actor.id) return;
+    try {
+      await this.notifications.create({
+        organizationId: actor.organizationId,
+        userId: employeeId,
+        title,
+        message,
+        category: NotificationCategory.ATTENDANCE,
+      });
+    } catch {
+      /* a failed notice must not fail the change */
+    }
   }
 
   // Tell the people who approve (the employee's manager(s), else HR / Admin) that a self-planned visit is waiting.
@@ -442,7 +465,7 @@ export class FieldVisitsService {
           additionalReportingManagerIds: (actor.additionalReportingManagerIds) ?? [],
         },
         title: 'Field visit needs approval',
-        message: `${actor.name} planned a visit to ${visit.clientName} on ${visit.scheduledFor}. Open Team tracking to approve it.`,
+        message: `${actor.name} planned a visit to ${visit.clientName} on ${dmy(visit.scheduledFor)}. Open Field Visits (web) or Field Team (app) to approve it.`,
         category: NotificationCategory.ATTENDANCE,
         managerFirst: true,
       });
@@ -493,8 +516,8 @@ export class FieldVisitsService {
         title: decision === 'APPROVED' ? 'Field visit approved' : 'Field visit not approved',
         message:
           decision === 'APPROVED'
-            ? `${actor.name} approved your visit to ${v.clientName} on ${v.scheduledFor}.`
-            : `${actor.name} did not approve your visit to ${v.clientName} on ${v.scheduledFor}. Reason: ${reason}`,
+            ? `${actor.name} approved your visit to ${v.clientName} on ${dmy(v.scheduledFor)}.`
+            : `${actor.name} did not approve your visit to ${v.clientName} on ${dmy(v.scheduledFor)}. Reason: ${reason}`,
         category: NotificationCategory.ATTENDANCE,
       });
     } catch {
@@ -598,6 +621,7 @@ export class FieldVisitsService {
     if (v.status !== FieldVisitStatus.CHECKED_IN || !v.checkInAt)
       throw new BadRequestException('You are not checked in to this visit.');
     const now = new Date();
+    const point = cleanPoint(input.latitude, input.longitude);
     const outcome =
       typeof input.outcome === 'string'
         ? input.outcome.trim().slice(0, 1000)
@@ -611,10 +635,8 @@ export class FieldVisitsService {
       data: {
         status: FieldVisitStatus.COMPLETED,
         checkOutAt: now,
-        checkOutLatitude:
-          typeof input.latitude === 'number' ? input.latitude : null,
-        checkOutLongitude:
-          typeof input.longitude === 'number' ? input.longitude : null,
+        checkOutLatitude: point.latitude,
+        checkOutLongitude: point.longitude,
         outcome,
         durationMinutes: visitMinutes(v.checkInAt, now),
       },
@@ -634,8 +656,8 @@ export class FieldVisitsService {
       throw new ForbiddenException('Reports are for managers and HR.');
     const tz = await this.tz(actor.organizationId);
     const today = dateStrInOrgTz(tz, new Date());
-    const to = q.to && DATE.test(q.to) ? q.to : today;
-    const from = q.from && DATE.test(q.from) ? q.from : addDays(to, -6);
+    const to = q.to && isRealDate(q.to) ? q.to : today;
+    const from = q.from && isRealDate(q.from) ? q.from : addDays(to, -6);
     if (to < from)
       throw new BadRequestException('The end date is before the start date.');
     if (daysBetween(from, to) > 31)
@@ -672,40 +694,30 @@ export class FieldVisitsService {
       gte: dayRangeInOrgTz(from, tz).gte,
       lt: dayRangeInOrgTz(to, tz).lt,
     };
-    const pings = ids.size
-      ? await this.db.locationPing.findMany({
-          where: {
-            organizationId: actor.organizationId,
-            employeeId: { in: [...ids] },
-            kind: 'POINT',
-            recordedAt: range,
-            latitude: { not: null },
-          },
-          orderBy: { recordedAt: 'asc' },
-          select: {
-            employeeId: true,
-            recordedAt: true,
-            latitude: true,
-            longitude: true,
-          },
-          take: 60_000,
-        })
-      : [];
     const byPersonDay = new Map<
       string,
       Map<string, { latitude: number; longitude: number; recordedAt: Date }[]>
     >();
-    for (const p of pings) {
-      const day = dateStrInOrgTz(tz, p.recordedAt);
-      const days = byPersonDay.get(p.employeeId) ?? new Map();
-      const list = days.get(day) ?? [];
-      list.push({
-        latitude: p.latitude as number,
-        longitude: p.longitude as number,
-        recordedAt: p.recordedAt,
-      });
-      days.set(day, list);
-      byPersonDay.set(p.employeeId, days);
+    // Read one person at a time (a few at once), so no overall row cap can cut the distance short for a large team.
+    const everyone = [...ids];
+    for (let i = 0; i < everyone.length; i += 5) {
+      await Promise.all(
+        everyone.slice(i, i + 5).map(async (employeeId) => {
+          const pings = await this.db.locationPing.findMany({
+            where: { organizationId: actor.organizationId, employeeId, kind: 'POINT', recordedAt: range, latitude: { not: null } },
+            orderBy: { recordedAt: 'asc' },
+            select: { recordedAt: true, latitude: true, longitude: true },
+          });
+          const days = new Map<string, { latitude: number; longitude: number; recordedAt: Date }[]>();
+          for (const p of pings) {
+            const day = dateStrInOrgTz(tz, p.recordedAt);
+            const list = days.get(day) ?? [];
+            list.push({ latitude: p.latitude as number, longitude: p.longitude as number, recordedAt: p.recordedAt });
+            days.set(day, list);
+          }
+          byPersonDay.set(employeeId, days);
+        }),
+      );
     }
     const rows = people.map((p) => {
       const mine = visits.filter((v) => v.employeeId === p.id);
@@ -751,7 +763,7 @@ export class FieldVisitsService {
       for (const org of orgs) {
         const today = dateStrInOrgTz(org.timezone || 'Asia/Kolkata');
         const missedNow = await this.prisma.fieldVisit.updateMany({
-          where: { organizationId: org.id, status: FieldVisitStatus.PLANNED, scheduledFor: { lte: addDays(today, -2) } },
+          where: { organizationId: org.id, status: FieldVisitStatus.PLANNED, scheduledFor: { lt: today } },
           data: { status: FieldVisitStatus.MISSED },
         });
         // A self-planned visit nobody approved before its day is over cannot happen any more.
