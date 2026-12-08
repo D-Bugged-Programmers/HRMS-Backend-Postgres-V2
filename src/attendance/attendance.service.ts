@@ -763,7 +763,8 @@ export class AttendanceService {
     // Marked always-present: a working day with no approved leave is Present, never Absent, and - with no punches - shows the
     // person's own shift timings. A day of approved leave stays leave (balance and pay follow the normal leave rules). A real punch keeps its times. Weekly offs and holidays stay as the schedule says.
     let autoPresent = false;
-    if (!existing?.absentReason && alwaysPresentApplies(employee, dateStr, status)) {
+    // A day HR marked Absent or Half Day by hand keeps that mark.
+    if (!existing?.absentReason && !outcome.hrHalfDay && alwaysPresentApplies(employee, dateStr, status)) {
       autoPresent = true;
       status = AttendanceStatus.PRESENT;
       isLate = false;
@@ -883,6 +884,7 @@ export class AttendanceService {
     workDurationMinutes: number;
     isLate: boolean;
     isEarlyOut: boolean;
+    hrHalfDay?: boolean; // HR marked this day Half Day by hand
   }> {
     const { organizationId, employeeId, dateStr, shiftConfig } = params;
     const inTime = params.inTime ?? params.outTime;
@@ -1023,6 +1025,7 @@ export class AttendanceService {
 
     // A manual punch HR marked as a half day stays one. The latest manual entry for those times decides, so a later full-day
     // entry replaces it.
+    let markedHalfDay = false;
     if (params.inTime && params.outTime) {
       const manual = await db.punch.findFirst({
         where: { organizationId, employeeId, source: PunchSource.MANUAL, punchTime: { gte: params.inTime, lte: params.outTime }, replacedAt: null },
@@ -1030,6 +1033,7 @@ export class AttendanceService {
         select: { halfDay: true },
       });
       if (manual?.halfDay) {
+        markedHalfDay = true;
         status = AttendanceStatus.HALF_DAY;
         isLate = false;
         isEarlyOut = false;
@@ -1087,7 +1091,8 @@ export class AttendanceService {
       isEarlyOut = false;
     }
 
-    return { status, workDurationMinutes, isLate, isEarlyOut };
+    const hrHalfDay = markedHalfDay && status === AttendanceStatus.HALF_DAY;
+    return { status, workDurationMinutes, isLate, isEarlyOut, ...(hrHalfDay ? { hrHalfDay } : {}) };
   }
 
   // Which half of a day is on approved leave: undefined when the day has no single half-day leave (none, or both halves),
@@ -1980,7 +1985,10 @@ export class AttendanceService {
         );
       if (same) {
         const attendance = await this.currentAttendanceForDay(user.id, attendanceDate, organizationId);
-        return { punch: current[0], outPunch: current[1], attendance, unchanged: true };
+        // A half day still showing Present is saved again, so the day is worked out afresh.
+        if (!(dto.halfDay && attendance?.status === AttendanceStatus.PRESENT)) {
+          return { punch: current[0], outPunch: current[1], attendance, unchanged: true };
+        }
       }
     }
 

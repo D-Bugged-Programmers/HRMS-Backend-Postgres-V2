@@ -1859,6 +1859,8 @@ export class DashboardService {
       // A day that is a full day of leave is not worked from home (it is counted as On Leave above), so it is not a
       // Work From Home day here either - an approval older than the leave must not show up as one.
       if (row.status === AttendanceStatus.ON_LEAVE) continue;
+      // Nor is a day the person was absent: one HR marked, or a past one. Today and later are still to be worked.
+      if (row.status === AttendanceStatus.ABSENT && (row.absentReason || row.date < today)) continue;
       if (row.workArrangementStatus === WfhApprovalStatus.PENDING) {
         wfhThisMonth.pending += 1;
       } else if (row.workArrangementStatus === WfhApprovalStatus.APPROVED) {
