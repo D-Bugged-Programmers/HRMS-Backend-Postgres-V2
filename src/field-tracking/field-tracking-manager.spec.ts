@@ -34,4 +34,16 @@ describe('live tracking set by a manager', () => {
     await expect(service.setEnabled(manager, [id], false)).rejects.toBeInstanceOf(ForbiddenException);
     expect(updateMany).not.toHaveBeenCalled();
   });
+
+  it('lets them change the settings but not how long points are kept', async () => {
+    const saved = jest.fn();
+    const svc = Object.assign(Object.create(FieldTrackingService.prototype), { db: { organization: { updateMany: saved } }, audit: { log: jest.fn() } }) as any;
+    svc.assertOn = jest.fn();
+    svc.getSettings = jest.fn(async () => ({ intervalSeconds: 300, minDistanceMeters: 200, retentionDays: 90, maxVisitsPerDay: 0 }));
+    const input = { intervalSeconds: 600, minDistanceMeters: 200, retentionDays: 90 };
+    await expect(svc.updateSettings(manager, { ...input, retentionDays: 7 })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(saved).not.toHaveBeenCalled();
+    await svc.updateSettings(manager, input);
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
 });

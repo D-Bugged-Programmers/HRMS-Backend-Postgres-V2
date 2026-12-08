@@ -143,6 +143,9 @@ export class FieldTrackingService {
     const { settings, errors } = validateTrackingSettingsInput(input);
     if (!settings) throw new BadRequestException(errors.join(' '));
     const before = await this.getSettings(actor.organizationId);
+    // Keeping points for less time deletes everyone's older ones, so that one setting stays with Admin / HR.
+    if (actor.role === Role.MANAGER && settings.retentionDays !== before.retentionDays)
+      throw new ForbiddenException('Only Admin or HR can change how long location points are kept.');
     await this.db.organization.updateMany({
       where: { id: actor.organizationId },
       data: { fieldTrackingSettings: { ...before, ...settings } },

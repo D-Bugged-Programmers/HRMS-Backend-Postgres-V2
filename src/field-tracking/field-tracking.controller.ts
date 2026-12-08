@@ -73,7 +73,7 @@ export class FieldTrackingController {
     return this.tracking.route(caller, caller.id, date);
   }
 
-  // The company's tracking settings: anyone may read them (the apps need the interval); Admin / HR / Manager change them.
+  // The company's tracking settings: anyone may read them (the apps need the interval); Admin / HR / Manager change them (only Admin / HR how long points are kept).
   @Get('settings')
   settings(@CurrentUser() caller: Caller) {
     return this.tracking.getSettings(caller.organizationId);
