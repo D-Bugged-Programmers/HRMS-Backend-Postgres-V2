@@ -8,6 +8,7 @@
 // (history only — the new values still apply immediately, never on a future effectiveDate). update() writes via updateMany (not update) so the write itself is organizationId-scoped, not
 // just pre-checked by findByIdOrThrow — closing an actual tenant-isolation gap, not just a defensive
 // pre-check.
+import { withoutPrivateRecords } from './personal-data-mask';
 import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
 import { placeholderEmailFor, readLoginPolicy } from '../common/no-email';
 import { codeFitsFormat } from './employee-code';
@@ -1462,7 +1463,11 @@ export class EmployeesService {
       : [];
     // The shift attendance applies to this person (name and timings), shown on their profile.
     const shift = (await this.shiftsFor([employee], organizationId)).get(employee.id);
-    return { ...toSafe(employee, maskFor(actor, employee.id)), additionalReportingManagers, shift };
+    const safe = toSafe(employee, maskFor(actor, employee.id));
+    if (actor.role === Role.MANAGER && actor.id !== employee.id && safe.personalData) {
+      safe.personalData = withoutPrivateRecords(safe.personalData as Record<string, unknown>) as typeof safe.personalData;
+    }
+    return { ...safe, additionalReportingManagers, shift };
   }
 
   // A status picked from the company's own list (see organizations/employment-status-config.ts): a custom status is stored as the

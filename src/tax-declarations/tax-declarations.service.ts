@@ -201,6 +201,8 @@ export class TaxDeclarationsService {
     }
     await this.assertEmployeeInOrg(employeeId, organizationId);
     if (employeeId !== actor.id) {
+      // A manager has no access to anyone else's investment declaration.
+      if (actor.role === Role.MANAGER) throw new ForbiddenException("Not authorized to view this employee's declaration.");
       await assertManagerDeptScope(
         this.scopedPrisma,
         actor,
@@ -294,6 +296,8 @@ export class TaxDeclarationsService {
       }
     }
     if (!isOwnDeclaration) {
+      // A manager has no access to anyone else's investment declaration.
+      if (actor.role === Role.MANAGER) throw new ForbiddenException("Not authorized to view this employee's declaration.");
       await assertManagerDeptScope(
         this.scopedPrisma,
         actor,

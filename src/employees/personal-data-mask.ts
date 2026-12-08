@@ -76,3 +76,17 @@ export function isMaskedEcho(value: unknown, stored: unknown): boolean {
     value === maskTail(stored)
   );
 }
+
+// Bank account, government numbers and references are private records: they are left out altogether for anyone but the
+// person themself, HR and Admin (a manager included).
+export function withoutPrivateRecords(
+  personalData: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(personalData).filter(
+      ([key]) =>
+        !SENSITIVE_KEYS.has(key.toLowerCase()) &&
+        !/^(bank|nps)|cheque|^(references|pfNumber|esicNumber|pranNumber)$/i.test(key),
+    ),
+  );
+}

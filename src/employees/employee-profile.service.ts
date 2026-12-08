@@ -57,8 +57,7 @@ import { UpdateEmployeeAssetDto } from './dto/update-employee-asset.dto';
 import {
   isMaskedEcho,
   REVEALABLE_KEYS,
-  type RevealableKey,
-} from './personal-data-mask';
+  type RevealableKey, withoutPrivateRecords } from './personal-data-mask';
 import {
   areMandatoryDocumentsUploaded,
   assertValidDates,
@@ -739,11 +738,15 @@ export class EmployeeProfileService {
     }
     const safe = toSafe(employee) as Record<string, unknown>;
     // The company's own extra profile fields are for HR/Admin and the employee themself, not a department manager.
-    if (actor.role === Role.MANAGER && actor.id !== id) delete safe.customFields;
+    const managerView = actor.role === Role.MANAGER && actor.id !== id;
+    if (managerView) {
+      delete safe.customFields;
+      if (safe.personalData) safe.personalData = withoutPrivateRecords(safe.personalData as Record<string, unknown>);
+    }
     return {
       ...(safe as ReturnType<typeof toSafe>),
-      documents: documents.map(withSignedFileUrl),
-      assets,
+      documents: managerView ? [] : documents.map(withSignedFileUrl),
+      assets: managerView ? [] : assets,
       // The profile form marks UAN required when PF applies to this person.
       ...(await this.profileNeeds(employee, organizationId)),
     };

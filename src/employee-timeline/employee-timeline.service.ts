@@ -88,6 +88,9 @@ export class EmployeeTimelineService {
       where: { id: employeeId, organizationId },
     });
     if (!employee) throw new NotFoundException('Employee not found.');
+    if (actor.role === Role.MANAGER && actor.id !== employee.id) {
+      throw new ForbiddenException('Not authorized to view this employee.');
+    }
     if (
       actor.role !== Role.ADMIN &&
       actor.role !== Role.EMPLOYEE &&
