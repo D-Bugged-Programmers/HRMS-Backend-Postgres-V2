@@ -326,6 +326,12 @@ describe('Attendance (e2e)', () => {
     });
   });
 
+  // HR's form takes In and Out together; a day with only an In punch comes from a device, so it goes to the service.
+  const inPunchOnly = async (employee: string, punchTime: string) => {
+    const admin = await prisma.user.findFirstOrThrow({ where: { organizationId, role: 'ADMIN' } });
+    await app.get(AttendanceService).manualPunch({ employeeId: employee, punchTime } as never, organizationId, admin.id);
+  };
+
   describe('Manual punch RBAC + recalculation', () => {
     it('EMPLOYEE gets 403', async () => {
       await request(app.getHttpServer())
@@ -340,15 +346,10 @@ describe('Attendance (e2e)', () => {
       const inTime = istIso(date, '09:00');
       const outTime = istIso(date, '18:00');
 
-      await request(app.getHttpServer())
-        .post('/attendance/punch/manual')
-        .set('Authorization', `Bearer ${hrToken}`)
-        .send({ employeeId, punchTime: inTime })
-        .expect(201);
       const res = await request(app.getHttpServer())
         .post('/attendance/punch/manual')
         .set('Authorization', `Bearer ${hrToken}`)
-        .send({ employeeId, punchTime: outTime })
+        .send({ employeeId, punchTime: inTime, outPunchTime: outTime })
         .expect(201);
 
       const body = res.body as PunchIngestBody;
@@ -360,7 +361,7 @@ describe('Attendance (e2e)', () => {
       expect(row?.isLate).toBe(false);
       expect(row?.workDurationMinutes).toBe(9 * 60);
 
-      // R1: each manual (HR-entered) punch is audited.
+      // R1: each manual (HR-entered) entry is audited; In and Out are one entry.
       const audits = await prisma.auditLog.findMany({
         where: { organizationId, action: 'ATTENDANCE_MANUAL_PUNCH' },
       });
@@ -370,7 +371,7 @@ describe('Attendance (e2e)', () => {
             .employeeId === employeeId &&
           (a.details as { attendanceDate?: string }).attendanceDate === date,
       );
-      expect(forThisDay).toHaveLength(2);
+      expect(forThisDay).toHaveLength(1);
     });
 
     describe('no attendance for a time that has not happened yet', () => {
@@ -383,7 +384,7 @@ describe('Attendance (e2e)', () => {
 
       it('rejects a manual punch dated tomorrow, and stores nothing', async () => {
         const before = await prisma.punch.count({ where: { employeeId } });
-        const res = await post({ punchTime: tomorrowAt('09:00') }).expect(400);
+        const res = await post({ punchTime: tomorrowAt('09:00'), outPunchTime: tomorrowAt('18:00') }).expect(400);
         expect(JSON.stringify(res.body)).toMatch(/future/i);
         expect(await prisma.punch.count({ where: { employeeId } })).toBe(
           before,
@@ -483,19 +484,19 @@ describe('Attendance (e2e)', () => {
       });
     });
 
-    it('a single short punch on a weekly-off day resolves to WEEKLY_OFF, not ABSENT', async () => {
+    it('a short day entered by hand on a weekly off is PRESENT, as HR marked it', async () => {
       // A past Sunday: a manual punch can no longer be dated in the future.
       const sunday = nextWeekday(0, -40);
       await request(app.getHttpServer())
         .post('/attendance/punch/manual')
         .set('Authorization', `Bearer ${hrToken}`)
-        .send({ employeeId, punchTime: `${sunday}T10:00:00.000Z` })
+        .send({ employeeId, punchTime: `${sunday}T10:00:00.000Z`, outPunchTime: `${sunday}T10:05:00.000Z` })
         .expect(201);
 
       const row = await prisma.attendance.findFirst({
         where: { employeeId, date: sunday },
       });
-      expect(row?.status).toBe('WEEKLY_OFF');
+      expect(row?.status).toBe('PRESENT');
     });
 
     it('a full In/Out day worked on a weekly off shows PRESENT with its hours, and is never late', async () => {
@@ -523,7 +524,7 @@ describe('Attendance (e2e)', () => {
       await request(app.getHttpServer())
         .post('/attendance/punch/manual')
         .set('Authorization', `Bearer ${hrToken}`)
-        .send({ employeeId, punchTime: istIso(date, '09:00') })
+        .send({ employeeId, punchTime: istIso(date, '09:00'), outPunchTime: istIso(date, '12:00') })
         .expect(201);
 
       const before = await prisma.attendance.findFirstOrThrow({
@@ -545,11 +546,7 @@ describe('Attendance (e2e)', () => {
         },
       });
 
-      await request(app.getHttpServer())
-        .post('/attendance/punch/manual')
-        .set('Authorization', `Bearer ${hrToken}`)
-        .send({ employeeId, punchTime: istIso(date, '18:30') })
-        .expect(201);
+      await inPunchOnly(employeeId, istIso(date, '18:30'));
 
       const after = await prisma.attendance.findFirstOrThrow({
         where: { employeeId, date },
@@ -599,15 +596,10 @@ describe('Attendance (e2e)', () => {
       const checkIn = istIso(shiftDate, '22:15');
       const checkOut = istIso(nextDate, '06:30');
 
-      await request(app.getHttpServer())
-        .post('/attendance/punch/manual')
-        .set('Authorization', `Bearer ${hrToken}`)
-        .send({ employeeId: nightEmployeeId, punchTime: checkIn })
-        .expect(201);
       const res = await request(app.getHttpServer())
         .post('/attendance/punch/manual')
         .set('Authorization', `Bearer ${hrToken}`)
-        .send({ employeeId: nightEmployeeId, punchTime: checkOut })
+        .send({ employeeId: nightEmployeeId, punchTime: checkIn, outPunchTime: checkOut })
         .expect(201);
 
       // The check-out punch (physically on nextDate) resolved back to the
@@ -634,18 +626,17 @@ describe('Attendance (e2e)', () => {
       expect(nextDayRow).toBeNull();
     });
 
-    const manualPunchAt = (punchTime: string) =>
+    const manualPunchAt = (punchTime: string, outPunchTime: string) =>
       request(app.getHttpServer())
         .post('/attendance/punch/manual')
         .set('Authorization', `Bearer ${hrToken}`)
-        .send({ employeeId: nightEmployeeId, punchTime })
+        .send({ employeeId: nightEmployeeId, punchTime, outPunchTime })
         .expect(201);
 
     it('a night shift starting on a weekly off (Sunday 22:00 to Monday 06:00) counts on Sunday, as Present with its hours', async () => {
       const sunday = nextWeekday(0, -34);
       const monday = nextDateStr(sunday);
-      await manualPunchAt(istIso(sunday, '22:00'));
-      await manualPunchAt(istIso(monday, '06:00'));
+      await manualPunchAt(istIso(sunday, '22:00'), istIso(monday, '06:00'));
 
       const row = await prisma.attendance.findFirstOrThrow({
         where: { employeeId: nightEmployeeId, date: sunday },
@@ -667,10 +658,9 @@ describe('Attendance (e2e)', () => {
     it('a checkout running past noon (in the quiet gap, nearer the shift end) still counts toward the previous night', async () => {
       const shiftDate = offsetWeekdayAvoidingHolidays(-12);
       const nextDate = nextDateStr(shiftDate);
-      await manualPunchAt(istIso(shiftDate, '22:00'));
-      // 12:30 is past the old hardcoded noon cutoff but still nearer the
+            // 12:30 is past the old hardcoded noon cutoff but still nearer the
       // 06:00 shift end than the 22:00 start (gap midpoint = 14:00).
-      await manualPunchAt(istIso(nextDate, '12:30'));
+      await manualPunchAt(istIso(shiftDate, '22:00'), istIso(nextDate, '12:30'));
 
       const row = await prisma.attendance.findFirstOrThrow({
         where: { employeeId: nightEmployeeId, date: shiftDate },
@@ -689,8 +679,7 @@ describe('Attendance (e2e)', () => {
       const shiftDate = offsetWeekdayAvoidingHolidays(-16);
       const nextDate = nextDateStr(shiftDate);
       // 15:00 is past the 14:00 gap midpoint -> this evening's shift.
-      await manualPunchAt(istIso(shiftDate, '15:00'));
-      await manualPunchAt(istIso(nextDate, '02:00'));
+      await manualPunchAt(istIso(shiftDate, '15:00'), istIso(nextDate, '02:00'));
 
       const row = await prisma.attendance.findFirstOrThrow({
         where: { employeeId: nightEmployeeId, date: shiftDate },
@@ -717,8 +706,8 @@ describe('Attendance (e2e)', () => {
       const justBefore = new Date(
         Date.parse(istIso(nextDate, '14:00')) - 1000,
       ).toISOString();
-      await manualPunchAt(justBefore);
-      await manualPunchAt(istIso(nextDate, '14:00'));
+      await inPunchOnly(nightEmployeeId, justBefore);
+      await inPunchOnly(nightEmployeeId, istIso(nextDate, '14:00'));
 
       const prevDay = await prisma.attendance.findFirstOrThrow({
         where: { employeeId: nightEmployeeId, date: shiftDate },
@@ -937,6 +926,7 @@ describe('Attendance (e2e)', () => {
         .send({
           employeeId: noDeptEmployeeId,
           punchTime: `${lockedDate}T09:00:00.000Z`,
+          outPunchTime: `${lockedDate}T18:00:00.000Z`,
         })
         .expect(400);
       expect(JSON.stringify(res.body)).toMatch(/unlock/);
@@ -2702,6 +2692,7 @@ describe('Attendance (e2e)', () => {
           date,
           reason: 'Trying again after approval',
           requestedInTime: `${date}T00:30:00.000Z`,
+          requestedOutTime: `${date}T09:30:00.000Z`,
         })
         .expect(409);
     });
@@ -2746,19 +2737,13 @@ describe('Attendance (e2e)', () => {
       it('with the other punch already recorded, approval judges the status on the resulting hours, not blindly PRESENT', async () => {
         const date = offsetDate(-4);
         // Punched in at 09:30 and forgot to punch out; asks for 11:30 as the out time = a 2-hour day.
-        await request(app.getHttpServer())
-          .post('/attendance/punch/manual')
-          .set('Authorization', `Bearer ${hrToken}`)
-          .send({
-            employeeId: sideEmployeeId,
-            punchTime: istIso(date, '09:30'),
-          })
-          .expect(201);
+        await inPunchOnly(sideEmployeeId, istIso(date, '09:30'));
         const req = await request(app.getHttpServer())
           .post('/attendance/regularization')
           .set('Authorization', `Bearer ${sideToken}`)
           .send({
             date,
+            requestedInTime: istIso(date, '09:30'),
             requestedOutTime: istIso(date, '11:30'),
             reason: 'Forgot to punch out',
           })
@@ -2782,14 +2767,7 @@ describe('Attendance (e2e)', () => {
 
       it('approval recalculates the late / early-out flags for the corrected times', async () => {
         const date = offsetWeekdayAvoidingHolidays(-3);
-        await request(app.getHttpServer())
-          .post('/attendance/punch/manual')
-          .set('Authorization', `Bearer ${hrToken}`)
-          .send({
-            employeeId: sideEmployeeId,
-            punchTime: istIso(date, '11:00'),
-          })
-          .expect(201);
+        await inPunchOnly(sideEmployeeId, istIso(date, '11:00'));
         const before = await prisma.attendance.findFirstOrThrow({
           where: { employeeId: sideEmployeeId, date },
         });
@@ -3438,13 +3416,13 @@ describe('Attendance (e2e)', () => {
       ]);
       expect(body.status).toBe('PENDING_VALIDATION');
       expect(body.validationErrors).toHaveLength(1);
-      expect(body.validationErrors[0].error).toMatch(/inTime or outTime/);
+      expect(body.validationErrors[0].error).toMatch(/Both inTime and outTime are required/);
     });
 
     it('rejects an unparseable time with a message stating UTC', async () => {
       const date = offsetDate(-36);
       const { body } = await uploadValidate([
-        { employeeId: importEmployeeHumanId, date, inTime: '09:00' },
+        { employeeId: importEmployeeHumanId, date, inTime: '09:00', outTime: '18:00' },
       ]);
       expect(body.validationErrors).toHaveLength(1);
       expect(body.validationErrors[0].error).toMatch(/UTC/);
@@ -3647,9 +3625,10 @@ describe('Attendance (e2e)', () => {
       const result = (executed.body as {
         executionResult: { imported: number; skipped: number; skippedRows: { date: string; reason: string }[] };
       }).executionResult;
+      // A leave day with no request behind it cannot be returned to a balance, so it stays.
       expect(result).toMatchObject({ imported: 2, skipped: 3 });
       expect(result.skippedRows.map((r) => [r.date, r.reason])).toEqual([
-        [leaveDate, 'On approved leave'],
+        [leaveDate, 'On leave'],
         [regDate, 'Already regularized'],
         [pendingDate, 'A regularization request is waiting'],
       ]);
@@ -3874,17 +3853,16 @@ describe('Attendance (e2e)', () => {
   describe('Auto-suggested overtime from a punch-out past shift end', () => {
     // employeeId's department has no explicit shift override, so it uses
     // the schema default 09:30-18:30.
-    const punchAt = (empId: string, punchTime: string) =>
+    const punchAt = (empId: string, punchTime: string, outPunchTime: string) =>
       request(app.getHttpServer())
         .post('/attendance/punch/manual')
         .set('Authorization', `Bearer ${hrToken}`)
-        .send({ employeeId: empId, punchTime })
+        .send({ employeeId: empId, punchTime, outPunchTime })
         .expect(201);
 
     it('creates a PENDING AUTO_PUNCH overtime record for a punch-out well past shift end', async () => {
       const date = offsetWeekdayAvoidingHolidays(-30);
-      await punchAt(employeeId, istIso(date, '09:30'));
-      await punchAt(employeeId, istIso(date, '19:15')); // 45 min past 18:30.
+      await punchAt(employeeId, istIso(date, '09:30'), istIso(date, '19:15')); // 45 min past 18:30.
 
       const record = await prisma.overtimeRecord.findFirstOrThrow({
         where: { organizationId, employeeId, date, source: 'AUTO_PUNCH' },
@@ -3916,8 +3894,7 @@ describe('Attendance (e2e)', () => {
       try {
         await setOvertimePay(false);
         const offDate = offsetWeekdayAvoidingHolidays(-80);
-        await punchAt(employeeId, istIso(offDate, '09:30'));
-        await punchAt(employeeId, istIso(offDate, '19:15')); // 45 min past shift end
+        await punchAt(employeeId, istIso(offDate, '09:30'), istIso(offDate, '19:15')); // 45 min past shift end
         expect(
           await prisma.overtimeRecord.findFirst({
             where: { organizationId, employeeId, date: offDate },
@@ -3926,8 +3903,7 @@ describe('Attendance (e2e)', () => {
 
         await setOvertimePay(true);
         const onDate = offsetWeekdayAvoidingHolidays(-84);
-        await punchAt(employeeId, istIso(onDate, '09:30'));
-        await punchAt(employeeId, istIso(onDate, '19:15'));
+        await punchAt(employeeId, istIso(onDate, '09:30'), istIso(onDate, '19:15'));
         expect(
           await prisma.overtimeRecord.findFirst({
             where: { organizationId, employeeId, date: onDate },
@@ -3940,8 +3916,7 @@ describe('Attendance (e2e)', () => {
 
     it('does not create a record for a punch-out only a few minutes past shift end', async () => {
       const date = offsetWeekdayAvoidingHolidays(-40);
-      await punchAt(employeeId, istIso(date, '09:30'));
-      await punchAt(employeeId, istIso(date, '18:40')); // 10 min past.
+      await punchAt(employeeId, istIso(date, '09:30'), istIso(date, '18:40')); // 10 min past.
 
       const record = await prisma.overtimeRecord.findFirst({
         where: { organizationId, employeeId, date, source: 'AUTO_PUNCH' },
@@ -3951,8 +3926,7 @@ describe('Attendance (e2e)', () => {
 
     it('a later correction that removes the overshoot deletes the still-PENDING suggestion', async () => {
       const date = offsetWeekdayAvoidingHolidays(-52);
-      await punchAt(employeeId, istIso(date, '09:30'));
-      await punchAt(employeeId, istIso(date, '19:15'));
+      await punchAt(employeeId, istIso(date, '09:30'), istIso(date, '19:15'));
       const created = await prisma.overtimeRecord.findFirstOrThrow({
         where: { organizationId, employeeId, date, source: 'AUTO_PUNCH' },
       });

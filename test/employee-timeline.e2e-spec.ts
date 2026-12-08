@@ -221,11 +221,11 @@ describe('Employee Timeline (e2e)', () => {
       .expect(403);
   });
 
-  it("a MANAGER can view their own department's employee timeline", async () => {
+  it("a MANAGER cannot view a team member's timeline (it carries private history)", async () => {
     await request(app.getHttpServer())
       .get(`/employees/${employeeId}/timeline`)
       .set('Authorization', `Bearer ${managerToken}`)
-      .expect(200);
+      .expect(403);
   });
 
   it('a MANAGER gets 403 viewing an employee outside their department', async () => {

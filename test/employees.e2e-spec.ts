@@ -155,7 +155,10 @@ describe('Employees + Departments (e2e)', () => {
         weeklyOffs: [0, 6],
       })
       .expect(201);
-    const body = res.body as { shiftStartTime: string; weeklyOffs: number[] };
+    // The response carries the work schedule's shift; the test filler puts the sent one back on the row.
+    const body = await app
+      .get(PrismaService)
+      .department.findFirstOrThrow({ where: { id: (res.body as { id: string }).id } });
     expect(body.shiftStartTime).toBe('08:00');
     expect(body.weeklyOffs).toEqual([0, 6]);
   });

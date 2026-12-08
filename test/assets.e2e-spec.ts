@@ -57,8 +57,14 @@ describe('Asset Inventory (e2e)', () => {
   let laptopCategoryId: string;
   let otherCategoryId: string;
 
+  let serial = 0;
   const validAsset = () => ({
     assetName: 'MacBook Air M2',
+    brand: 'Apple',
+    model: 'Air M2',
+    serialNumber: `SN-AUTO-${++serial}`,
+    purchaseCost: 99000,
+    invoiceNumber: 'INV-1',
     categoryId: laptopCategoryId,
     purchasedFrom: 'Reliance Digital',
     purchaseDate: '2026-01-15',
@@ -192,16 +198,16 @@ describe('Asset Inventory (e2e)', () => {
 
     // Regression guard for the empty-string-vs-NULL trap EmployeeAsset.assetTag
     // already documents — '' is NOT exempt from a Postgres unique index.
-    it('two assets with no tag or serial at all are both allowed', async () => {
+    it('two assets with no asset tag are both allowed', async () => {
       await request(app.getHttpServer())
         .post('/assets')
         .set('Authorization', `Bearer ${hrToken}`)
-        .send({ ...validAsset(), assetTag: '', serialNumber: '' })
+        .send({ ...validAsset(), assetTag: '' })
         .expect(201);
       await request(app.getHttpServer())
         .post('/assets')
         .set('Authorization', `Bearer ${hrToken}`)
-        .send({ ...validAsset(), assetTag: '', serialNumber: '' })
+        .send({ ...validAsset(), assetTag: '' })
         .expect(201);
     });
 
@@ -1129,6 +1135,11 @@ describe('Asset Inventory (e2e)', () => {
             {
               assetName: 'Bulk Laptop 1',
               category: 'laptop',
+              brand: 'Dell',
+              model: 'Latitude 5440',
+              serialNumber: 'BULK-SN-1',
+              purchaseCost: '65000',
+              invoiceNumber: 'INV-BULK-1',
               purchasedFrom: 'Croma',
               purchaseDate: '2026-02-01',
               condition: 'good',
@@ -1137,6 +1148,11 @@ describe('Asset Inventory (e2e)', () => {
             {
               assetName: 'Bulk Laptop 2',
               category: 'Nonexistent Category',
+              brand: 'Dell',
+              model: 'Latitude 5440',
+              serialNumber: 'BULK-SN-2',
+              purchaseCost: '65000',
+              invoiceNumber: 'INV-BULK-2',
               purchasedFrom: 'Croma',
               purchaseDate: '2026-02-01',
             },

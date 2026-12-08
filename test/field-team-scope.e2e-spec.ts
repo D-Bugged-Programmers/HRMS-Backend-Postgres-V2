@@ -19,7 +19,7 @@ describe('Field Team: a manager is not their own reportee (e2e)', () => {
   const as = (w: string) => ({ Authorization: `Bearer ${people[w].token}` });
   const login = async (e: string, p: string) => (await api().post('/auth/login').send({ email: e, password: p })).body.accessToken as string;
   const live = async (w: string) => ((await api().get('/field-tracking/live').set(as(w)).expect(200)).body.employees as { id: string }[]).map((e) => e.id).sort();
-  const day = new Date().toISOString().slice(0, 10);
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
   beforeAll(async () => {
     jest.spyOn(gate, 'featureEnabledFor').mockResolvedValue(true);

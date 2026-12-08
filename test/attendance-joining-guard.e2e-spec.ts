@@ -141,6 +141,7 @@ describe('Attendance: joining date and inactive checks (e2e)', () => {
       .send({
         employeeId: joinerId,
         punchTime: `${beforeJoining}T04:00:00.000Z`,
+        outPunchTime: `${beforeJoining}T12:00:00.000Z`,
       })
       .expect(400);
     expect(JSON.stringify(res.body)).toMatch(/joining date/);
@@ -153,6 +154,7 @@ describe('Attendance: joining date and inactive checks (e2e)', () => {
       .send({
         employeeId: leaverId,
         punchTime: `${joinedOn}T04:00:00.000Z`,
+        outPunchTime: `${joinedOn}T12:00:00.000Z`,
       })
       .expect(400);
     expect(JSON.stringify(res.body)).toMatch(/inactive/);
