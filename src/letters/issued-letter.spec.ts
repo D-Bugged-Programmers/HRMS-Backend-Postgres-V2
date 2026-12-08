@@ -95,8 +95,8 @@ describe('switching a whole stage', () => {
   };
   const actor = { id: 'hr1' } as any;
   const items = [
-    { key: 'offerLetter', name: 'Offer', stage: 'HIRING', unlocked: true },
-    { key: 'nda', name: 'NDA', stage: 'HIRING', unlocked: true },
+    { key: 'offerLetter', name: 'Offer', stage: 'HIRING', unlocked: true, issuedOn: '2026-01-05' },
+    { key: 'nda', name: 'NDA', stage: 'HIRING', unlocked: true, issuedOn: '2026-01-05' },
     { key: 'relievingLetter', name: 'Relieving', stage: 'EXIT', unlocked: false },
     { key: 'confirmationLetter', name: 'Confirmation', stage: 'PROBATION', unlocked: true },
   ];

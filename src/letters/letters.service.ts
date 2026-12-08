@@ -573,8 +573,9 @@ export class LettersService {
       const issuedOn = issuedOnByKey.get(slotKey) ?? null;
       const rec = savedIssues.find((r) => r.key === slotKey);
       const isLast = slotIndex === keys.length - 1;
-      // On anyone's own list (HR/Admin too), a disciplinary letter is never "available" unless one was issued to them.
-      const notIssued = actor.id === employeeId && isDisciplinaryLetter(t) && !issuedOn;
+      // The owner only gets a letter HR/Admin have issued: switching it visible is not enough. On HR/Admin's own list the
+      // same holds for a disciplinary letter.
+      const notIssued = !issuedOn && (ownerRulesApply(actor, employeeId) || (actor.id === employeeId && isDisciplinaryLetter(t)));
       const approvalStatus: 'APPROVED' | 'DECLINED' | 'SUPERSEDED' | 'AWAITING' | null = rec?.approvedAt
         ? 'APPROVED'
         : rec?.declinedAt
@@ -735,8 +736,8 @@ export class LettersService {
           actor.role === Role.MANAGER ? LETTER_HR_AUTHORISATION_REASON : 'This letter has not been made available to you yet — contact HR.',
         );
       }
-      // Downloading must never create a disciplinary letter: only one already issued can be fetched.
-      if (isDisciplinaryLetter(template) && !issuedAt) {
+      // Downloading must never issue a letter: the owner can only fetch one HR/Admin already issued.
+      if (!issuedAt) {
         throw new ForbiddenException(LETTER_NOT_ISSUED_REASON);
       }
     }
@@ -1211,6 +1212,7 @@ export class LettersService {
     const managersLetters = async () =>
       (isManager ??= (await this.scopedPrisma.user.findFirst({ where: { id: employeeId, organizationId }, select: { role: true } }))?.role === Role.MANAGER);
     let changed = 0;
+    let ready = 0;
     for (const l of items) {
       // An approved letter stays with the employee, so a stage switched off leaves it visible.
       if (!enabled && l.approvalStatus === 'APPROVED') continue;
@@ -1223,17 +1225,26 @@ export class LettersService {
       if ((before?.enabled ?? false) === enabled && !(enabled && before?.enabledById === null && (await managersLetters()))) continue;
       await this.writeAccess(employeeId, l.key, enabled, actor, organizationId, l.name, false);
       changed += 1;
+      if (l.issuedOn) ready += 1;
     }
-    if (enabled && changed > 0 && employeeId !== actor.id) {
+    if (enabled && ready > 0 && employeeId !== actor.id) {
       await this.notificationsService.create({
         organizationId,
         userId: employeeId,
         title: 'Letters available',
-        message: `${changed} ${changed === 1 ? 'letter is' : 'letters are'} now available in My Letters${items.some((l) => l.requiresApproval) ? ' - please review and approve them' : ''}.`,
+        message: `${ready} ${ready === 1 ? 'letter is' : 'letters are'} now available in My Letters${items.some((l) => l.requiresApproval) ? ' - please review and approve them' : ''}.`,
         category: NotificationCategory.GENERAL,
       });
     }
     return { stage, enabled, changed };
+  }
+
+  // A letter switched visible before it was issued: the employee is told once it is.
+  private async tellIfVisible(employeeId: string, key: string, actor: Actor, organizationId: string, name: string) {
+    if (employeeId === actor.id) return;
+    const grant = await this.scopedPrisma.employeeLetterAccess.findFirst({ where: { organizationId, employeeId, key }, select: { enabled: true } });
+    if (!grant?.enabled) return;
+    await this.notificationsService.create({ organizationId, userId: employeeId, title: 'Letter available', message: `Your ${name} is now available in My Letters.`, category: NotificationCategory.GENERAL });
   }
 
   // The visibility switch itself: saves it, logs it, and tells the employee when a letter is switched on for them.
@@ -1280,7 +1291,8 @@ export class LettersService {
       targetId: employeeId,
       details: { key },
     });
-    if (notify && enabled && !before?.enabled && employeeId !== actor.id) {
+    // Not issued yet means the employee cannot see it, so they are told when it is issued instead (see tellIfVisible).
+    if (notify && enabled && !before?.enabled && employeeId !== actor.id && (await this.findIssuedLetter(employeeId, key, organizationId))) {
       await this.notificationsService.create({
         organizationId,
         userId: employeeId,
@@ -1686,6 +1698,7 @@ export class LettersService {
         data: [{ organizationId, employeeId, key, issuedAt, documentNumber }],
         skipDuplicates: true,
       });
+      await this.tellIfVisible(employeeId, key, actor, organizationId, template.name);
     } else if (!issued.documentNumber) {
       // A date was set by hand before the letter was ever issued: the number is taken now and kept.
       await this.scopedPrisma.issuedLetter.updateMany({ where: { organizationId, employeeId, key }, data: { documentNumber } });
@@ -1916,6 +1929,8 @@ export class LettersService {
     if (!template || !employee) return false;
     const { leaving, recipient } = letterRecipientOf(employee);
     if (leaving || recipient) return false;
+    // Released by an HR/Admin action, so it counts as issued: without this the employee would not see it.
+    await this.scopedPrisma.issuedLetter.createMany({ data: [{ organizationId, employeeId, key, issuedAt: new Date() }], skipDuplicates: true });
     await this.writeAccess(employeeId, key, true, actor, organizationId, template.name, true, !!template.requiresApproval);
     return true;
   }
