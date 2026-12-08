@@ -1032,6 +1032,15 @@ export class AttendanceService {
         orderBy: { createdAt: 'desc' },
         select: { halfDay: true },
       });
+      // A full day HR entered (both In and Out by hand) is Present, whatever the hours or the late rules would make of it.
+      const fullDay = manual && !manual.halfDay && params.inTime < params.outTime
+        && (status === AttendanceStatus.HALF_DAY || status === AttendanceStatus.ABSENT || status === AttendanceStatus.INCOMPLETE)
+        && (await db.punch.count({ where: { organizationId, employeeId, source: PunchSource.MANUAL, punchTime: { in: [params.inTime, params.outTime] }, replacedAt: null } })) >= 2;
+      if (fullDay) {
+        status = AttendanceStatus.PRESENT;
+        isLate = false;
+        isEarlyOut = false;
+      }
       if (manual?.halfDay) {
         markedHalfDay = true;
         status = AttendanceStatus.HALF_DAY;
@@ -1985,8 +1994,9 @@ export class AttendanceService {
         );
       if (same) {
         const attendance = await this.currentAttendanceForDay(user.id, attendanceDate, organizationId);
-        // A half day still showing Present is saved again, so the day is worked out afresh.
-        if (!(dto.halfDay && attendance?.status === AttendanceStatus.PRESENT)) {
+        // A day not showing what is being marked is saved again, so it is worked out afresh.
+        const wrong: AttendanceStatus[] = dto.halfDay ? [AttendanceStatus.PRESENT] : [AttendanceStatus.HALF_DAY, AttendanceStatus.ABSENT, AttendanceStatus.INCOMPLETE];
+        if (!attendance || !wrong.includes(attendance.status)) {
           return { punch: current[0], outPunch: current[1], attendance, unchanged: true };
         }
       }
@@ -2162,8 +2172,9 @@ export class AttendanceService {
     return { punchTime: start.toISOString(), outPunchTime: out.toISOString() };
   }
 
-  // HR marks days Absent by hand. Each person-day passes the same rules as a manual punch; a holiday, weekly off or day of
-  // approved leave is refused (none of them is a day the person was due to work).
+  // HR marks days Absent by hand. Each person-day passes the same rules as a manual punch; a day of approved leave is
+  // refused. A holiday or weekly off is never Absent: marking one clears the work recorded on it, so it reads as the day
+  // off again.
   private async markAbsent(employeeId: string, date: string, reason: string, organizationId: string, actorId: string) {
     const user = await this.scopedPrisma.user.findFirst({ where: { id: employeeId, organizationId }, include: { department: true, workSchedule: true } });
     if (!user) throw new NotFoundException('Employee not found.');
@@ -2193,12 +2204,14 @@ export class AttendanceService {
       this.scopedPrisma.leave.findFirst({ where: { organizationId, employeeId, status: LeaveStatus.APPROVED, startDate: { lte: date }, endDate: { gte: date } } }),
       this.resolveEmployeeShiftConfig(user.id, organizationId),
     ]);
-    if (holiday || isWeeklyOff(date, shiftConfig.weeklyOffs)) {
+    const offDay = holiday ? AttendanceStatus.HOLIDAY : isWeeklyOff(date, shiftConfig.weeklyOffs) ? AttendanceStatus.WEEKLY_OFF : null;
+    const worked = !!existing && (!!existing.inTime || !!existing.outTime || existing.status === AttendanceStatus.PRESENT || existing.status === AttendanceStatus.HALF_DAY || existing.status === AttendanceStatus.INCOMPLETE || existing.status === AttendanceStatus.ABSENT);
+    if (offDay && (!worked || leave)) {
       throw new BadRequestException(`${dmyText(date)} is a ${holiday ? 'holiday' : 'weekly off'} for this employee, so it cannot be marked absent.`);
     }
     if (leave) throw new BadRequestException(`There is approved leave on ${dmyText(date)}. Cancel the leave first.`);
 
-    const absent = { status: AttendanceStatus.ABSENT, inTime: null, outTime: null, workDurationMinutes: 0, isLate: false, isEarlyOut: false, absentReason: reason };
+    const absent = { status: offDay ?? AttendanceStatus.ABSENT, inTime: null, outTime: null, workDurationMinutes: 0, isLate: false, isEarlyOut: false, absentReason: offDay ? null : reason };
     // Absent overrides the day like any manual entry: its punches are set aside, so no In or Out time is left showing.
     await this.scopedPrisma.punch.updateMany({
       where: { organizationId, employeeId, punchTime: shiftPunchWindow(date, shiftConfig), replacedAt: null },
@@ -2208,6 +2221,12 @@ export class AttendanceService {
       await this.scopedPrisma.attendance.updateMany({ where: { id: existing.id, organizationId }, data: absent });
     } else {
       await this.scopedPrisma.attendance.create({ data: { organizationId, employeeId, date, departmentId: user.departmentId, ...absent } });
+    }
+    // Overtime the system suggested from the cleared work, and nobody has decided yet, goes with it.
+    if (offDay) {
+      await this.scopedPrisma.overtimeRecord.deleteMany({
+        where: { organizationId, employeeId, date, status: OvertimeStatus.PENDING, source: { not: OvertimeSource.SELF } },
+      });
     }
     const attendance = await this.recalculateAttendanceForDay(this.scopedPrisma, user.id, date, organizationId);
     await this.auditLogService.log({
