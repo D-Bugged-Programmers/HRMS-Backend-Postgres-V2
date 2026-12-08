@@ -27,6 +27,9 @@ import {
 import { dateStrInOrgTz, todayInOrgTz } from '../common/org-date';
 import { employedOnWhere, isEmployedOn } from '../common/managers';
 import { DashboardService } from '../dashboard/dashboard.service';
+import { LeaveTrackerService } from '../leave-tracker/leave-tracker.service';
+import { AttendanceService } from '../attendance/attendance.service';
+import { unrecordedDays } from './unrecorded-days';
 import { ReportColumn } from './report-export';
 import { featureEnabledFor } from '../module-access/module-gate';
 import {
@@ -76,6 +79,8 @@ export class ReportsService {
   constructor(
     @Inject(PRISMA_CLIENT) private readonly scopedPrisma: ExtendedPrismaClient,
     private readonly dashboardService: DashboardService,
+    private readonly attendanceService?: AttendanceService,
+    private readonly leaveTracker?: LeaveTrackerService,
   ) {}
 
   async attendanceReport(
@@ -124,7 +129,7 @@ export class ReportsService {
       where,
       include: {
         employee: {
-          select: { name: true, employeeId: true, joiningDate: true, exitDate: true },
+          select: { name: true, employeeId: true, companyRank: true, joiningDate: true, exitDate: true },
         },
       },
       take: REPORT_ROW_LIMIT + 1,
@@ -139,6 +144,16 @@ export class ReportsService {
         r.date >= r.employee.joiningDate.toISOString().slice(0, 10) &&
         isEmployedOn(r.employee.exitDate, r.date),
     );
+    const filled = from
+      ? await unrecordedDays(this.attendanceService, { from, to: query.to ?? orgTodayStr, department: query.department }, actor, organizationId)
+      : [];
+    const days = [...records, ...filled].sort(
+      (a, b) =>
+        ((a.employee as { companyRank?: number }).companyRank ?? 0) - ((b.employee as { companyRank?: number }).companyRank ?? 0) ||
+        a.employee.employeeId.localeCompare(b.employee.employeeId) ||
+        a.date.localeCompare(b.date),
+    );
+    assertWithinReportLimit(days);
 
     // Punch times are instants: print them as clock times in the ORG's timezone (the Date column already says which
     // day), not the server's. A check-out on a later calendar day than the check-in (night shift) keeps its date.
@@ -154,7 +169,7 @@ export class ReportsService {
         ? `${formatDateDisplay(dateStrInOrgTz(timezone, t))} ${time}`
         : time;
     };
-    const rows = records.map((r) => ({
+    const rows = days.map((r) => ({
       employeeId: r.employee.employeeId,
       name: r.employee.name,
       date: formatDateDisplay(r.date),
@@ -264,47 +279,25 @@ export class ReportsService {
     const targetYear =
       query.year ?? currentLeaveYear(dateStrInOrgTz(reportTz), yearCfg);
 
-    // Leave types HR has unticked ('Show in Leave Tracker or Leave Balances', e.g. one-off event-based leave) are left
-    // out, the same as in the tracker's balances table and export.
-    const where: Prisma.LeaveBalanceWhereInput = {
-      organizationId,
-      year: targetYear,
-      leaveType: { showInLeaveTracker: true },
-    };
-    if (await isScopedReviewer(this.scopedPrisma, actor, organizationId)) {
-      where.employeeId = {
-        in: await deptScopedEmployeeIds(
-          this.scopedPrisma,
-          actor,
-          organizationId,
-        ),
-      };
-    }
-
-    const balances = await this.scopedPrisma.leaveBalance.findMany({
-      where,
-      include: {
-        employee: { select: { name: true, employeeId: true } },
-        leaveType: { select: { name: true } },
-      },
-      take: REPORT_ROW_LIMIT + 1,
-      orderBy: EMPLOYEE_RELATION_ORDER_BY,
-    });
-    assertWithinReportLimit(balances);
-
-    const rows = balances.map((b) => ({
-      employeeId: b.employee.employeeId,
-      name: b.employee.name,
-      leaveType: b.leaveType.name,
-      opening: b.opening,
-      credited: b.credited,
-      availed: b.availed,
-      pending: b.pending,
-      encashed: b.encashed,
-      // Manual corrections, carry forward and lapses: without it the row does not add up to Closing.
-      adjusted: b.adjusted,
-      closing: b.closing,
-    }));
+    // The same figures and leave types as the app's leave balance page (eligibility, lapsed carry-forward and the
+    // reviewer's own people are all decided there).
+    const people = await this.leaveTracker!.balances({ year: targetYear, lite: true }, actor, organizationId);
+    const rows = people.flatMap((p) =>
+      p.leaveBalances.map((b) => ({
+        employeeId: p.employeeCode,
+        name: p.name,
+        leaveType: b.leaveTypeName,
+        opening: b.opening,
+        credited: b.credited,
+        availed: b.availed,
+        pending: b.pending,
+        encashed: b.encashed,
+        // Manual corrections, carry forward and lapses: without it the row does not add up to Closing.
+        adjusted: b.adjusted,
+        closing: b.closing,
+      })),
+    );
+    assertWithinReportLimit(rows);
 
     const columns: ReportColumn[] = [
       { header: 'Employee ID', key: 'employeeId', width: 15 },
@@ -527,11 +520,27 @@ export class ReportsService {
     );
     const employees = await this.scopedPrisma.user.findMany({
       where: { organizationId },
-      include: { department: { select: { name: true } } },
+      include: {
+        department: { select: { name: true } },
+        workLocation: { select: { name: true } },
+        workSchedule: { select: { name: true } },
+        reportingManager: { select: { name: true } },
+      },
       orderBy: EMPLOYEE_ORDER_BY,
     });
 
     const rows = employees.map((e) => ({
+      contactNumber: e.contactNumber,
+      gender: e.gender ?? '',
+      employeeType: e.employeeType,
+      employmentStatus: e.employmentStatus,
+      gradeLevel: e.gradeLevel,
+      employeeCategory: e.employeeCategory,
+      workLocation: e.workLocation?.name ?? '',
+      workSchedule: e.workSchedule?.name ?? '',
+      reportingManager: e.reportingManager?.name ?? '',
+      probationEndDate: e.probationEndDate ?? '',
+      exitDate: e.exitDate ?? '',
       employeeId: e.employeeId,
       name: e.name,
       email: e.email,
@@ -557,6 +566,19 @@ export class ReportsService {
       ...(trackingOn
         ? [{ header: 'Live tracking', key: 'liveTracking', width: 14 }]
         : []),
+      ...[
+        { header: 'Phone', key: 'contactNumber', width: 16 },
+        { header: 'Gender', key: 'gender', width: 10 },
+        { header: 'Employee Type', key: 'employeeType', width: 16 },
+        { header: 'Employment Status', key: 'employmentStatus', width: 18 },
+        { header: 'Grade', key: 'gradeLevel', width: 10 },
+        { header: 'Category', key: 'employeeCategory', width: 14 },
+        { header: 'Work Location', key: 'workLocation', width: 18 },
+        { header: 'Work Schedule', key: 'workSchedule', width: 18 },
+        { header: 'Reporting Manager', key: 'reportingManager', width: 22 },
+        { header: 'Probation End Date', key: 'probationEndDate', width: 18 },
+        { header: 'Exit Date', key: 'exitDate', width: 14 },
+      ].map((c) => ({ ...c, optional: true })),
     ];
 
     return {

@@ -6,12 +6,13 @@
 // than re-deriving current settings/statutory-overlay for the period, since a run's own snapshot is
 // authoritative for what applied at that time even if settings changed since. bankTransferReport's account
 // fields read from personalData.bank* (see that method).
+import { HR_HIDDEN_ACTOR_ROLES } from '../audit-log/audit-log.service';
 import { BrandingLookupService } from '../company-brands/branding-lookup.service';
 import { previousMonthPeriod } from './report-period';
 import { EXPORTABLE_RUNS, isExportableRun } from '../payroll/exportable-runs';
 import { EMPLOYEE_RELATION_ORDER_BY, compareEmployees } from '../common/employee-order';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import { AuditModule, Prisma, TaxRegime } from '@prisma/client';
+import { AuditModule, Prisma, TaxRegime, Role } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { ReportColumn } from './report-export';
@@ -32,7 +33,7 @@ import {
   assertWithinReportLimit,
 } from './report-limits';
 import { dayRangeInOrgTz } from '../common/org-date';
-import { enabledComponents, withComponentColumns } from './component-columns';
+import { componentLabel, enabledComponents, withComponentColumns } from './component-columns';
 
 interface PayrollLine {
   code: string;
@@ -194,12 +195,12 @@ export class PayrollReportsService {
       { header: 'Payable Days', key: 'payableDays', width: 14 },
       { header: 'LOP Days', key: 'lopDays', width: 10 },
       ...earningCodes.map((code) => ({
-        header: code,
+        header: componentLabel(code, runs, enabled),
         key: `e_${code}`,
         width: 14,
       })),
       ...deductionCodes.map((code) => ({
-        header: code,
+        header: componentLabel(code, runs, enabled),
         key: `d_${code}`,
         width: 14,
       })),
@@ -878,7 +879,7 @@ return withComponentColumns(
       { header: 'Name', key: 'name', width: 22 },
       { header: 'Month', key: 'month', width: 8 },
       { header: 'Year', key: 'year', width: 8 },
-      ...codes.map((code) => ({ header: code, key: code, width: 16 })),
+      ...codes.map((code) => ({ header: componentLabel(code, runs, enabled), key: code, width: 16 })),
       { header: 'Total', key: 'total', width: 14 },
     ];
 
@@ -1080,14 +1081,48 @@ return withComponentColumns(
     };
   }
 
+  // "Name (Employee ID)" for every employee, and for the employee of every payroll run, that the entries refer to.
+  private async auditPeople(
+    logs: { targetId: string | null; details: unknown }[],
+    organizationId: string,
+  ): Promise<Map<string, string>> {
+    const ids = [
+      ...new Set(
+        logs.flatMap((l) => [
+          l.targetId,
+          ...Object.values((l.details ?? {}) as Record<string, unknown>),
+        ]),
+      ),
+    ].filter((v): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v));
+    const names = new Map<string, string>();
+    if (ids.length === 0) return names;
+    const person = (u: { name: string; employeeId: string }) => `${u.name} (${u.employeeId})`;
+    const [users, runs] = await Promise.all([
+      this.scopedPrisma.user.findMany({
+        where: { organizationId, id: { in: ids } },
+        select: { id: true, name: true, employeeId: true },
+      }),
+      this.scopedPrisma.payrollRun.findMany({
+        where: { organizationId, id: { in: ids } },
+        select: { id: true, employee: { select: { name: true, employeeId: true } } },
+      }),
+    ]);
+    users.forEach((u) => names.set(u.id, person(u)));
+    runs.forEach((r) => names.set(r.id, person(r.employee)));
+    return names;
+  }
+
   async payrollAuditReport(
     query: PayrollAuditReportQueryDto,
     organizationId: string,
+    viewerRole?: Role,
   ): Promise<ReportPayload> {
     assertValidDateRange(query.from, query.to);
     const where: Prisma.AuditLogWhereInput = {
       organizationId,
       module: AuditModule.PAYROLL,
+      // The same entries as the Audit Logs page: HR does not see what Admins and Managers did.
+      ...(viewerRole === Role.HR && { actor: { role: { notIn: HR_HIDDEN_ACTOR_ROLES } } }),
     };
     // From/To are calendar days in the organization's time zone: From starts at the beginning of that day and To
     // runs through the END of its day (a bare `lte: new Date('2026-10-31')` is midnight UTC, dropping the day).
@@ -1120,7 +1155,13 @@ return withComponentColumns(
       this.scopedPrisma,
       organizationId,
     );
+    const nameOfId = await this.auditPeople(logs, organizationId);
     const rows = logs.map((l) => ({
+      // Whose record was changed: the entry's target, or the employee named in its details.
+      employee:
+        nameOfId.get(l.targetId ?? '') ??
+        nameOfId.get(String((l.details as { employeeId?: unknown } | null)?.employeeId ?? '')) ??
+        '-',
       timestamp: formatDateTimeDisplay(
         l.createdAt,
         '',
@@ -1131,14 +1172,23 @@ return withComponentColumns(
       actor: l.actor?.name || '-',
       action: l.action,
       targetId: l.targetId || '-',
-      details: JSON.stringify(l.details || {}),
+      // Employees read by name, not by their internal ID.
+      details: JSON.stringify(
+        Object.fromEntries(
+          Object.entries((l.details || {}) as Record<string, unknown>).map(([key, value]) => {
+            const name = typeof value === 'string' ? nameOfId.get(value) : undefined;
+            return name ? [key.replace(/(Id)$/, ''), name] : [key, value];
+          }),
+        ),
+      ),
     }));
 
     const columns: ReportColumn[] = [
       { header: 'Timestamp', key: 'timestamp', width: 20 },
       { header: 'Actor', key: 'actor', width: 20 },
+      { header: 'Employee', key: 'employee', width: 30 },
       { header: 'Action', key: 'action', width: 26 },
-      { header: 'Target ID', key: 'targetId', width: 26 },
+      { header: 'Target ID', key: 'targetId', width: 38, optional: true },
       { header: 'Details', key: 'details', width: 40 },
     ];
 

@@ -18,6 +18,8 @@ export interface ReportColumn {
 export type ReportFormat = 'xlsx' | 'csv' | 'pdf';
 
 const SR_NO_KEY = '__srNo';
+const PREVIEW_ROWS = 20;
+export const NO_DATA_MESSAGE = 'There is no data to download for the selected period and filters.';
 
 // ExcelJS's addImage only accepts these three raster formats — sniffed from
 // the file's magic bytes rather than trusting a stored extension/mimetype,
@@ -461,7 +463,7 @@ export async function sendReport(
   if (subtitle) subtitle = reportDatesInText(subtitle);
   // The report's own columns are the menu for the column picker: ?listColumns=1 answers with them instead of a file, and ?cols=a,b
   // keeps only those (in the report's own order). Unknown keys are ignored; if none match, every column is kept.
-  const asked = (res as { locals?: { reportColumns?: { cols: string[]; list: boolean } } }).locals?.reportColumns;
+  const asked = (res as { locals?: { reportColumns?: { cols: string[]; list: boolean; preview?: boolean } } }).locals?.reportColumns;
   if (asked?.list) {
     res.json({ columns: columns.map((c) => ({ key: c.key, header: c.header, ...(c.optional && { optional: true }) })) });
     return;
@@ -469,6 +471,21 @@ export async function sendReport(
   const picked = asked?.cols ?? [];
   const chosen = columns.filter((c) => picked.includes(c.key));
   columns = chosen.length > 0 ? chosen : columns.filter((c) => !c.optional);
+  // ?previewRows=1 shows on screen what the file would hold.
+  if (asked?.preview) {
+    res.json({
+      columns: columns.map((c) => ({ key: c.key, header: c.header })),
+      rows: rows.slice(0, PREVIEW_ROWS).map((r) => Object.fromEntries(columns.map((c) => [c.key, r[c.key] ?? '']))),
+      total: rows.length,
+      subtitle: subtitle ?? '',
+    });
+    return;
+  }
+  // Nothing to put in it: say so instead of handing over an empty file. (A scheduled e-mail has no status() and still sends.)
+  if (rows.length === 0 && typeof (res as Partial<Response>).status === 'function') {
+    res.status(404).json({ message: NO_DATA_MESSAGE });
+    return;
+  }
   // Excel and PDF are read by people: every row is numbered. A CSV stays exactly the report's own columns, since it is
   // often uploaded elsewhere (a bank's bulk-payment portal, another system) where an extra first column would break it.
   if (format !== 'csv' && !columns.some((c) => c.key === SR_NO_KEY)) {

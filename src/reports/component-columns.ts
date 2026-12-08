@@ -6,6 +6,7 @@ import type { ReportColumn } from './report-export';
 
 export interface EnabledComponent {
   code: string;
+  name?: string;
   type: string;
   isEmployerContribution: boolean;
 }
@@ -13,7 +14,7 @@ export interface EnabledComponent {
 export const enabledComponents = (prisma: ExtendedPrismaClient, organizationId: string): Promise<EnabledComponent[]> =>
   prisma.salaryComponent.findMany({
     where: { organizationId, isActive: true },
-    select: { code: true, type: true, isEmployerContribution: true },
+    select: { code: true, name: true, type: true, isEmployerContribution: true },
     orderBy: [{ type: 'asc' }, { code: 'asc' }],
   });
 
@@ -26,6 +27,17 @@ export const componentAmount = (run: RunLines, code: string): number =>
     .filter((l) => l.code === code)
     .reduce((sum, l) => sum + (l.amount ?? 0), 0);
 
+// A component is headed by the name the payslips and the app use, not its internal code.
+export function componentLabel(code: string, runs: RunLines[], components: { code: string; name?: string }[]): string {
+  const named = components.find((c) => c.code === code)?.name;
+  if (named) return named;
+  const line = runs
+    .flatMap((r) => [r.earnings, r.deductions, r.employerContributions])
+    .flatMap((lines) => (Array.isArray(lines) ? (lines as { code: string; name?: string }[]) : []))
+    .find((l) => l.code === code && l.name);
+  return line?.name ?? code;
+}
+
 // `runs` must be in the same order as the report's rows (one run per row).
 export function withComponentColumns<T extends { columns: ReportColumn[]; rows: Record<string, unknown>[] }>(
   report: T,
@@ -34,7 +46,7 @@ export function withComponentColumns<T extends { columns: ReportColumn[]; rows: 
 ): T {
   return {
     ...report,
-    columns: [...report.columns, ...components.map((c) => ({ header: c.code, key: `c_${c.code}`, width: 16, optional: true }))],
+    columns: [...report.columns, ...components.map((c) => ({ header: componentLabel(c.code, runs, components), key: `c_${c.code}`, width: 16, optional: true }))],
     rows: report.rows.map((row, i) => ({
       ...row,
       ...Object.fromEntries(components.map((c) => [`c_${c.code}`, componentAmount(runs[i], c.code)])),

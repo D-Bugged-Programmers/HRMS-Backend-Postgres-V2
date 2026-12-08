@@ -10,5 +10,6 @@ import { PrivacyModule } from '../privacy/privacy.module';
   imports: [LeaveBalancesModule, CompOffsModule, PrivacyModule],
   controllers: [LeaveTrackerController],
   providers: [LeaveTrackerService],
+  exports: [LeaveTrackerService],
 })
 export class LeaveTrackerModule {}

@@ -15,6 +15,8 @@ import { EcrService } from './ecr.service';
 import { StatutoryFilingsController } from './statutory-filings.controller';
 import { StatutoryReturnsController } from './statutory-returns.controller';
 import { StatutoryReturnsService } from './statutory-returns.service';
+import { LeaveTrackerModule } from '../leave-tracker/leave-tracker.module';
+import { AttendanceModule } from '../attendance/attendance.module';
 import { DashboardModule } from '../dashboard/dashboard.module';
 import { PrivacyModule } from '../privacy/privacy.module';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -24,6 +26,8 @@ import { EmployeeSalaryComponentsModule } from '../employee-salary-components/em
 
 @Module({
   imports: [
+    AttendanceModule,
+    LeaveTrackerModule,
     DashboardModule,
     PrivacyModule,
     NotificationsModule,

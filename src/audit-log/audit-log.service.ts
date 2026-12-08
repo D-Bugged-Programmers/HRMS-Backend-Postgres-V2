@@ -36,7 +36,7 @@ export interface LogAuditInput {
 // activity is hidden from HR's audit view; ADMIN itself sees everything.
 // Mirrors the original release's HR_HIDDEN_ACTOR_ROLES exactly (administrator ->
 // ADMIN, department_head -> MANAGER).
-const HR_HIDDEN_ACTOR_ROLES: Role[] = [Role.ADMIN, Role.MANAGER];
+export const HR_HIDDEN_ACTOR_ROLES: Role[] = [Role.ADMIN, Role.MANAGER];
 
 @Injectable()
 export class AuditLogService {

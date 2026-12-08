@@ -284,6 +284,7 @@ export class PayrollReportsController {
     const report = await this.payrollReportsService.payrollAuditReport(
       query,
       caller.organizationId,
+      caller.role,
     );
     await sendReportBranded(res, this.scopedPrisma, caller.organizationId, {
       ...report,

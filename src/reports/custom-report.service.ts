@@ -26,7 +26,10 @@ import { CUSTOM_REPORT_SOURCES } from './custom-report-sources';
 import { resolveOrgTimeContext } from '../payroll/format-date';
 import { CustomReportQueryDto } from './dto/custom-report-query.dto';
 import { ReportColumn } from './report-export';
-import { assertValidDateRange } from './report-limits';
+import { assertValidDateRange, assertWithinReportLimit } from './report-limits';
+import { AttendanceService } from '../attendance/attendance.service';
+import { unrecordedDays } from './unrecorded-days';
+import { dateStrInOrgTz } from '../common/org-date';
 import { featureEnabledFor } from '../module-access/module-gate';
 import { reviewerScope } from '../common/dept-scope';
 import { componentAmount, enabledComponents } from './component-columns';
@@ -58,7 +61,33 @@ const STATUS_VALUES: Record<string, readonly string[]> = {
 export class CustomReportService {
   constructor(
     @Inject(PRISMA_CLIENT) private readonly scopedPrisma: ExtendedPrismaClient,
+    private readonly attendanceService?: AttendanceService,
   ) {}
+
+  // Attendance with a From date also lists the days nobody punched, as the Attendance page and report do. A
+  // "late" / "early exit" view is about punches, so it has none to add.
+  private async withUnrecordedDays(
+    records: any[],
+    query: CustomReportQueryDto,
+    actor: Actor,
+    organizationId: string,
+    timezone: string,
+  ) {
+    const status = query.status as AttendanceStatus | undefined;
+    if (!query.from || (status && !Object.values(AttendanceStatus).includes(status))) return records;
+    const filled = await unrecordedDays(
+      this.attendanceService,
+      { from: query.from, to: query.to ?? dateStrInOrgTz(timezone), department: query.department, status },
+      actor,
+      organizationId,
+    );
+    return [...records, ...filled].sort(
+      (a, b) =>
+        (a.employee.companyRank ?? 0) - (b.employee.companyRank ?? 0) ||
+        a.employee.employeeId.localeCompare(b.employee.employeeId) ||
+        b.date.localeCompare(a.date),
+    );
+  }
 
   // Sources that need a company feature are listed only for companies that have it.
   async listSources(organizationId: string) {
@@ -78,7 +107,7 @@ export class CustomReportService {
       columns: [
         ...Object.entries(s.columns).map(([ckey, c]) => ({ key: ckey, label: c.header })),
         // Payroll runs also offer each switched-on salary component.
-        ...(key === 'payroll' ? components.map((c) => ({ key: `c_${c.code}`, label: c.code })) : []),
+        ...(key === 'payroll' ? components.map((c) => ({ key: `c_${c.code}`, label: c.name ?? c.code })) : []),
       ],
     }));
   }
@@ -124,7 +153,7 @@ export class CustomReportService {
     const available: typeof src.columns = { ...src.columns };
     if (query.source === 'payroll') {
       for (const c of await enabledComponents(this.scopedPrisma, organizationId)) {
-        available[`c_${c.code}`] = { header: c.code, get: (r) => componentAmount(r, c.code) };
+        available[`c_${c.code}`] = { header: c.name ?? c.code, get: (r) => componentAmount(r, c.code) };
       }
     }
     const requestedColumns = (
@@ -134,7 +163,7 @@ export class CustomReportService {
       throw new BadRequestException('At least one valid column is required.');
     }
 
-    const records = await src.fetch(
+    const stored = await src.fetch(
       {
         department: query.department,
         // MANAGER is limited to their reporting line, whatever department filter they pick.
@@ -150,10 +179,15 @@ export class CustomReportService {
       this.scopedPrisma,
       organizationId,
     );
+    const records =
+      query.source === 'attendance'
+        ? await this.withUnrecordedDays(stored, query, actor, organizationId, timeCtx.timezone)
+        : stored;
+    assertWithinReportLimit(records);
     const rows = records.map((record) => {
       const row: Record<string, unknown> = {};
       requestedColumns.forEach((c) => {
-        row[c] = available[c].get(record, timeCtx);
+        row[c] = available[c].get(record as never, timeCtx);
       });
       return row;
     });

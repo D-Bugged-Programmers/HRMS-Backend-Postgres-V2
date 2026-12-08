@@ -105,8 +105,9 @@ export class ExportAuditInterceptor implements NestInterceptor {
       tap(() => {
         const user = req.user;
         if (!user?.organizationId) return;
-        // Asking which columns a report has is not an export.
-        if ((req as unknown as { res?: { locals?: { reportColumns?: { list: boolean } } } }).res?.locals?.reportColumns?.list) return;
+        // Asking which columns a report has, looking at it on screen, or an export refused for having no data is not an export.
+        const res = (req as unknown as { res?: { statusCode?: number; locals?: { reportColumns?: { list: boolean; preview?: boolean } } } }).res;
+        if (res?.locals?.reportColumns?.list || res?.locals?.reportColumns?.preview || (res?.statusCode ?? 200) >= 400) return;
         // Route path only (no query string values), e.g. /reports/payroll/pf
         const route = String(req.path ?? '').replace(/\/+$/, '');
         const last = route.split('/').pop() ?? '';

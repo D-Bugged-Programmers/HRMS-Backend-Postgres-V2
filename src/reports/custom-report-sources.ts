@@ -174,7 +174,7 @@ const attendanceSource: CustomReportSource<
       where,
       include: {
         employee: {
-          select: { name: true, employeeId: true, joiningDate: true },
+          select: { name: true, employeeId: true, joiningDate: true, companyRank: true },
         },
       },
       orderBy: [...EMPLOYEE_RELATION_ORDER_BY, { date: 'desc' }],
