@@ -7,6 +7,7 @@
 // Important: review() implements a two-level workflow where a MANAGER's approval on a 2-level leave type
 // only records level-1 sign-off (status stays PENDING); only ADMIN/HR can give final approval. releaseHold()
 // is the single place that reverses whatever a leave's current status implied, shared by update() and cancel().
+import { enumerateDateStrings, isWeeklyOff } from '../attendance/attendance-shift-config';
 import { round2 } from '../common/round';
 import { recalcClosing } from '../leave-balances/leave-balance-math';
 import { managerIdsOf } from '../common/managers';
@@ -1711,6 +1712,61 @@ export class LeavesService {
     return this.findByIdOrThrow(id, organizationId);
   }
 
+  // HR marked a day of approved leave Absent by hand: that one day comes off the leave and goes back to the balance. The
+  // days around it stay as leave (a middle day splits it in two); with nothing left, the leave is cancelled.
+  async removeLeaveDay(id: string, date: string, actorId: string, organizationId: string, reason: string) {
+    const leave = await this.scopedPrisma.leave.findFirst({ where: { id, organizationId } });
+    if (!leave || leave.status !== LeaveStatus.APPROVED) return;
+    const [leaveType, person, actor] = await Promise.all([
+      this.scopedPrisma.leaveType.findFirstOrThrow({ where: { id: leave.leaveTypeId, organizationId } }),
+      this.scopedPrisma.user.findFirstOrThrow({ where: { id: leave.employeeId, organizationId }, select: { departmentId: true, weeklyOffsOverride: true } }),
+      this.scopedPrisma.user.findFirstOrThrow({ where: { id: actorId, organizationId } }),
+    ]);
+    const [holidays, org, dept] = await Promise.all([
+      this.holidaysFor({ departmentId: person.departmentId }, organizationId),
+      this.scopedPrisma.organization.findFirst({ where: { id: organizationId } }),
+      person.departmentId ? this.scopedPrisma.department.findFirst({ where: { id: person.departmentId, organizationId } }) : Promise.resolve(null),
+    ]);
+    const { weeklyOffs } = resolveShiftConfigFor(dept, person, org?.attendancePayrollPrefs as OrganizationAttendancePrefs | null);
+    const holidayDates = new Set(holidays.map((h) => h.date));
+    const countsEveryDay = effectiveLeaveRules(leaveType.rules as unknown as LeaveRules, leaveType).countCalendarDays;
+    const charged = (from: string, to: string) =>
+      from > to ? 0 : enumerateDateStrings(from, to).filter((d) => countsEveryDay || (!isWeeklyOff(d, weeklyOffs) && !holidayDates.has(d))).length;
+    const segments = [
+      { startDate: leave.startDate, endDate: addDaysStr(date, -1) },
+      { startDate: addDaysStr(date, 1), endDate: leave.endDate },
+    ]
+      .map((s) => ({ ...s, totalDays: charged(s.startDate, s.endDate) }))
+      .filter((s) => s.totalDays > 0);
+    // A weekly off or holiday inside the leave was never charged, so there is nothing to give back.
+    if (charged(date, date) === 0) return;
+    if (segments.length === 0) {
+      await this.performCancel(id, leave, actor, organizationId, true, reason);
+      return;
+    }
+    const removed = Math.max(0, leave.totalDays - segments.reduce((sum, s) => sum + s.totalDays, 0));
+    await this.scopedPrisma.$transaction(async (tx) => {
+      await this.releaseHold(tx, { ...leave, startDate: date, endDate: date, totalDays: removed }, organizationId);
+      const [first, second] = segments;
+      await tx.leave.updateMany({ where: { id, organizationId }, data: first });
+      if (second) {
+        const copy = Object.fromEntries(
+          Object.entries(leave).filter(([key, value]) => value !== null && !['id', 'createdAt', 'updatedAt'].includes(key)),
+        );
+        await tx.leave.create({ data: { ...copy, ...second } as unknown as Prisma.LeaveUncheckedCreateInput });
+      }
+      await markPayrollInputsChanged(tx, organizationId, leave.employeeId, monthsBetween(date, date));
+    });
+    await this.auditLogService.log({
+      actorId,
+      action: 'LEAVE_DAY_REMOVED',
+      module: 'LEAVE',
+      organizationId,
+      targetId: id,
+      details: { employeeId: leave.employeeId, date, daysReturned: removed, reason },
+    });
+  }
+
   // Reverses whatever balance/comp-off effect the leave's current status
   // implies — called from both update() (editing a pending request) and
   // cancel() (which can also reverse an already-approved one).
@@ -2608,7 +2664,7 @@ export class LeavesService {
   // caught - minus the application-time rules (notice, backdating limits, documents), which an HR override does not apply.
   // The reply lists each person's result; a refused one never stops the others. Only an Admin may do it for an HR/Admin.
   // Days in a leave's range that already have recorded or punched attendance: the leave import leaves them as they are and says so.
-  private async keptWorkedDaysNote(organizationId: string, employeeId: string, startDate: string, endDate: string, tense: 'will be' | 'were'): Promise<string> {
+  private async keptWorkedDaysNote(organizationId: string, employeeId: string, startDate: string, endDate: string, tense: 'will be' | 'were', replaced = false): Promise<string> {
     const rows = await this.scopedPrisma.attendance.findMany({
       where: { organizationId, employeeId, date: { gte: startDate, lte: endDate } },
       select: { date: true, status: true, source: true },
@@ -2616,7 +2672,7 @@ export class LeavesService {
     });
     const kept = rows.filter((r) => isWorkedByPerson(r)).map((r) => r.date);
     if (kept.length === 0) return '';
-    return ` ${kept.length} day(s) already have attendance recorded (${kept.map(dmyText).join(', ')}) and ${tense} left as they are.`;
+    return ` ${kept.length} day(s) already have attendance recorded (${kept.map(dmyText).join(', ')}) and ${tense} ${replaced ? 'replaced by this leave' : 'left as they are'}.`;
   }
 
   async manualLeave(
@@ -2783,7 +2839,7 @@ export class LeavesService {
           )) as unknown as { totalDays: number };
           out.totalDays = checked.totalDays;
           out.status = 'OK';
-          out.message = `Would record ${checked.totalDays} day(s) of ${leaveType.name}.${await this.keptWorkedDaysNote(organizationId, employee.id, out.startDate, out.endDate, 'will be')}`;
+          out.message = `Would record ${checked.totalDays} day(s) of ${leaveType.name}.${await this.keptWorkedDaysNote(organizationId, employee.id, out.startDate, out.endDate, 'will be', dto.replaceWorked)}`;
           extraRanges.push({
             start: out.startDate,
             end: out.endDate,
@@ -2792,6 +2848,8 @@ export class LeavesService {
           });
           rangesByEmployee.set(employee.id, extraRanges);
         } else {
+          // Read before approving: afterwards the days no longer look worked.
+          const workedNote = await this.keptWorkedDaysNote(organizationId, employee.id, out.startDate, out.endDate, 'were', dto.replaceWorked);
           const created = await this.createLeaveInternal(
             leaveDto,
             employee,
@@ -2810,7 +2868,7 @@ export class LeavesService {
               importer.id,
               organizationId,
               true,
-              true,
+              !dto.replaceWorked,
             );
           } catch (err) {
             // Approval failed after the request was saved: take the request (and its balance hold) back out so a
@@ -2826,7 +2884,7 @@ export class LeavesService {
           }
           out.totalDays = created.totalDays;
           out.status = 'IMPORTED';
-          out.message = `Recorded ${created.totalDays} day(s) of ${leaveType.name}.${await this.keptWorkedDaysNote(organizationId, employee.id, out.startDate, out.endDate, 'were')}`;
+          out.message = `Recorded ${created.totalDays} day(s) of ${leaveType.name}.${workedNote}`;
           if (manual) {
             await this.notificationsService
               .create({

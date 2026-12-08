@@ -7,6 +7,9 @@
 // workArrangement/regularization fields owned by other write paths — see the inline comments throughout
 // for several other ported-behavior and concurrency-safety notes (e.g. sequential writes in
 // executeImportBatch even though Attendance has a unique constraint on (organizationId, employeeId, date)).
+import { ModuleRef } from '@nestjs/core';
+import type { Type } from '@nestjs/common';
+import type { LeavesService as LeavesServiceType } from '../leaves/leaves.service';
 import { ModuleAccessService } from '../module-access/module-access.service';
 import { resolveAttendanceRules, type AttendanceRules } from './attendance-rules';
 import { keepModuleEnabled } from '../module-access/module-gate';
@@ -535,7 +538,22 @@ interface ImportRow {
   outTime?: unknown;
   inLocation?: unknown;
   outLocation?: unknown;
+  status?: unknown;
+  leaveType?: unknown;
+  endDate?: unknown;
+  halfDay?: unknown;
+  session?: unknown;
+  reason?: unknown;
 }
+
+const isLeaveRow = (row: ImportRow) => asString(row.leaveType).trim() !== '';
+
+// The sheet's optional status column: '' = worked out from the times, null = not one of the three.
+const importMark = (value: unknown): 'PRESENT' | 'HALF_DAY' | 'ABSENT' | '' | null => {
+  const text = asString(value).toLowerCase().replace(/[\s_-]+/g, '');
+  if (!text) return '';
+  return text === 'present' ? 'PRESENT' : text === 'halfday' ? 'HALF_DAY' : text === 'absent' ? 'ABSENT' : null;
+};
 
 // Stored in AttendanceImportBatch.executionResult once a batch is EXECUTED.
 type ImportExecutionResult = {
@@ -608,6 +626,7 @@ export class AttendanceService {
     private readonly selfieStampService: SelfieStampService,
     // The Control Panel switches (regularization can be turned off there over the company's own setting). Optional for tests.
     @Optional() private readonly moduleAccess?: ModuleAccessService,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   // The core engine — derives an Attendance row for one employee/day from
@@ -1996,7 +2015,7 @@ export class AttendanceService {
       if (same) {
         const attendance = await this.currentAttendanceForDay(user.id, attendanceDate, organizationId);
         // A day not showing what is being marked is saved again, so it is worked out afresh.
-        const wrong: AttendanceStatus[] = dto.halfDay ? [AttendanceStatus.PRESENT] : [AttendanceStatus.HALF_DAY, AttendanceStatus.ABSENT, AttendanceStatus.INCOMPLETE];
+        const wrong: AttendanceStatus[] = dto.halfDay ? [AttendanceStatus.PRESENT, AttendanceStatus.ON_LEAVE] : [AttendanceStatus.HALF_DAY, AttendanceStatus.ABSENT, AttendanceStatus.INCOMPLETE, AttendanceStatus.ON_LEAVE];
         if (!attendance || !wrong.includes(attendance.status)) {
           return { punch: current[0], outPunch: current[1], attendance, unchanged: true };
         }
@@ -2009,6 +2028,14 @@ export class AttendanceService {
       user.id,
       attendanceDate,
     );
+
+    if (outPunchTime) {
+      // A half day marked beside a half day of leave keeps that leave: the two halves make up the day.
+      const leaves = await this.scopedPrisma.leave.findMany({
+        where: { organizationId, employeeId: user.id, status: LeaveStatus.APPROVED, startDate: { lte: attendanceDate }, endDate: { gte: attendanceDate }, ...(dto.halfDay && { isHalfDay: false }) },
+      });
+      await this.removeLeaveDays(leaves, attendanceDate, actorId, organizationId, dto.halfDay ? 'Marked Half day by HR' : 'Marked Present by HR');
+    }
 
     // No location typed: the employee's assigned work location (their own, else their department's).
     const location = dto.location?.trim() || user.workLocation?.name || user.department?.workLocation?.name || null;
@@ -2118,7 +2145,9 @@ export class AttendanceService {
     const jobs = dto.employeeIds.flatMap((employeeId) =>
       dto.punches.map((p) => ({ employeeId, ...p })),
     );
-    const outcomes = await runInBatches(jobs, async (job) => {
+    // One person's days run one after another: two of them may fall in the same leave.
+    const queue = new Map<string, Promise<unknown>>();
+    const punchDay = async (job: (typeof jobs)[number]) => {
       const times = job.date
         ? await this.shiftPunchTimes(job.employeeId, job.date, job.halfDay === true, organizationId)
         : { punchTime: job.punchTime!, outPunchTime: job.outPunchTime! };
@@ -2132,6 +2161,11 @@ export class AttendanceService {
         organizationId,
         actorId,
       );
+    };
+    const outcomes = await runInBatches(jobs, (job) => {
+      const next = (queue.get(job.employeeId) ?? Promise.resolve()).catch(() => undefined).then(() => punchDay(job));
+      queue.set(job.employeeId, next);
+      return next;
     });
     const failures = outcomes.flatMap((o, i) =>
       o.ok
@@ -2173,9 +2207,16 @@ export class AttendanceService {
     return { punchTime: start.toISOString(), outPunchTime: out.toISOString() };
   }
 
-  // HR marks days Absent by hand. Each person-day passes the same rules as a manual punch; a day of approved leave is
-  // refused. A holiday or weekly off is never Absent: marking one clears the work recorded on it, so it reads as the day
-  // off again.
+  // HR marks days Absent by hand. Each person-day passes the same rules as a manual punch. The mark replaces approved
+  // leave (that day goes back to the balance), a half day and Work From Home. A holiday or weekly off is never Absent:
+  // marking one clears the work recorded on it, so it reads as the day off again.
+  // What HR records for a day wins over approved leave: that day leaves the request and goes back to the balance.
+  private async removeLeaveDays(leaves: { id: string }[], date: string, actorId: string, organizationId: string, reason: string) {
+    if (!leaves.length) return;
+    const leavesService = this.leaves();
+    for (const l of leaves) await leavesService.removeLeaveDay(l.id, date, actorId, organizationId, reason);
+  }
+
   private async markAbsent(employeeId: string, date: string, reason: string, organizationId: string, actorId: string) {
     const user = await this.scopedPrisma.user.findFirst({ where: { id: employeeId, organizationId }, include: { department: true, workSchedule: true } });
     if (!user) throw new NotFoundException('Employee not found.');
@@ -2192,27 +2233,35 @@ export class AttendanceService {
     if (windowStart && date < windowStart) {
       throw new BadRequestException(this.manualPunchWindowMessage(windowStart, (await this.getAttendanceRules(organizationId)).manualPunchWindowDays));
     }
-    const existing = await this.scopedPrisma.attendance.findFirst({ where: { organizationId, employeeId, date } });
+    let existing = await this.scopedPrisma.attendance.findFirst({ where: { organizationId, employeeId, date } });
     // Already marked Absent for the same reason: nothing to write.
     if (existing?.status === AttendanceStatus.ABSENT && existing.absentReason === reason && !existing.inTime) {
       return { unchanged: true };
     }
     await assertPayrollPeriodUnlocked(this.scopedPrisma, organizationId, user.id, date);
-    const [holiday, leave, shiftConfig] = await Promise.all([
+    const [holiday, leaves, shiftConfig] = await Promise.all([
       this.scopedPrisma.holiday.findFirst({
         where: { organizationId, AND: [holidayInEffect], date, OR: [{ departmentId: null }, ...(user.departmentId ? [{ departmentId: user.departmentId }] : [])] },
       }),
-      this.scopedPrisma.leave.findFirst({ where: { organizationId, employeeId, status: LeaveStatus.APPROVED, startDate: { lte: date }, endDate: { gte: date } } }),
+      this.scopedPrisma.leave.findMany({ where: { organizationId, employeeId, status: LeaveStatus.APPROVED, startDate: { lte: date }, endDate: { gte: date } } }),
       this.resolveEmployeeShiftConfig(user.id, organizationId),
     ]);
     const offDay = holiday ? AttendanceStatus.HOLIDAY : isWeeklyOff(date, shiftConfig.weeklyOffs) ? AttendanceStatus.WEEKLY_OFF : null;
     const worked = !!existing && (!!existing.inTime || !!existing.outTime || existing.status === AttendanceStatus.PRESENT || existing.status === AttendanceStatus.HALF_DAY || existing.status === AttendanceStatus.INCOMPLETE || existing.status === AttendanceStatus.ABSENT);
-    if (offDay && (!worked || leave)) {
+    if (offDay && (!worked || leaves.length)) {
       throw new BadRequestException(`${dmyText(date)} is a ${holiday ? 'holiday' : 'weekly off'} for this employee, so it cannot be marked absent.`);
     }
-    if (leave) throw new BadRequestException(`There is approved leave on ${dmyText(date)}. Cancel the leave first.`);
+    if (leaves.length) {
+      await this.removeLeaveDays(leaves, date, actorId, organizationId, reason);
+      existing = await this.scopedPrisma.attendance.findFirst({ where: { organizationId, employeeId, date } });
+    }
 
-    const absent = { status: offDay ?? AttendanceStatus.ABSENT, inTime: null, outTime: null, workDurationMinutes: 0, isLate: false, isEarlyOut: false, absentReason: offDay ? null : reason };
+    const absent = {
+      status: offDay ?? AttendanceStatus.ABSENT, inTime: null, outTime: null, workDurationMinutes: 0, isLate: false, isEarlyOut: false, absentReason: offDay ? null : reason,
+      // An Absent day is not a day worked from home.
+      workArrangement: WorkArrangement.OFFICE, workArrangementStatus: WfhApprovalStatus.NONE, workArrangementReviewedById: null,
+      workArrangementReviewedAt: null, workArrangementReviewComments: null, workArrangementReason: null, wfhRequestId: null,
+    };
     // Absent overrides the day like any manual entry: its punches are set aside, so no In or Out time is left showing.
     await this.scopedPrisma.punch.updateMany({
       where: { organizationId, employeeId, punchTime: shiftPunchWindow(date, shiftConfig), replacedAt: null },
@@ -2248,7 +2297,15 @@ export class AttendanceService {
     }
     const people = await this.scopedPrisma.user.findMany({ where: { id: { in: dto.employeeIds }, organizationId }, select: { id: true, name: true, employeeId: true } });
     const byId = new Map(people.map((p) => [p.id, p]));
-    const outcomes = await runInBatches(jobs, (job) => this.markAbsent(job.employeeId, job.date, dto.reason.trim(), organizationId, actorId));
+    // One person's days run one after another: two of them may fall in the same leave.
+    const queue = new Map<string, Promise<{ unchanged: boolean }>>();
+    const outcomes = await runInBatches(jobs, (job) => {
+      const next = (queue.get(job.employeeId) ?? Promise.resolve({ unchanged: true }))
+        .catch(() => ({ unchanged: true }))
+        .then(() => this.markAbsent(job.employeeId, job.date, dto.reason.trim(), organizationId, actorId));
+      queue.set(job.employeeId, next);
+      return next;
+    });
     const failures = outcomes.flatMap((o, i) =>
       o.ok
         ? []
@@ -5441,6 +5498,35 @@ export class AttendanceService {
     });
   }
 
+  // Looked up when needed, not injected: LeavesService already depends on this service.
+  private leaves(): LeavesServiceType {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { LeavesService } = require('../leaves/leaves.service') as { LeavesService: Type<LeavesServiceType> };
+    return this.moduleRef!.get(LeavesService, { strict: false });
+  }
+
+  // The batch's leave rows go through the leave import, which owns every leave rule. Results carry the batch's row numbers.
+  private async runLeaveRows(rows: ImportRow[], actor: Actor, organizationId: string, dryRun: boolean) {
+    const picked = rows.map((r, i) => ({ r, row: i + 1 })).filter((x) => isLeaveRow(x.r));
+    if (!picked.length) return [];
+    if ((await this.moduleAccess?.disabledFor(organizationId))?.has('module.leave')) {
+      return picked.map((x) => ({ row: x.row, status: 'ERROR' as const, message: 'Leave is switched off for your company.' }));
+    }
+    const result = await this.leaves().importLeaves(
+      {
+        dryRun,
+        replaceWorked: true,
+        rows: picked.map(({ r }) => ({
+          employeeId: r.employeeId, leaveType: r.leaveType, startDate: r.date, endDate: r.endDate || r.date,
+          halfDay: r.halfDay, session: r.session, reason: r.reason,
+        })),
+      },
+      actor,
+      organizationId,
+    );
+    return result.rows.map((res, i) => ({ row: picked[i].row, status: res.status, message: res.message }));
+  }
+
   // Stage 2 of 3 — validates each row independently; stays
   // PENDING_VALIDATION (fixable, not auto-advanced) on any row error.
   async validateImportBatch(id: string, actor: Actor, organizationId: string) {
@@ -5501,6 +5587,7 @@ export class AttendanceService {
     const failed: { row: number; error: string }[] = [];
     rows.forEach((row, i) => {
       const rowNum = i + 1;
+      if (isLeaveRow(row)) return;
       const empCode = asString(row.employeeId).trim().toUpperCase();
       if (!empCode) {
         failed.push({ row: rowNum, error: 'employeeId is required' });
@@ -5560,8 +5647,17 @@ export class AttendanceService {
       }
       const inRaw = asString(row.inTime).trim();
       const outRaw = asString(row.outTime).trim();
+      const mark = importMark(row.status);
+      if (mark === null) {
+        failed.push({ row: rowNum, error: 'status must be Present, Half day or Absent (or empty)' });
+        return;
+      }
+      if (mark === 'ABSENT' && (inRaw || outRaw)) {
+        failed.push({ row: rowNum, error: 'Leave inTime and outTime empty for an Absent row' });
+        return;
+      }
       // Both times are compulsory, as on the manual punch form.
-      if (!inRaw || !outRaw) {
+      if (mark !== 'ABSENT' && (!inRaw || !outRaw)) {
         failed.push({
           row: rowNum,
           error: 'Both inTime and outTime are required',
@@ -5585,7 +5681,7 @@ export class AttendanceService {
       const spanMs =
         (parseImportTimestampUtc(outRaw, importZone)?.getTime() ?? 0) -
         (parseImportTimestampUtc(inRaw, importZone)?.getTime() ?? 0);
-      if (spanMs <= 0) {
+      if (mark !== 'ABSENT' && spanMs <= 0) {
         failed.push({
           row: rowNum,
           error: 'outTime must be after inTime',
@@ -5610,6 +5706,23 @@ export class AttendanceService {
       }
       seenKeys.set(key, rowNum);
     });
+
+    for (const res of await this.runLeaveRows(rows, actor, organizationId, true)) {
+      const leave = rows[res.row - 1];
+      // A day cannot be both worked and a full day of leave in one file.
+      const code = asString(leave.employeeId).trim().toUpperCase();
+      const from = asString(leave.date).trim();
+      const to = asString(leave.endDate).trim() || from;
+      const clash = /^(y|yes|true|1)$/i.test(asString(leave.halfDay).trim())
+        ? undefined
+        : [...seenKeys].find(([key]) => {
+            const [emp, day] = key.split(':');
+            return emp === code && day >= from && day <= to;
+          });
+      if (clash) failed.push({ row: res.row, error: `Row ${clash[1]} already gives a day inside this leave` });
+      else if (res.status === 'ERROR') failed.push({ row: res.row, error: res.message ?? 'Leave row could not be checked' });
+    }
+    failed.sort((a, b) => a.row - b.row);
 
     await this.scopedPrisma.attendanceImportBatch.updateMany({
       where: { id, organizationId },
@@ -5663,7 +5776,15 @@ export class AttendanceService {
     let result: ImportExecutionResult;
     const executionStartedAt = new Date();
     try {
-      result = await this.applyImportBatchRows(batch, organizationId);
+      result = await this.applyImportBatchRows(batch, organizationId, actor.id);
+      // After the attendance rows, so days they took off an old leave are back in the balance first.
+      for (const res of await this.runLeaveRows(batch.rows as unknown as ImportRow[], actor, organizationId, false)) {
+        if (res.status === 'IMPORTED') result.imported += 1;
+        else {
+          result.errors += 1;
+          (result.rowErrors ??= []).push({ row: res.row, error: res.message ?? 'Failed to import row' });
+        }
+      }
     } catch (err) {
       // An unexpected failure (per-row errors are already caught inside)
       // must not leave the batch stuck in EXECUTING forever. Rows written
@@ -5752,12 +5873,61 @@ export class AttendanceService {
     });
   }
 
+  // Returns why the row was left alone, or null once the mark is saved.
+  private async applyImportMark(
+    mark: 'PRESENT' | 'HALF_DAY' | 'ABSENT',
+    row: ImportRow,
+    employeeId: string,
+    date: string,
+    organizationId: string,
+    actorId: string,
+    importZone: string | undefined,
+  ): Promise<string | null> {
+    if (mark === 'ABSENT') {
+      try {
+        await this.markAbsent(employeeId, date, 'Marked Absent by attendance upload', organizationId, actorId);
+      } catch (err) {
+        // Weekly offs and holidays are never marked Absent: expected in a whole-month sheet, so not an error.
+        if (err instanceof BadRequestException && err.message.includes('cannot be marked absent')) return 'Weekly off or holiday';
+        throw err;
+      }
+      return null;
+    }
+    const inTime = parseImportTimestampUtc(asString(row.inTime).trim(), importZone);
+    const outTime = parseImportTimestampUtc(asString(row.outTime).trim(), importZone);
+    if (!inTime || !outTime) throw new BadRequestException('Both inTime and outTime are required');
+    const inLocation = asString(row.inLocation).trim();
+    const outLocation = asString(row.outLocation).trim();
+    const saved = await this.manualPunch(
+      {
+        employeeId, punchTime: inTime.toISOString(), outPunchTime: outTime.toISOString(),
+        ...(mark === 'HALF_DAY' && { halfDay: true }), ...(inLocation && { location: inLocation }),
+      },
+      organizationId,
+      actorId,
+    );
+    if (outLocation && saved.outPunch && saved.attendance) {
+      await this.scopedPrisma.punch.updateMany({ where: { id: saved.outPunch.id, organizationId }, data: { location: outLocation } });
+      await this.scopedPrisma.attendance.updateMany({ where: { id: saved.attendance.id, organizationId }, data: { checkoutLocation: outLocation } });
+    }
+    if (saved.attendance) {
+      const shiftConfig = await this.resolveEmployeeShiftConfig(employeeId, organizationId);
+      // Best effort, as for any uploaded row: the attendance is already saved.
+      await this.suggestOvertimeFromPunchOut(
+        this.scopedPrisma, organizationId, employeeId, date, saved.attendance.status, outTime, shiftConfig,
+        saved.attendance.workDurationMinutes, OvertimeSource.IMPORT,
+      ).catch(() => undefined);
+    }
+    return null;
+  }
+
   // The ledger-writing body of executeImportBatch, run only after the batch
   // has been claimed (EXECUTING). Per-row failures are collected into
   // rowErrors; anything thrown out of here marks the batch FAILED.
   private async applyImportBatchRows(
     batch: AttendanceImportBatch,
     organizationId: string,
+    actorId: string,
   ): Promise<ImportExecutionResult> {
     const rows = batch.rows as unknown as ImportRow[];
     const importZone =
@@ -5919,11 +6089,18 @@ export class AttendanceService {
         (l) => l.startDate <= dateStr && l.endDate >= dateStr,
       ) ?? null;
 
+    const refreshLeaves = async (empId: string) => {
+      leavesByEmployee.set(empId, await this.scopedPrisma.leave.findMany({
+        where: { organizationId, employeeId: empId, status: LeaveStatus.APPROVED, startDate: { lte: maxDate! }, endDate: { gte: minDate! } },
+      }));
+    };
+
     for (const [i, row] of rows.entries()) {
       const rowNum = i + 1;
       const empCode = asString(row.employeeId).trim().toUpperCase();
       const empId = byCode.get(empCode);
       const date = asString(row.date).trim();
+      if (isLeaveRow(row)) continue;
       if (!empId || !date) {
         errors += 1;
         rowErrors.push({ row: rowNum, error: 'Unknown employee or date' });
@@ -5931,12 +6108,27 @@ export class AttendanceService {
       }
 
       try {
-        const existing = existingByKey.get(`${empId}:${date}`) ?? null;
+        let existing = existingByKey.get(`${empId}:${date}`) ?? null;
+        const leave = approvedLeaveFor(empId, date);
         // What is already marked stays as it is (see import-protection.ts).
-        const skipReason = importSkipReason(existing, approvedLeaveFor(empId, date));
+        const skipReason = importSkipReason(existing, !!leave);
         if (skipReason) {
           skipped += 1;
           skippedRows.push({ row: rowNum, employeeId: empCode, date, reason: skipReason });
+          continue;
+        }
+
+        // A row with a status is the same as HR marking that day by hand.
+        const mark = importMark(row.status);
+        if (mark) {
+          const markedSkip = await this.applyImportMark(mark, row, empId, date, organizationId, actorId, importZone);
+          if (markedSkip) {
+            skipped += 1;
+            skippedRows.push({ row: rowNum, employeeId: empCode, date, reason: markedSkip });
+            continue;
+          }
+          await refreshLeaves(empId);
+          imported += 1;
           continue;
         }
 
@@ -5977,6 +6169,20 @@ export class AttendanceService {
           orgPrefs,
           org?.timezone ?? DEFAULT_ORG_TIMEZONE,
         );
+        // The file wins over approved leave. A half day of leave stays unless the times make a full day.
+        if (
+          leave && inTime && outTime &&
+          (!leave.isHalfDay ||
+            (await this.deriveDayOutcome(this.scopedPrisma, {
+              organizationId, employeeId: empId, employeeDepartmentId: employee?.departmentId ?? null, dateStr: date, shiftConfig,
+              inTime, outTime, holiday: holidayFor(date, employee?.departmentId ?? null), approvedLeave: null,
+            })).status === AttendanceStatus.PRESENT)
+        ) {
+          await this.removeLeaveDays([leave], date, actorId, organizationId, 'Replaced by an attendance upload');
+          // The leave may now be split in two, and the day's row has changed with it.
+          await refreshLeaves(empId);
+          existing = await this.scopedPrisma.attendance.findFirst({ where: { organizationId, employeeId: empId, date } });
+        }
         if (existing?.absentReason) {
           await this.scopedPrisma.attendance.updateMany({ where: { id: existing.id, organizationId }, data: { absentReason: null } });
         }

@@ -60,4 +60,9 @@ export class ImportLeavesDto {
   @IsOptional()
   @IsBoolean()
   dryRun?: boolean;
+
+  @ApiPropertyOptional({ description: 'true = the leave replaces attendance already recorded on its days' })
+  @IsOptional()
+  @IsBoolean()
+  replaceWorked?: boolean;
 }

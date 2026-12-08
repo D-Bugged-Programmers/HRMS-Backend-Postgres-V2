@@ -41,6 +41,31 @@ export class ImportRowDto {
   @ApiPropertyOptional()
   @IsOptional()
   outLocation?: unknown;
+
+  @ApiPropertyOptional({ description: 'Present, Half day or Absent; empty = worked out from the times' })
+  @IsOptional()
+  status?: unknown;
+
+  // A leave row (leaveType given): date to endDate, no times.
+  @ApiPropertyOptional()
+  @IsOptional()
+  leaveType?: unknown;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  endDate?: unknown;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  halfDay?: unknown;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  session?: unknown;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  reason?: unknown;
 }
 
 export class UploadImportBatchDto {

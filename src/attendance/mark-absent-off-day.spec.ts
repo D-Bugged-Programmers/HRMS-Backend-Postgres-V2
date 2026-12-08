@@ -8,7 +8,7 @@ const mark = async (existing: Record<string, unknown> | null) => {
     user: { findFirst: async () => ({ id: 'e1', isActive: true, role: 'ADMIN', joiningDate: new Date('2020-01-01'), exitDate: null }) },
     attendance: { findFirst: async () => existing, updateMany: async ({ data }: any) => writes.push(data) },
     holiday: { findFirst: async () => null },
-    leave: { findFirst: async () => null },
+    leave: { findMany: async () => [] },
     payrollRun: { findFirst: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     punch: { updateMany: async () => ({ count: 2 }) },
     overtimeRecord: { deleteMany: async () => ({ count: 1 }) },

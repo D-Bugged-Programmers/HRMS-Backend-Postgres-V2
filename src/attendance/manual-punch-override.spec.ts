@@ -17,6 +17,7 @@ describe('manual punch over an existing day', () => {
         },
       },
       attendance: { updateMany: async () => ({ count: 0 }) },
+      leave: { findMany: async () => [] },
     };
     service.resolveEmployeeShiftConfig = async () => ({ shiftStartTime: '09:00', shiftEndTime: '18:00', crossesMidnight: false, timezone: 'Asia/Kolkata' });
     service.manualPunchWindowStart = async () => null;
