@@ -340,8 +340,9 @@ describe('Organization Settings / Setup Wizard (e2e)', () => {
       minHoursForPresent: number;
       minHoursForHalfDay: number;
     };
-    expect(body.shiftStartTime).toBe('10:00');
-    expect(body.shiftEndTime).toBe('19:00');
+    // The shift comes from the department's (compulsory) work schedule; the limits come from the company settings.
+    expect(body.shiftStartTime).toBe('09:30');
+    expect(body.shiftEndTime).toBe('18:30');
     expect(body.lateInThresholdMinutes).toBe(20);
     expect(body.earlyOutThresholdMinutes).toBe(20);
     expect(body.minHoursForPresent).toBe(7);

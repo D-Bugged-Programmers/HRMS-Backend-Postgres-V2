@@ -111,48 +111,30 @@ export class DepartmentsService {
       };
     }
 
-    // With no Work Schedule chosen, seed shift/threshold fields from the
-    // org's own configured defaults (Organization.attendancePayrollPrefs)
-    // instead of letting Prisma's column @default()s (09:30/18:30/15/15/
-    // 8/4) silently apply — those are never actually "unset" once a row
-    // exists (see resolveShiftConfig's comment), so a department created
-    // this way would otherwise permanently diverge from whatever the org
-    // configured in General Settings. dto fields, when explicitly passed,
-    // still win over the org default.
-    let orgDefaultFields:
-      | Pick<
-          Prisma.DepartmentUncheckedCreateInput,
-          | 'shiftStartTime'
-          | 'shiftEndTime'
-          | 'lateInThresholdMinutes'
-          | 'earlyOutThresholdMinutes'
-          | 'minHoursForPresent'
-          | 'minHoursForHalfDay'
-          | 'weeklyOffs'
-          | 'breakMinutes'
-        >
-      | undefined;
-    if (!scheduleFields) {
-      const org = await this.scopedPrisma.organization.findFirst({
-        where: { id: organizationId },
-        select: { attendancePayrollPrefs: true },
-      });
-      const orgDefaults = resolveShiftConfig(
-        null,
-        org?.attendancePayrollPrefs as OrganizationAttendancePrefs | null,
-      );
-      orgDefaultFields = {
-        shiftStartTime: dto.shiftStartTime || orgDefaults.shiftStartTime,
-        shiftEndTime: dto.shiftEndTime || orgDefaults.shiftEndTime,
-        lateInThresholdMinutes: orgDefaults.lateInThresholdMinutes,
-        earlyOutThresholdMinutes: orgDefaults.earlyOutThresholdMinutes,
-        minHoursForPresent: orgDefaults.minHoursForPresent,
-        minHoursForHalfDay: orgDefaults.minHoursForHalfDay,
-        weeklyOffs: (dto.weeklyOffs ??
-          orgDefaults.weeklyOffs) as unknown as Prisma.InputJsonValue,
-        breakMinutes: orgDefaults.breakMinutes,
-      };
-    }
+    // The company's own defaults (Organization Settings) fill everything the Work Schedule does not carry - the late,
+    // early-out and minimum-hours limits - and the shift too when no schedule is chosen. Without this Prisma's column
+    // @default()s (15/15/8/4) would silently apply. A shift or weekly offs passed in dto win over the org default.
+    const org = await this.scopedPrisma.organization.findFirst({
+      where: { id: organizationId },
+      select: { attendancePayrollPrefs: true },
+    });
+    const orgDefaults = resolveShiftConfig(
+      null,
+      org?.attendancePayrollPrefs as OrganizationAttendancePrefs | null,
+    );
+    const limits = {
+      lateInThresholdMinutes: orgDefaults.lateInThresholdMinutes,
+      earlyOutThresholdMinutes: orgDefaults.earlyOutThresholdMinutes,
+      minHoursForPresent: orgDefaults.minHoursForPresent,
+      minHoursForHalfDay: orgDefaults.minHoursForHalfDay,
+    };
+    const shiftFields = scheduleFields ?? {
+      shiftStartTime: dto.shiftStartTime || orgDefaults.shiftStartTime,
+      shiftEndTime: dto.shiftEndTime || orgDefaults.shiftEndTime,
+      weeklyOffs: (dto.weeklyOffs ??
+        orgDefaults.weeklyOffs) as unknown as Prisma.InputJsonValue,
+      breakMinutes: orgDefaults.breakMinutes,
+    };
 
     const department = await this.scopedPrisma.department.create({
       data: {
@@ -160,7 +142,8 @@ export class DepartmentsService {
         name: dto.name,
         code,
         description: dto.description ?? '',
-        ...(scheduleFields ?? orgDefaultFields),
+        ...limits,
+        ...shiftFields,
         ...(dto.crossesMidnight !== undefined && {
           crossesMidnight: dto.crossesMidnight,
         }),
