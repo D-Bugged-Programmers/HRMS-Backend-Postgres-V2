@@ -420,7 +420,7 @@ describe('Resignations & exit lifecycle (e2e)', () => {
     const res = await request(app.getHttpServer())
       .post('/offboarding')
       .set('Authorization', `Bearer ${hrToken}`)
-      .send({ employeeId: emp2Id, lastWorkingDay: dateOffset(20) })
+      .send({ employeeId: emp2Id, lastWorkingDay: dateOffset(20), exitStatus: 'RESIGNED' })
       .expect(201);
     const id = (res.body as CaseBody).id;
     expect(
@@ -745,6 +745,23 @@ describe('Resignations & exit lifecycle (e2e)', () => {
         where: { id: approved.offboardingCaseId! },
       });
       expect(exitCase.status).toBe('CANCELLED');
+    });
+  });
+
+  it('starting an exit settles a resignation that was still pending', async () => {
+    const org = (await prisma.user.findFirstOrThrow({ where: { id: emp2Id } })).organizationId;
+    const pending = await prisma.resignation.create({
+      data: { organizationId: org, employeeId: emp2Id, submittedOn: dateOffset(0), requestedLwd: dateOffset(40), noticePeriodDays: 30, reason: 'e2e', status: 'PENDING' },
+    });
+    const res = await request(app.getHttpServer())
+      .post('/offboarding')
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({ employeeId: emp2Id, lastWorkingDay: dateOffset(20), exitStatus: 'RESIGNED' })
+      .expect(201);
+    expect(await prisma.resignation.findFirstOrThrow({ where: { id: pending.id } })).toMatchObject({
+      status: 'APPROVED',
+      approvedLwd: dateOffset(20),
+      offboardingCaseId: (res.body as CaseBody).id,
     });
   });
 });

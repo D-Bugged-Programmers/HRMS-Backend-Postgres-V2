@@ -210,6 +210,10 @@ export class SettlementsService {
         ),
       };
     }
+    // A draft is still being worked on: the person it is about sees it once it is processed.
+    if (actor.role !== Role.ADMIN && actor.role !== Role.HR) {
+      where.NOT = { employeeId: actor.id, status: 'DRAFT' };
+    }
 
     const orgTz = await orgTimezoneOf(this.scopedPrisma, organizationId);
     return paginate(

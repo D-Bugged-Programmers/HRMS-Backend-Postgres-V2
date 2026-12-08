@@ -177,6 +177,7 @@ describe('Offboarding (e2e)', () => {
         employeeId,
         lastWorkingDay: '2026-06-30',
         reason: 'Better Opportunity',
+        exitStatus: 'RESIGNED',
       })
       .expect(201);
     const body = res.body as OffboardingBody;
@@ -189,7 +190,7 @@ describe('Offboarding (e2e)', () => {
     await request(app.getHttpServer())
       .post('/offboarding')
       .set('Authorization', `Bearer ${hrToken}`)
-      .send({ employeeId, lastWorkingDay: '2026-07-15' })
+      .send({ employeeId, lastWorkingDay: '2026-07-15', exitStatus: 'RESIGNED' })
       .expect(400);
   });
 
@@ -346,7 +347,7 @@ describe('Offboarding (e2e)', () => {
     const initiate = await request(app.getHttpServer())
       .post('/offboarding')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ employeeId: otherEmployeeId, lastWorkingDay: '2026-08-01' })
+      .send({ employeeId: otherEmployeeId, lastWorkingDay: '2026-08-01', exitStatus: 'RESIGNED' })
       .expect(201);
     const otherCaseId = (initiate.body as OffboardingBody).id;
 
@@ -386,5 +387,21 @@ describe('Offboarding (e2e)', () => {
     const detail = detailRes.body as OffboardingBody;
     expect(detail.employee?.id).toBe(employeeId);
     expect(detail.settlement?.id).toBe(settlementId);
+  });
+
+  it('refuses a new exit or a new asset for someone who has already left', async () => {
+    const gone = await prisma.user.findFirstOrThrow({ where: { id: employeeId } });
+    expect(gone.isActive).toBe(false);
+    const again = await request(app.getHttpServer())
+      .post('/offboarding')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ employeeId, lastWorkingDay: '2026-06-30', exitStatus: 'RESIGNED' })
+      .expect(400);
+    expect((again.body as { message: string }).message).toContain('already left');
+    await request(app.getHttpServer())
+      .post(`/employees/${employeeId}/assets`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ assetType: 'Laptop', assetName: 'Late laptop', allocatedDate: '2026-06-30' })
+      .expect(400);
   });
 });

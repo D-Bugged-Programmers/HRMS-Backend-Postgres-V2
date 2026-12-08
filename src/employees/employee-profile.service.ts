@@ -1431,7 +1431,10 @@ export class EmployeeProfileService {
     actor: Actor,
     organizationId: string,
   ) {
-    await this.findEmployeeOrThrow(id, organizationId);
+    const employee = await this.findEmployeeOrThrow(id, organizationId);
+    if (!employee.isActive) {
+      throw new BadRequestException('This employee is inactive. Assets cannot be allocated to an inactive employee.');
+    }
     // assetTag is @@unique([organizationId, assetTag]) at the DB level (NULLs
     // exempt), so a duplicate tag within
     // this org throws Prisma P2002 here — the global AllExceptionsFilter

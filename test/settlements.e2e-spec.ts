@@ -366,6 +366,14 @@ describe('Settlements (e2e)', () => {
     expect(body.netSettlementAmount).toBe(expectedNet);
   });
 
+  it('the employee does not see their settlement while it is a DRAFT', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/settlements')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .expect(200);
+    expect((res.body as { data: unknown[] }).data).toHaveLength(0);
+  });
+
   it('recalculating updates the same DRAFT row rather than creating a new one', async () => {
     const res = await request(app.getHttpServer())
       .post('/settlements/calculate')
@@ -395,25 +403,6 @@ describe('Settlements (e2e)', () => {
       })
       .expect(201);
     expect((restore.body as SettlementBody).id).toBe(settlementId);
-  });
-
-  it('EMPLOYEE only sees their own settlement in the list', async () => {
-    const res = await request(app.getHttpServer())
-      .get('/settlements')
-      .set('Authorization', `Bearer ${employeeToken}`)
-      .expect(200);
-    const rows = (res.body as SettlementListBody).data;
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((r) => r.employeeId === employeeId)).toBe(true);
-  });
-
-  it('list responses include the employee relation, not just the ID', async () => {
-    const res = await request(app.getHttpServer())
-      .get('/settlements')
-      .set('Authorization', `Bearer ${employeeToken}`)
-      .expect(200);
-    const [row] = (res.body as SettlementListBody).data;
-    expect(row.employee?.id).toBe(employeeId);
   });
 
   it('404s processing a non-existent settlement', async () => {
@@ -513,6 +502,25 @@ describe('Settlements (e2e)', () => {
       .expect(201);
     return id;
   }
+
+  it('EMPLOYEE only sees their own settlement in the list', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/settlements')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .expect(200);
+    const rows = (res.body as SettlementListBody).data;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.employeeId === employeeId)).toBe(true);
+  });
+
+  it('list responses include the employee relation, not just the ID', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/settlements')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .expect(200);
+    const [row] = (res.body as SettlementListBody).data;
+    expect(row.employee?.id).toBe(employeeId);
+  });
 
   it('does not pay the LWD month salary again when a regular payroll run already exists for it', async () => {
     const freshId = await freshEmployee('lwd');

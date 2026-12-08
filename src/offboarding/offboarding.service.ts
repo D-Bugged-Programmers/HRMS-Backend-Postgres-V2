@@ -524,6 +524,10 @@ export class OffboardingService {
     });
     if (!employee) throw new NotFoundException('Employee not found.');
     await assertAccountCanLeave(this.scopedPrisma, dto.employeeId, organizationId);
+    const left: EmploymentStatus[] = [EmploymentStatus.RELEASED, EmploymentStatus.TERMINATED, EmploymentStatus.ABSCONDED];
+    if (!employee.isActive && left.includes(employee.employmentStatus)) {
+      throw new BadRequestException('This employee has already left. A new exit cannot be started.');
+    }
 
     const existing = await this.scopedPrisma.offboardingCase.findFirst({
       where: {
@@ -624,6 +628,18 @@ export class OffboardingService {
           },
         });
       }
+      // A resignation still waiting for a decision is settled by this exit, or it would stay Pending for good. (Approving
+      // a resignation marks it Approved before coming here, so it is not touched.)
+      await tx.resignation.updateMany({
+        where: { organizationId, employeeId: dto.employeeId, status: ResignationStatus.PENDING },
+        data: {
+          ...(entersNotice
+            ? { status: ResignationStatus.APPROVED, approvedLwd: dto.lastWorkingDay, offboardingCaseId: created.id, decisionNote: 'Accepted when the exit was started.' }
+            : { status: ResignationStatus.REJECTED, decisionNote: 'Closed: the exit was recorded as a company decision.' }),
+          decidedById: actor.id,
+          decidedAt: new Date(),
+        },
+      });
       // A draft left from an earlier, cancelled exit must not stay beside this one with a different last working day.
       await this.discardOrphanDrafts(tx, organizationId, dto.employeeId, dto.lastWorkingDay);
       return created;
