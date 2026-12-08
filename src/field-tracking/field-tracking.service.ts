@@ -1,9 +1,9 @@
 // Purpose: Live tracking of field employees - who is tracked, the phone's location samples, and the live map / day route.
-// Responsibilities: switch tracking on or off per person (Admin / HR) and tell the person; record the person's consent;
+// Responsibilities: switch tracking on or off per person (Admin / HR; a Manager for their reporting line) and tell the person; record the person's consent;
 //   accept samples from their phone only during a shift; give managers / HR the live view and a day's route within the
 //   people they look after; delete samples after the retention period; audit every look at someone's location.
 // Important: the company must have the feature on (Control Panel > Organization > Features); a person is tracked only if
-//   Admin / HR switched it on for them AND they consented, and only between punch-in and punch-out. Employees see their own
+//   Admin / HR / their manager switched it on for them AND they consented, and only between punch-in and punch-out. Employees see their own
 //   trail; managers only their reporting line (same scope as approvals); HR / Admin as scoped elsewhere.
 import {
   BadRequestException,
@@ -207,8 +207,32 @@ export class FieldTrackingService {
 
   // Admin / HR choose who is tracked. Turning it on tells the person; turning it on again after it was off asks for a
   // fresh consent. Returns how many people changed.
+  async team(actor: Actor) {
+    await this.assertOn(actor.organizationId);
+    const scope = await lookedAfterScope(this.db, actor, actor.organizationId);
+    const people = await this.db.user.findMany({
+      where: { organizationId: actor.organizationId, isActive: true, ...(scope ? { id: { in: scope } } : {}) },
+      select: { id: true, name: true, employeeId: true, fieldTrackingEnabled: true, fieldTrackingConsentAt: true },
+      orderBy: EMPLOYEE_ORDER_BY,
+    });
+    return people.map((p) => ({
+      id: p.id,
+      name: p.name,
+      employeeId: p.employeeId,
+      enabled: p.fieldTrackingEnabled,
+      consented: p.fieldTrackingEnabled && !!p.fieldTrackingConsentAt,
+    }));
+  }
+
   async setEnabled(actor: Actor, employeeIds: string[], enabled: boolean) {
     await this.assertOn(actor.organizationId);
+    // A manager decides only for the people who report to them (never for themself).
+    if (actor.role === Role.MANAGER) {
+      const mine = new Set(await lookedAfterScope(this.db, actor, actor.organizationId));
+      if (employeeIds.some((id) => !mine.has(id))) {
+        throw new ForbiddenException('You can change live tracking only for people who report to you.');
+      }
+    }
     const people = await this.db.user.findMany({
       where: {
         organizationId: actor.organizationId,

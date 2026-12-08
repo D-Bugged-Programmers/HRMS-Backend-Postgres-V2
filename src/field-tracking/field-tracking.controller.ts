@@ -73,14 +73,14 @@ export class FieldTrackingController {
     return this.tracking.route(caller, caller.id, date);
   }
 
-  // The company's tracking settings: anyone may read them (the apps need the interval); Admin / HR change them.
+  // The company's tracking settings: anyone may read them (the apps need the interval); Admin / HR / Manager change them.
   @Get('settings')
   settings(@CurrentUser() caller: Caller) {
     return this.tracking.getSettings(caller.organizationId);
   }
 
   @Put('settings')
-  @Roles(Role.ADMIN, Role.HR)
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
   @UseGuards(RolesGuard)
   updateSettings(@Body() body: unknown, @CurrentUser() caller: Caller) {
     return this.tracking.updateSettings(caller, body);
@@ -101,9 +101,17 @@ export class FieldTrackingController {
     return this.tracking.live(caller);
   }
 
-  // Admin / HR: choose who is tracked.
+  // The people the caller may switch tracking for, with where each stands.
+  @Get('team')
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
+  @UseGuards(RolesGuard)
+  team(@CurrentUser() caller: Caller) {
+    return this.tracking.team(caller);
+  }
+
+  // Choose who is tracked: Admin / HR for anyone, a Manager for their own reporting line.
   @Patch('assign')
-  @Roles(Role.ADMIN, Role.HR)
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
   @UseGuards(RolesGuard)
   assign(@Body() dto: AssignTrackingDto, @CurrentUser() caller: Caller) {
     return this.tracking.setEnabled(caller, dto.employeeIds, dto.enabled);
