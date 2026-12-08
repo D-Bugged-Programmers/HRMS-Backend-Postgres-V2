@@ -51,25 +51,23 @@ describe('Payroll sheet bugs (e2e)', () => {
   });
 
   it('BUG-05 / 06: a later start keeps the version in force, and counts as set up', async () => {
+    // A new company already holds the dated past revisions, all switched off.
     const before = await versions('PF');
-    expect(before).toHaveLength(1);
+    expect(before.map((v) => v.isEnabled)).toEqual([false, false, false]);
     await post('/statutory-config/setup', { employeeCount: 25, state: 'Maharashtra', pf: true, esi: true, pt: true, effectiveFrom: '2099-01-01' }).expect(201);
     const after = await versions('PF');
-    expect(after).toHaveLength(2);
-    expect(after[0]).toMatchObject({ id: before[0].id, effectiveFrom: before[0].effectiveFrom, isEnabled: false });
-    expect(after[1]).toMatchObject({ effectiveFrom: '2099-01-01', isEnabled: true });
+    expect(after).toHaveLength(4);
+    expect(after[2]).toMatchObject({ id: before[2].id, effectiveFrom: before[2].effectiveFrom, isEnabled: false });
+    expect(after[3]).toMatchObject({ effectiveFrom: '2099-01-01', isEnabled: true });
     expect((await get('/statutory-config/setup/status')).needsSetup).toBe(false);
   });
 
   it('BUG-17: a switch flipped in Payroll Settings changes today\'s version, not the scheduled one', async () => {
     await put('/payroll-settings', { pfEnabled: true }).expect(200);
-    const [current, scheduled] = await versions('PF');
-    expect(current.isEnabled).toBe(true);
-    expect(scheduled.isEnabled).toBe(true);
+    // Turning PF on also covers the untouched past periods, so an earlier month's payroll deducts it.
+    expect((await versions('PF')).map((v) => v.isEnabled)).toEqual([true, true, true, true]);
     await put('/payroll-settings', { pfEnabled: false }).expect(200);
-    const [off, later] = await versions('PF');
-    expect(off.isEnabled).toBe(false);
-    expect(later.isEnabled).toBe(true);
+    expect((await versions('PF')).map((v) => v.isEnabled)).toEqual([true, true, false, true]);
   });
 
   it('BUG-04: the builder uses the rules in force on the joining date', async () => {

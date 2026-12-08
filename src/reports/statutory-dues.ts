@@ -51,7 +51,7 @@ export function buildStatutoryDues(input: DuesInput): { dues: StatutoryDue[]; to
   const { arrearContribution = 0, arrearCharges = 0 } = input.pf.challan;
   if (arrearContribution > 0) pfLines.push({ label: 'Arrears - EPF and EPS (arrear return)', amount: arrearContribution });
   if (arrearCharges > 0) pfLines.push({ label: 'Arrears - EDLI and administration (arrear return)', amount: arrearCharges });
-  if (input.pf.members > 0 || arrearContribution > 0) {
+  if (input.pf.members > 0 || arrearContribution > 0 || input.pf.challan.adminAccount02 > 0) {
     dues.push({ key: 'PF', label: 'Provident Fund', dueDate: input.pf.challan.dueDate, amount: sum(pfLines), lines: pfLines, members: input.pf.members, fileReady: input.pf.ready, note: input.pf.challan.note, warning: input.pf.challan.warning });
   }
 

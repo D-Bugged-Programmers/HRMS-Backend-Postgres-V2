@@ -22,6 +22,18 @@ interface TemplateBody {
 
 const PASSWORD = 'TestPass123!';
 
+// The Company tab is compulsory on add and on edit.
+const COMPANY = {
+  companyLogoUrl: 'logo.png',
+  companyName: 'Template Org',
+  companyEmail: 'hello@example.test',
+  companyWebsite: 'https://example.test',
+  companyContactNumber: '9876543210',
+  companyAddress: '1 Test Road, Mumbai 400001',
+  signatoryName: 'Asha Rao',
+  signatoryDesignation: 'HR Head',
+};
+
 describe('Payroll Templates (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
@@ -106,7 +118,7 @@ describe('Payroll Templates (e2e)', () => {
     const res = await request(app.getHttpServer())
       .post('/payroll-templates')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ name: 'Standard', isDefault: false })
+      .send({ ...COMPANY, name: 'Standard', isDefault: false })
       .expect(201);
     const body = res.body as TemplateBody;
     expect(body.isDefault).toBe(true);
@@ -117,7 +129,7 @@ describe('Payroll Templates (e2e)', () => {
     const res = await request(app.getHttpServer())
       .post('/payroll-templates')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ name: 'Alternate' })
+      .send({ ...COMPANY, name: 'Alternate' })
       .expect(201);
     const body = res.body as TemplateBody;
     expect(body.isDefault).toBe(false);

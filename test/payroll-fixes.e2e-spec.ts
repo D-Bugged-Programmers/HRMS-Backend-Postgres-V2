@@ -760,10 +760,11 @@ describe('Payroll correctness fixes (e2e)', () => {
   });
 
   describe('B3 - work on a weekly off is overtime at the weekend rate, for the whole day', () => {
-    const punch = async (id: string, punchTime: string) => {
+    const punch = async (id: string, punchTime: string, outPunchTime: string) => {
       const res = await post('/attendance/punch/manual').send({
         employeeId: id,
         punchTime,
+        outPunchTime,
       });
       expect(res.status).toBe(201);
     };
@@ -774,8 +775,7 @@ describe('Payroll correctness fixes (e2e)', () => {
         'pf-sat@example.test',
         '2025-01-01',
       );
-      await punch(id, '2026-08-08T04:00:00.000Z');
-      await punch(id, '2026-08-08T13:00:00.000Z');
+      await punch(id, '2026-08-08T04:00:00.000Z', '2026-08-08T13:00:00.000Z');
       const ot = await prisma.overtimeRecord.findFirstOrThrow({
         where: { employeeId: id, date: '2026-08-08' },
       });
@@ -798,8 +798,7 @@ describe('Payroll correctness fixes (e2e)', () => {
         'pf-weekday@example.test',
         '2025-01-01',
       );
-      await punch(id, '2026-08-11T04:00:00.000Z');
-      await punch(id, '2026-08-11T14:00:00.000Z');
+      await punch(id, '2026-08-11T04:00:00.000Z', '2026-08-11T14:00:00.000Z');
       const ot = await prisma.overtimeRecord.findFirstOrThrow({
         where: { employeeId: id, date: '2026-08-11' },
       });
@@ -813,8 +812,7 @@ describe('Payroll correctness fixes (e2e)', () => {
         'pf-weekday2@example.test',
         '2025-01-01',
       );
-      await punch(id, '2026-08-12T04:00:00.000Z');
-      await punch(id, '2026-08-12T13:00:00.000Z');
+      await punch(id, '2026-08-12T04:00:00.000Z', '2026-08-12T13:00:00.000Z');
       expect(
         await prisma.overtimeRecord.count({
           where: { employeeId: id, date: '2026-08-12' },

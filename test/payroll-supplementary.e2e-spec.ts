@@ -144,6 +144,12 @@ describe('Payroll - supplementary (off-cycle) runs (e2e)', () => {
         source: 'FACE_API' as const,
       })),
     });
+    // Without a PAN the law takes a flat 20%; give one so the slab figures below are what is tested.
+    await request(app.getHttpServer())
+      .patch(`/employees/${employeeId}/personal-data`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ personalData: { panNumber: 'ABCPE1234F' } })
+      .expect(200);
     // Registration seeds slabs for the current financial year only; make sure FY 2026-27 NEW exists.
     const slab = await prisma.taxSlabConfig.findFirst({
       where: { organizationId, financialYear: '2026-27', regime: 'NEW' },

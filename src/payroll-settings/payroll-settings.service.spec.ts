@@ -3,7 +3,7 @@ import { PayrollSettingsService } from './payroll-settings.service';
 type Row = Record<string, any>;
 
 function build(
-  opts: { settings?: Row | null; policies?: Row; overtimePayOn?: boolean } = {},
+  opts: { settings?: Row | null; policies?: Row; overtimePayOn?: boolean; pastVersions?: Row[] } = {},
 ) {
   let settings: Row | null =
     opts.settings === undefined
@@ -72,6 +72,7 @@ function build(
     },
     statutoryConfigVersion: {
       findFirst: async () => null,
+      findMany: async () => opts.pastVersions ?? [],
       updateMany: async (a: Row) => {
         versionUpdates.push(a);
         return { count: 1 };
@@ -165,6 +166,19 @@ describe('payroll settings: saving', () => {
       where: { module: 'PF', effectiveFrom: { lte: expect.any(String) } },
       data: { isEnabled: true },
     });
+  });
+
+  it('turning PF on also covers the seeded past periods nobody has saved', async () => {
+    const { service, versionUpdates } = build({ pastVersions: [{ isEnabled: false, createdById: null }] });
+    await service.update({ pfEnabled: true }, 'u1', 'org');
+    expect(versionUpdates).toHaveLength(2);
+    expect(versionUpdates[1]).toMatchObject({ where: { module: 'PF', effectiveTo: { lt: expect.any(String) } }, data: { isEnabled: true } });
+  });
+
+  it('leaves past periods alone once someone has saved one', async () => {
+    const { service, versionUpdates } = build({ pastVersions: [{ isEnabled: false, createdById: 'hr' }] });
+    await service.update({ pfEnabled: true }, 'u1', 'org');
+    expect(versionUpdates).toHaveLength(1);
   });
 
   it('re-sending a switch unchanged leaves a deliberately different statutory version alone', async () => {

@@ -264,6 +264,20 @@ export class PayrollSettingsService {
         },
         data: { isEnabled: next },
       });
+      // A new company is seeded with past rule periods, all off. Until someone saves one of them, turning the item on
+      // covers those too, so payroll for an earlier month deducts it like any date without a version.
+      if (next) {
+        const past = await this.scopedPrisma.statutoryConfigVersion.findMany({
+          where: { organizationId, module, effectiveTo: { lt: today } },
+          select: { isEnabled: true, createdById: true },
+        });
+        if (past.length && past.every((v) => !v.isEnabled && !v.createdById)) {
+          await this.scopedPrisma.statutoryConfigVersion.updateMany({
+            where: { organizationId, module, effectiveTo: { lt: today } },
+            data: { isEnabled: true },
+          });
+        }
+      }
       await this.cache.invalidatePrefix(
         `statconfig:${organizationId}:${module}:`,
       );

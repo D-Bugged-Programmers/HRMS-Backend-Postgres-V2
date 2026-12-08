@@ -187,6 +187,8 @@ describe('Payroll controls (e2e)', () => {
   describe('C-3 - unlock happens once', () => {
     it('three simultaneous unlocks: one wins, one audit row, one "withdrawn" notice', async () => {
       const run = await progress(6, 'PAID');
+      // A "withdrawn" notice is only owed for a payslip the employee could see.
+      await prisma.payrollRun.update({ where: { id: run.id }, data: { publishedAt: new Date() } });
       const results = await Promise.all(
         [1, 2, 3].map((i) =>
           post(`/payroll/${run.id}/unlock`).send({

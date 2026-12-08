@@ -518,6 +518,14 @@ describe('Payroll (e2e)', () => {
     ).toBeDefined();
   });
 
+  // Employees see a payslip only once HR publishes it.
+  const publish = (id: string) =>
+    request(app.getHttpServer())
+      .post('/payroll/publish')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ ids: [id], publish: true })
+      .expect(201);
+
   describe('GET scoping', () => {
     // An employee only sees a payslip once it is final (locked), so lock this employee's run for MONTH first.
     beforeAll(async () => {
@@ -529,6 +537,7 @@ describe('Payroll (e2e)', () => {
           .post(`/payroll/${run.id}/${step}`)
           .set('Authorization', `Bearer ${adminToken}`);
       }
+      await publish(run.id);
     });
 
     it('EMPLOYEE only sees their own runs', async () => {
@@ -618,6 +627,7 @@ describe('Payroll (e2e)', () => {
           .post(`/payroll/${managerRunId}/${step}`)
           .set('Authorization', `Bearer ${adminToken}`);
       }
+      await publish(managerRunId);
       const res = await request(app.getHttpServer())
         .get('/payroll')
         .set('Authorization', `Bearer ${managerToken}`)
@@ -852,6 +862,7 @@ describe('Payroll (e2e)', () => {
     });
 
     it('pay moves LOCKED -> PAID and notifies the employee (afterPay)', async () => {
+      await publish(runId);
       const res = await request(app.getHttpServer())
         .post(`/payroll/${runId}/pay`)
         .set('Authorization', `Bearer ${adminToken}`)
@@ -1044,7 +1055,7 @@ describe('Payroll (e2e)', () => {
     it('streams a valid PDF once the run is locked', async () => {
       await prisma.payrollRun.update({
         where: { id: runId },
-        data: { status: PayrollRunStatus.LOCKED },
+        data: { status: PayrollRunStatus.LOCKED, publishedAt: new Date() },
       });
 
       const res = await request(app.getHttpServer())

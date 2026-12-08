@@ -6,6 +6,7 @@
 // than re-deriving current settings/statutory-overlay for the period, since a run's own snapshot is
 // authoritative for what applied at that time even if settings changed since. bankTransferReport's account
 // fields read from personalData.bank* (see that method).
+import { epfAdminTopUp, pfAdminRule } from './epf-admin-minimum';
 import { HR_HIDDEN_ACTOR_ROLES } from '../audit-log/audit-log.service';
 import { BrandingLookupService } from '../company-brands/branding-lookup.service';
 import { previousMonthPeriod } from './report-period';
@@ -403,6 +404,9 @@ return withComponentColumns(
       }
       add(credit, 'Net Salary Payable', r.netPay);
     }
+    const adminTopUp = epfAdminTopUp(runs, await pfAdminRule(this.scopedPrisma, organizationId, query.month!, query.year!));
+    add(debit, 'Employer Contribution Expense - EPF Administration Charge (minimum)', adminTopUp);
+    add(credit, 'Provident Fund Payable', adminTopUp);
     const round2 = (n: number) => Math.round(n * 100) / 100;
     const narration = `Payroll ${query.month}/${query.year}`;
     const toRows = (m: Map<string, number>, side: 'debit' | 'credit') =>
@@ -623,7 +627,7 @@ return withComponentColumns(
         | {
             amount: number;
             wages?: number;
-            breakup?: { eps: number; epf: number };
+            breakup?: { eps: number; epf: number; epsWages?: number };
           }
         | undefined;
       const employeePf = lineAmount(r.deductions, SALARY_COMPONENT_CODES.PF);
@@ -638,7 +642,8 @@ return withComponentColumns(
         year: r.year,
         grossWages: r.grossSalary,
         epfWages: wages,
-        epsWages: wages,
+        // Nobody outside the pension scheme has EPS wages (same rule as the ECR file).
+        epsWages: (employerLine?.breakup?.eps ?? 0) > 0 ? Math.min(employerLine?.breakup?.epsWages ?? wages, wages) : 0,
         edliWages: wages,
         epfEmployee: employeePf,
         eps: employerLine?.breakup?.eps ?? 0,

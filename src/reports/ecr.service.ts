@@ -2,6 +2,7 @@
 // Responsibilities: reads finalized PayrollRun snapshots (regular and final-settlement runs, merged to one line per
 //   member), decrypts the UAN, resolves the PF wage ceiling in force, and hands the rows to buildEcr.
 // Important: the PF wage base is the one payroll stored on each run, never recomputed here.
+import { epfAdminTopUp, pfAdminRule } from './epf-admin-minimum';
 import { BrandingLookupService } from '../company-brands/branding-lookup.service';
 import { EXPORTABLE_RUNS } from '../payroll/exportable-runs';
 import { Inject, Injectable } from '@nestjs/common';
@@ -257,6 +258,8 @@ export class EcrService {
       15000;
 
     const result = buildEcr([...merged.values()], { wageCeiling, daysInMonth });
+    // The administration charge has a monthly minimum for the establishment.
+    const adminTopUp = epfAdminTopUp(runs, await pfAdminRule(this.scopedPrisma, organizationId, month, year));
     const errors = result.issues.filter((i) => i.level === 'error');
 
     // The challan the same figures lead to (due on the 15th of the next month).
@@ -296,14 +299,16 @@ export class EcrService {
         epsAccount10: result.totals.epsContribution + result.skippedDues.epsAccount10,
         warning,
         edliAccount21: sumCode('EDLI_EMPLOYER'),
-        adminAccount02: sumCode('EPF_ADMIN_EMPLOYER'),
+        adminAccount02: sumCode('EPF_ADMIN_EMPLOYER') + adminTopUp,
         // PF on arrears is paid with its own (arrear) return: not in the accounts above or in this file.
         arrearContribution: runs.reduce(
           (s, r) => s + amountOf(r.deductions, 'PF_ARREAR') + amountOf(r.employerContributions, 'PF_EMPLOYER_ARREAR'),
           0,
         ),
         arrearCharges: runs.reduce((s, r) => s + amountOf(r.employerContributions, 'PF_CHARGES_ARREAR'), 0),
-        note: 'The EPFO administration charge has a minimum per establishment per month — confirm the payable amount on the portal.',
+        note: adminTopUp > 0
+          ? `The administration charge includes ₹${adminTopUp.toLocaleString('en-IN')} to meet EPFO's monthly minimum — confirm the payable amount on the portal.`
+          : 'Confirm the payable amount on the EPFO portal.',
       },
       skipInvalid: opts.skipInvalid,
     };

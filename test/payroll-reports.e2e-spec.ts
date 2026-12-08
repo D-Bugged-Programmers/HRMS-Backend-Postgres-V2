@@ -187,8 +187,13 @@ describe('Payroll Reports (e2e)', () => {
       const res = await request(app.getHttpServer())
         .get(`/reports/payroll/${p}`)
         .query(p === 'bank-transfer' ? { month: MONTH, year: YEAR } : {})
-        .set('Authorization', `Bearer ${hrToken}`)
-        .expect(200);
+        .set('Authorization', `Bearer ${hrToken}`);
+      // A report with nothing to list says so instead of sending an empty file.
+      if (res.status === 404) {
+        expect((res.body as { message: string }).message).toMatch(/no data to download/);
+        continue;
+      }
+      expect(res.status).toBe(200);
       expect(res.headers['content-type']).toContain('spreadsheetml');
       expect(res.headers['content-disposition']).toContain(filename);
     }
@@ -216,27 +221,29 @@ describe('Payroll Reports (e2e)', () => {
           .set('Authorization', `Bearer ${adminToken}`)
           .expect(200)
       ).text;
-    // CALCULATED figures can still change, so they are not in the register (or any statutory report). The component columns
-    // are listed even with nothing paid, so "left out" means a header line and no rows.
-    expect((await pull('salary-register')).trim().split('\n')).toHaveLength(1);
+    const empty = async (report: string) =>
+      request(app.getHttpServer())
+        .get(`/reports/payroll/${report}`)
+        .query({ month: MONTH, year: YEAR, format: 'csv' })
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(404);
+    // CALCULATED figures can still change, so they are not in the register (or any statutory report).
+    await empty('salary-register');
 
     // APPROVED can still be sent back for recalculation, so it is not final either: no register line, no bank row.
     await prisma.payrollRun.updateMany({
       where: { employeeId, month: MONTH, year: YEAR },
       data: { status: 'APPROVED' },
     });
-    expect((await pull('salary-register')).trim().split('\n')).toHaveLength(1);
-    expect(await pull('bank-transfer')).not.toContain('Payslip No\n');
-    expect(
-      (await pull('bank-transfer')).split('\n').filter((l) => l.trim()),
-    ).toHaveLength(1);
+    await empty('salary-register');
+    await empty('bank-transfer');
 
     await prisma.payrollRun.updateMany({
       where: { employeeId, month: MONTH, year: YEAR },
       data: { status: 'LOCKED' },
     });
     const csv = await pull('salary-register');
-    expect(csv).toContain('BASIC');
+    expect(csv).toContain('Basic Salary');
     expect(csv).toContain('30000');
     expect(csv).toContain('Regular');
     const bank = await pull('bank-transfer');
@@ -258,7 +265,7 @@ describe('Payroll Reports (e2e)', () => {
       .expect(400);
   });
 
-  it('form16 with a well-formed financialYear returns 200 (no APPROVED+ runs yet -> empty rows)', async () => {
+  it('form16 with a well-formed financialYear returns 200 (Form 130 from FY 2026-27, Form 16 before)', async () => {
     const res = await request(app.getHttpServer())
       .get('/reports/payroll/form16')
       .query({ financialYear: '2026-27' })
@@ -272,10 +279,8 @@ describe('Payroll Reports (e2e)', () => {
       .get('/reports/payroll/form16')
       .query({ financialYear: '2025-26' })
       .set('Authorization', `Bearer ${adminToken}`)
-      .expect(200);
-    expect(older.headers['content-disposition']).toContain(
-      'form16_summary.xlsx',
-    );
+      .expect(404);
+    expect((older.body as { message: string }).message).toMatch(/no data to download/);
   });
 
   it('the audit report includes the PAYROLL_CALCULATED action from setup, and no other module', async () => {

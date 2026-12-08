@@ -103,8 +103,9 @@ describe('Statutory Config (e2e)', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
     const pfRows = pf.body as VersionBody[];
-    expect(pfRows).toHaveLength(1);
-    expect(pfRows[0].isEnabled).toBe(false);
+    // PF carries its dated revisions (2014, 2025, 2026), all switched off.
+    expect(pfRows).toHaveLength(3);
+    expect(pfRows.every((r) => !r.isEnabled)).toBe(true);
 
     const calendar = await request(app.getHttpServer())
       .get('/statutory-config/payroll_calendar')
@@ -158,8 +159,8 @@ describe('Statutory Config (e2e)', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
     const rows = history.body as VersionBody[];
-    expect(rows).toHaveLength(2);
-    const closed = rows.find((r) => r.id !== futureVersionId);
+    expect(rows).toHaveLength(4);
+    const closed = rows.find((r) => r.effectiveFrom === '2026-09-17');
     expect(closed?.effectiveTo).not.toBeNull();
   });
 
@@ -221,8 +222,8 @@ describe('Statutory Config (e2e)', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
     const rows = history.body as VersionBody[];
-    expect(rows).toHaveLength(1);
-    expect(rows[0].effectiveTo).toBeNull();
+    expect(rows).toHaveLength(3);
+    expect(rows.find((r) => r.effectiveFrom === '2026-09-17')?.effectiveTo).toBeNull();
   });
 
   it('rejects deleting the sole seeded version for an untouched module', async () => {
