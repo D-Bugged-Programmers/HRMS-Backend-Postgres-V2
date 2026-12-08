@@ -439,6 +439,17 @@ export class LeaveTrackerService {
           continue;
         }
         if (day.holidayName) continue;
+        // Approved leave with no attendance row saved yet is still leave, as on Attendance Records.
+        const leave = leavesByEmployee.get(employee.id)?.find((l) => l.startDate <= day.dateStr && l.endDate >= day.dateStr);
+        if (leave) {
+          const countsAsPresent = (leave.leaveType.rules as { countsAsPresent?: unknown } | null)?.countsAsPresent === true;
+          (cells[employee.id] ??= {})[day.day] = isCompOffType(leave.leaveType)
+            ? 'COMP_OFF'
+            : leave.leaveType.code === LWP_CODE
+              ? 'LWP'
+              : leave.isHalfDay ? 'HALF_DAY' : countsAsPresent ? 'PRESENT' : 'ON_LEAVE';
+          continue;
+        }
         if (day.dateStr >= today) continue;
         (cells[employee.id] ??= {})[day.day] = 'ABSENT';
       }

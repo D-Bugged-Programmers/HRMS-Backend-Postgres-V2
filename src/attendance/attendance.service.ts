@@ -763,8 +763,9 @@ export class AttendanceService {
     // Marked always-present: a working day with no approved leave is Present, never Absent, and - with no punches - shows the
     // person's own shift timings. A day of approved leave stays leave (balance and pay follow the normal leave rules). A real punch keeps its times. Weekly offs and holidays stay as the schedule says.
     let autoPresent = false;
-    // A day HR marked Absent or Half Day by hand keeps that mark.
-    if (!existing?.absentReason && !outcome.hrHalfDay && alwaysPresentApplies(employee, dateStr, status)) {
+    // A day HR marked Absent or Half Day by hand keeps that mark, and so does a half day of approved leave.
+    if (!existing?.absentReason && !outcome.hrHalfDay && alwaysPresentApplies(employee, dateStr, status)
+      && !(await db.leave.findFirst({ where: { organizationId, employeeId, status: LeaveStatus.APPROVED, isHalfDay: true, startDate: { lte: dateStr }, endDate: { gte: dateStr } } }))) {
       autoPresent = true;
       status = AttendanceStatus.PRESENT;
       isLate = false;
@@ -4144,7 +4145,6 @@ export class AttendanceService {
           gender: true,
           joiningDate: true,
           departmentId: true,
-          createdAt: true,
           exitDate: true,
           weeklyOffsOverride: true, workSchedule: true,
         },
@@ -4182,13 +4182,6 @@ export class AttendanceService {
     const listShiftRules = await this.shiftRulesOf(this.scopedPrisma, organizationId);
     for (const employee of employees) {
       const joiningDateStr = employee.joiningDate.toISOString().slice(0, 10);
-      // Blank rows start on the day the employee was added to the system, never earlier: an employee added today
-      // with a past joining date used to get a screenful of blank Absent rows from that date, while one joining today
-      // got none. (The joining date still bounds the range; payroll proration is not affected - this is the list only.)
-      const addedDateStr = dateStrInOrgTz(
-        org?.timezone ?? 'Asia/Kolkata',
-        employee.createdAt,
-      );
       const shiftConfig = resolveShiftConfigFor(
         shiftDepartmentFor(employee.department, employee, listShiftRules), employee,
         orgPrefs,
@@ -4199,13 +4192,11 @@ export class AttendanceService {
       const {
         joiningDate: _joiningDate,
         departmentId: _departmentId,
-        createdAt: _createdAt,
         exitDate: _exitDate,
         ...publicEmployee
       } = employee;
       void _joiningDate;
       void _departmentId;
-      void _createdAt;
       void _exitDate;
       const exitDate = employee.exitDate;
 
@@ -4222,8 +4213,6 @@ export class AttendanceService {
                 h.departmentId === employee.departmentId),
           );
           if (!isHoliday) continue;
-        } else if (dateStr < addedDateStr) {
-          continue; // added to the system later than this day
         }
 
         const { status, workDurationMinutes, isLate, isEarlyOut } =
