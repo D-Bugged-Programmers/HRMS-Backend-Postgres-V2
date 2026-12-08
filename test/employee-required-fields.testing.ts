@@ -1,6 +1,7 @@
 import { Client } from 'pg';
 import request from 'supertest';
 import type { Test } from 'supertest';
+import { resolveShiftConfig, OrganizationAttendancePrefs } from '../src/attendance/attendance-shift-config';
 
 // ---------------------------------------------------------------------------
 // POST /employees now requires a department, designation, employee category and
@@ -132,6 +133,50 @@ function resolveDefaults(app: unknown, auth: string): Promise<Defaults | null> {
   return pending;
 }
 
+// A department also needs a work schedule now. Specs get one for the request, and the department is then put back to
+// what it was without one: the company's default shift, overridden by whatever the spec sent itself.
+const schedules = new Map<string, Promise<string | null>>();
+
+function defaultSchedule(app: unknown, auth: string): Promise<string | null> {
+  let pending = schedules.get(auth);
+  if (!pending) {
+    pending = firstOrCreate(app, auth, '/work-schedules', '/work-schedules', {
+      name: 'E2E Default Schedule',
+      workingDays: [1, 2, 3, 4, 5, 6],
+      startTime: '09:30',
+      endTime: '18:30',
+      breakMinutes: 1,
+    }).then((row) => (row?.id ? String(row.id) : null));
+    schedules.set(auth, pending);
+  }
+  return pending;
+}
+
+async function restoreShift(departmentId: string, sent: Record<string, unknown>): Promise<void> {
+  const url = (process.env.DATABASE_URL ?? '').replace(/\?schema=.*$/, '');
+  const client = new Client({ connectionString: url });
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      `SELECT o."attendancePayrollPrefs" AS prefs FROM departments d JOIN organizations o ON o.id = d."organizationId" WHERE d.id = $1`,
+      [departmentId],
+    );
+    const org = resolveShiftConfig(null, (rows[0] as { prefs?: OrganizationAttendancePrefs } | undefined)?.prefs ?? null);
+    await client.query(
+      `UPDATE departments SET "workScheduleId" = NULL, "shiftStartTime" = $2, "shiftEndTime" = $3, "weeklyOffs" = $4, "breakMinutes" = $5 WHERE id = $1`,
+      [
+        departmentId,
+        sent.shiftStartTime || org.shiftStartTime,
+        sent.shiftEndTime || org.shiftEndTime,
+        JSON.stringify(sent.weeklyOffs ?? org.weeklyOffs),
+        org.breakMinutes,
+      ],
+    );
+  } finally {
+    await client.end();
+  }
+}
+
 export function fillRequiredEmployeeFields(): void {
    
   const TestClass =
@@ -155,6 +200,31 @@ export function fillRequiredEmployeeFields(): void {
       !Array.isArray(data);
     const header = (name: string) =>
       (self as unknown as { get(f: string): string | undefined }).get(name);
+    const isDepartment =
+      String(self['method']).toUpperCase() === 'POST' &&
+      /\/departments$/.test(url.split('?')[0]) &&
+      data &&
+      typeof data === 'object' &&
+      !Array.isArray(data);
+    const authHeader = header('authorization');
+    if (isDepartment && authHeader && data.workScheduleId === undefined && !header('x-e2e-raw')) {
+      void defaultSchedule(self.app, authHeader).then((scheduleId) => {
+        if (!scheduleId) return originalEnd.call(self, fn);
+        data.workScheduleId = scheduleId;
+        if (typeof fn !== 'function') return originalEnd.call(self, fn);
+        const done = fn as (err: unknown, res: unknown) => void;
+        originalEnd.call(self, (err: unknown, res: { body?: { id?: string; workScheduleId?: unknown } }) => {
+          const id = res?.body?.id;
+          if (err || !id) return done(err, res);
+          res.body!.workScheduleId = null;
+          restoreShift(id, data).then(
+            () => done(err, res),
+            (e: unknown) => done(e, res),
+          );
+        });
+      });
+      return self;
+    }
     if (!isCreate || header('x-e2e-raw')) {
       return originalEnd.call(self, fn);
     }
