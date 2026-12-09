@@ -1,4 +1,5 @@
 import { HealthController } from './health.controller';
+import { BulkProgressController } from './bulk-progress.controller';
 import {
   MiddlewareConsumer,
   Module,
@@ -200,7 +201,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
     AssetsModule,
     PlatformInternalModule,
   ],
-  controllers: [AppController, HealthController],
+  controllers: [AppController, HealthController, BulkProgressController],
   providers: [
     AppService,
     // Every route requires a valid access token by default; @Public()

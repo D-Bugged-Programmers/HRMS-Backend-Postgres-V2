@@ -10,6 +10,7 @@ import type { NextFunction, Request, Response } from 'express';
 interface Store {
   requestId: string;
   ip: string;
+  progressId?: string;
   req: Request;
 }
 
@@ -28,12 +29,15 @@ export function requestContextMiddleware(
       ? incoming
       : randomUUID();
   res.setHeader('X-Request-Id', requestId);
-  storage.run({ requestId, ip: req.ip ?? '', req }, () => next());
+  const named = req.headers['x-progress-id'];
+  const progressId = typeof named === 'string' && SANE_REQUEST_ID.test(named) ? named : undefined;
+  storage.run({ requestId, ip: req.ip ?? '', progressId, req }, () => next());
 }
 
 export interface CurrentRequest {
   requestId: string;
   ip: string;
+  progressId?: string;
   user?: { id: string; role: string };
 }
 
@@ -46,6 +50,7 @@ export function currentRequest(): CurrentRequest | undefined {
   return {
     requestId: store.requestId,
     ip: store.ip,
+    progressId: store.progressId,
     user: user?.id && user.role ? { id: user.id, role: user.role } : undefined,
   };
 }

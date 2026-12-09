@@ -1,6 +1,7 @@
 // Purpose: Stores and serves per-employee opening balances (year so far before payroll began here).
 // Responsibilities: list / set / clear one employee's balance, and bulk import by employee code with per-row errors.
 // Important: one balance per employee per financial year. The tax engine reads the table directly (PayrollService).
+import { trackProgress } from '../common/bulk-progress';
 import {
   BadRequestException,
   Inject,
@@ -208,7 +209,9 @@ export class OpeningBalancesService {
     const seen = new Set<string>();
     const errors: { row: number; code: string; message: string }[] = [];
     let saved = 0;
+    const tick = trackProgress(rows.length);
     for (const [i, r] of rows.entries()) {
+      tick();
       const code = r.employeeCode.trim();
       const id = byCode.get(code);
       const fail = (message: string) =>

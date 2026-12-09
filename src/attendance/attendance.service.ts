@@ -7,6 +7,7 @@
 // workArrangement/regularization fields owned by other write paths — see the inline comments throughout
 // for several other ported-behavior and concurrency-safety notes (e.g. sequential writes in
 // executeImportBatch even though Attendance has a unique constraint on (organizationId, employeeId, date)).
+import { trackProgress } from '../common/bulk-progress';
 import { ModuleRef } from '@nestjs/core';
 import type { Type } from '@nestjs/common';
 import type { LeavesService as LeavesServiceType } from '../leaves/leaves.service';
@@ -608,6 +609,15 @@ export function isWorkedByPerson(r: { status: AttendanceStatus; source: Attendan
     (r.status === AttendanceStatus.PRESENT || r.status === AttendanceStatus.HALF_DAY || r.status === AttendanceStatus.INCOMPLETE)
   );
 }
+
+// How many people's rows an attendance upload saves at the same time (the database pool holds 10 connections).
+const IMPORT_PEOPLE_AT_ONCE = 5;
+// A bigger sheet than this is saved after the request has answered, so no connection has to stay open for minutes; the
+// screen follows it through GET /attendance/import/:id/status.
+const IMPORT_IN_BACKGROUND_OVER_ROWS = 500;
+// While it runs the batch is stamped this often; one not stamped for IMPORT_STALLED_AFTER_MS was cut off by a restart.
+const IMPORT_HEARTBEAT_MS = 30_000;
+const IMPORT_STALLED_AFTER_MS = 5 * 60_000;
 
 @Injectable()
 export class AttendanceService {
@@ -2162,8 +2172,9 @@ export class AttendanceService {
         actorId,
       );
     };
+    const tick = trackProgress(jobs.length);
     const outcomes = await runInBatches(jobs, (job) => {
-      const next = (queue.get(job.employeeId) ?? Promise.resolve()).catch(() => undefined).then(() => punchDay(job));
+      const next = (queue.get(job.employeeId) ?? Promise.resolve()).catch(() => undefined).then(() => punchDay(job).finally(tick));
       queue.set(job.employeeId, next);
       return next;
     });
@@ -2639,7 +2650,9 @@ export class AttendanceService {
     const seen = new Map<string, Set<string>>();
 
     const results: ImportWfhRowResult[] = [];
+    const tick = trackProgress(dto.rows.length);
     for (const [i, row] of dto.rows.entries()) {
+      tick();
       const from = str(row.fromDate);
       const to = str(row.toDate) || from;
       const out: ImportWfhRowResult = {
@@ -5486,6 +5499,7 @@ export class AttendanceService {
 
   // Only Admin and HR reach this (the route is Admin/HR-only); they see every batch.
   async listImportBatches(actor: Actor, organizationId: string) {
+    await this.failStalledImports(organizationId);
     return this.scopedPrisma.attendanceImportBatch.findMany({
       where: {
         organizationId,
@@ -5773,8 +5787,50 @@ export class AttendanceService {
       );
     }
 
+    const run = this.runImportBatch(batch, actor, organizationId);
+    if ((batch.rows as unknown as ImportRow[]).length <= IMPORT_IN_BACKGROUND_OVER_ROWS) return run;
+    // The failure is already recorded on the batch (status FAILED); here it only has to be logged.
+    run.catch((err: unknown) => this.logger.error(`Attendance import ${id} failed: ${err instanceof Error ? err.message : String(err)}`));
+    return this.scopedPrisma.attendanceImportBatch.findFirstOrThrow({ where: { id, organizationId } });
+  }
+
+  // Where one batch stands, without its rows (a large one is polled every couple of seconds while it runs).
+  async importBatchStatus(id: string, organizationId: string) {
+    await this.failStalledImports(organizationId);
+    const batch = await this.scopedPrisma.attendanceImportBatch.findFirst({
+      where: { id, organizationId },
+      select: { id: true, status: true, executionResult: true },
+    });
+    if (!batch) throw new NotFoundException('Import batch not found.');
+    return batch;
+  }
+
+  // A batch left "executing" by a server restart would otherwise stay that way for good.
+  private async failStalledImports(organizationId: string) {
+    await this.scopedPrisma.attendanceImportBatch.updateMany({
+      where: { organizationId, status: ImportBatchStatus.EXECUTING, executedAt: { lt: new Date(Date.now() - IMPORT_STALLED_AFTER_MS) } },
+      data: {
+        status: ImportBatchStatus.FAILED,
+        executionResult: {
+          imported: 0,
+          skipped: 0,
+          errors: 0,
+          failure: 'The upload was interrupted. Some days are saved. Upload the same file again to finish the rest.',
+        },
+      },
+    });
+  }
+
+  // The writing part of executeImportBatch, run once the batch is claimed.
+  private async runImportBatch(batch: AttendanceImportBatch, actor: Actor, organizationId: string) {
+    const id = batch.id;
     let result: ImportExecutionResult;
     const executionStartedAt = new Date();
+    const heartbeat = setInterval(() => {
+      void this.scopedPrisma.attendanceImportBatch
+        .updateMany({ where: { id, organizationId, status: ImportBatchStatus.EXECUTING }, data: { executedAt: new Date() } })
+        .catch(() => undefined);
+    }, IMPORT_HEARTBEAT_MS);
     try {
       result = await this.applyImportBatchRows(batch, organizationId, actor.id);
       // After the attendance rows, so days they took off an old leave are back in the balance first.
@@ -5811,6 +5867,8 @@ export class AttendanceService {
         details: { fileName: batch.fileName },
       });
       throw err;
+    } finally {
+      clearInterval(heartbeat);
     }
 
     // The overtime this import turned into pending requests: say so, so the approvers do not find them by chance.
@@ -6095,16 +6153,16 @@ export class AttendanceService {
       }));
     };
 
-    for (const [i, row] of rows.entries()) {
+    const importRow = async (row: ImportRow, i: number): Promise<void> => {
       const rowNum = i + 1;
       const empCode = asString(row.employeeId).trim().toUpperCase();
       const empId = byCode.get(empCode);
       const date = asString(row.date).trim();
-      if (isLeaveRow(row)) continue;
+      if (isLeaveRow(row)) return;
       if (!empId || !date) {
         errors += 1;
         rowErrors.push({ row: rowNum, error: 'Unknown employee or date' });
-        continue;
+        return;
       }
 
       try {
@@ -6115,7 +6173,7 @@ export class AttendanceService {
         if (skipReason) {
           skipped += 1;
           skippedRows.push({ row: rowNum, employeeId: empCode, date, reason: skipReason });
-          continue;
+          return;
         }
 
         // A row with a status is the same as HR marking that day by hand.
@@ -6125,11 +6183,11 @@ export class AttendanceService {
           if (markedSkip) {
             skipped += 1;
             skippedRows.push({ row: rowNum, employeeId: empCode, date, reason: markedSkip });
-            continue;
+            return;
           }
           await refreshLeaves(empId);
           imported += 1;
-          continue;
+          return;
         }
 
         // Per-row: a row in a LOCKED/PAID payroll period becomes a row
@@ -6289,7 +6347,26 @@ export class AttendanceService {
               : 'Failed to import row',
         });
       }
-    }
+    };
+    // One at a time was the slow part of a large sheet. A person's own rows stay in file order (a day may depend on the
+    // one before it - a leave split in two, the month's late count); different people are saved side by side.
+    const perPerson = new Map<string, number[]>();
+    rows.forEach((row, i) => {
+      const code = asString(row.employeeId).trim().toUpperCase();
+      const list = perPerson.get(code);
+      if (list) list.push(i);
+      else perPerson.set(code, [i]);
+    });
+    const tick = trackProgress(rows.length);
+    await mapWithConcurrency([...perPerson.values()], IMPORT_PEOPLE_AT_ONCE, async (indexes) => {
+      for (const i of indexes) {
+        await importRow(rows[i], i);
+        // A leave row is counted where it is saved, after the attendance rows.
+        if (!isLeaveRow(rows[i])) tick();
+      }
+    });
+    rowErrors.sort((a, b) => a.row - b.row);
+    skippedRows.sort((a, b) => a.row - b.row);
 
     return { imported, skipped, errors, rowErrors, skippedRows };
   }

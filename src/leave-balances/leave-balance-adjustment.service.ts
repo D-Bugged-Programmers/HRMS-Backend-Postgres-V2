@@ -4,6 +4,7 @@
 //   entry with the reason and the before/after figures.
 // Important: never takes the balance below what is already taken or held by pending requests, and nobody can adjust their
 //   own balance.
+import { trackProgress } from '../common/bulk-progress';
 import {
   BadRequestException,
   ForbiddenException,
@@ -187,7 +188,9 @@ export class LeaveBalanceAdjustmentService {
     const dryRun = dto.dryRun === true;
     const rows: Record<string, unknown>[] = [];
 
+    const tick = trackProgress(dto.rows.length);
     for (const [index, line] of dto.rows.entries()) {
+      tick();
       const person = personByCode.get(key(line?.employeeId));
       const type = typeByName.get(key(line?.leaveType));
       const text = String(line?.balance ?? '').trim();

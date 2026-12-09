@@ -7,6 +7,7 @@
 // Important: review() implements a two-level workflow where a MANAGER's approval on a 2-level leave type
 // only records level-1 sign-off (status stays PENDING); only ADMIN/HR can give final approval. releaseHold()
 // is the single place that reverses whatever a leave's current status implied, shared by update() and cancel().
+import { trackProgress } from '../common/bulk-progress';
 import { enumerateDateStrings, isWeeklyOff } from '../attendance/attendance-shift-config';
 import { round2 } from '../common/round';
 import { recalcClosing } from '../leave-balances/leave-balance-math';
@@ -2758,7 +2759,9 @@ export class LeavesService {
       NonNullable<ImportOptions['extraRanges']>
     >();
 
+    const tick = trackProgress(dto.rows.length);
     for (const [i, row] of dto.rows.entries()) {
+      tick();
       const out: ImportLeaveRowResult = {
         row: i + 1,
         employeeId: str(row.employeeId),

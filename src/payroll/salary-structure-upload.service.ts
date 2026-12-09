@@ -3,6 +3,7 @@
 //   or a monthly gross, or fixed amounts per salary component), say what is wrong, and (when not a dry run) save it through the same
 //   per-employee save the Salary tab uses, so revisions, arrears rules and notices behave exactly as for a single employee.
 // Important: nothing is saved on a dry run. One bad row never stops the others; each row reports READY / SAVED / SKIPPED / FAILED.
+import { trackProgress } from '../common/bulk-progress';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
@@ -304,7 +305,8 @@ export class SalaryStructureUploadService {
         fail(err instanceof BadRequestException ? err.message : 'Could not save this salary structure.');
       }
     };
-    await mapWithConcurrency(dto.rows, 8, handleRow);
+    const tick = trackProgress(dto.rows.length);
+    await mapWithConcurrency(dto.rows, 8, (row, i) => handleRow(row, i).finally(tick));
 
     const count = (s: SalaryUploadStatus) => results.filter((r) => r.status === s).length;
     const summary = { total: results.length, ready: count('READY'), saved: count('SAVED'), skipped: count('SKIPPED'), failed: count('FAILED') };

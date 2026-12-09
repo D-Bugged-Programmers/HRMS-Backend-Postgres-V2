@@ -3,6 +3,7 @@
 // Important: nothing is calculated, notified, published or charged: loans and leave balances are left alone
 //   (lockEffectsAppliedAt is set so they are never applied later). A locked or paid payslip that was not itself uploaded
 //   is never overwritten.
+import { trackProgress } from '../common/bulk-progress';
 import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 import { PayrollRunStatus, Prisma, User } from '@prisma/client';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
@@ -78,7 +79,9 @@ export class PayrollHistoryService {
     const results: HistoryRowResult[] = [];
     let imported = 0;
 
+    const tick = trackProgress(dto.rows.length);
     for (const [i, row] of dto.rows.entries()) {
+      tick();
       const code = row.employeeCode.trim();
       const user = byCode.get(code.toLowerCase());
       const result: HistoryRowResult = {

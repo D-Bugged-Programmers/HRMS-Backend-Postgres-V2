@@ -9,6 +9,7 @@
 // afterLock() marks approved-unprocessed leave encashments PROCESSED so a future run can't double-count
 // them. afterPay()'s notification/email failures are swallowed deliberately — the payment transition has
 // already committed by that point and must not be rolled back by a PDF/email failure.
+import { trackProgress } from '../common/bulk-progress';
 import {
   fixedOvertimeRateOf,
   pickRuleSet,
@@ -4524,7 +4525,9 @@ export class PayrollService {
       paymentDate: string;
     }[] = [];
     const failed: { row: number; payslipNumber: string; error: string }[] = [];
+    const tick = trackProgress(dto.rows.length);
     for (const [i, row] of dto.rows.entries()) {
+      tick();
       const payslipNumber = row.payslipNumber.trim();
       const fail = (error: string) =>
         failed.push({ row: i + 1, payslipNumber, error });

@@ -16,7 +16,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
+import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { Role, User } from '@prisma/client';
 import { AttendanceService } from './attendance.service';
 import { IngestPunchDto } from './dto/ingest-punch.dto';
@@ -386,6 +386,15 @@ export class AttendanceController {
       caller,
       caller.organizationId,
     );
+  }
+
+  @Get('import/:id/status')
+  @Roles(Role.ADMIN, Role.HR)
+  @UseGuards(RolesGuard)
+  @ApiBearerAuth('access-token')
+  @SkipThrottle()
+  importBatchStatus(@Param('id') id: string, @CurrentUser() caller: Caller) {
+    return this.attendanceService.importBatchStatus(id, caller.organizationId);
   }
 
   @Post('import/:id/validate')
