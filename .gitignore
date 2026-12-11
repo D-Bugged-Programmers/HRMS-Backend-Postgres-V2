@@ -38,3 +38,4 @@ prisma/generated
 /backups
 .env.production
 .cc-super-admin.local
+.env.test
