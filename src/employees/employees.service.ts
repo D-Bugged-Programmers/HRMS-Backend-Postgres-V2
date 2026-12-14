@@ -1793,6 +1793,15 @@ export class EmployeesService {
       const resultingStatus = (clean.employmentStatus ?? before.employmentStatus);
       const orgTz = (await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } }))?.timezone ?? 'Asia/Kolkata';
       const today = todayInOrgTz(orgTz);
+      // Extending probation needs the new end date: a status change alone leaves the old, already-passed date and the
+      // tracker keeps showing the person as overdue.
+      if (statusChanging && resultingStatus === 'EXTENDED_PROBATION') {
+        const newEnd = (clean as { probationEndDate?: unknown }).probationEndDate ?? before.probationEndDate;
+        const endText = newEnd instanceof Date ? newEnd.toISOString().slice(0, 10) : typeof newEnd === 'string' ? newEnd.slice(0, 10) : '';
+        if (!endText || endText < today) {
+          throw new BadRequestException('Set the new probation end date (a date from today onwards) when you extend probation.');
+        }
+      }
       if (statusChanging && resultingStatus === 'CONFIRMED' && clean.confirmationDate === undefined) {
         Object.assign(clean, { confirmationDate: today });
       } else if (statusChanging && ['ONBOARDING', 'PROBATION', 'EXTENDED_PROBATION'].includes(resultingStatus) && clean.confirmationDate === undefined) {

@@ -428,3 +428,34 @@ describe('half day deduction (company rule)', () => {
     expect(covered.lopDays).toBe(0);
   });
 });
+
+describe('computeAttendanceSummary incompleteDays', () => {
+  const dated = (date: string, status: AttendanceStatus) => ({ date, status, isLate: false, source: AttendanceSource.MANUAL }) as any;
+  const paidLeave = { startDate: '2026-04-10', endDate: '2026-04-10', isHalfDay: false, leaveType: { isPaid: true, salaryImpactPercent: 100 } } as any;
+
+  it('counts an Incomplete day that nothing pays for', () => {
+    const rows = [dated('2026-04-09', AttendanceStatus.PRESENT), dated('2026-04-10', AttendanceStatus.INCOMPLETE)];
+    const r = computeAttendanceSummary(rows, [], [], 4, 2026);
+    expect(r.incompleteDays).toBe(1);
+  });
+
+  it('does not count an Incomplete day that an approved paid leave covers (it is paid, so it is not paid as LOP)', () => {
+    const rows = [dated('2026-04-09', AttendanceStatus.PRESENT), dated('2026-04-10', AttendanceStatus.INCOMPLETE)];
+    const r = computeAttendanceSummary(rows, [paidLeave], [], 4, 2026);
+    expect(r.incompleteDays).toBe(0);
+  });
+});
+
+describe('workedDays', () => {
+  it('does not count a Present day that an approved leave covers', () => {
+    const rows = ['2026-11-02', '2026-11-03', '2026-11-04'].map((date) => ({ date, status: AttendanceStatus.PRESENT, isLate: false }));
+    const leaves = [
+      { startDate: '2026-11-02', endDate: '2026-11-03', isHalfDay: false, leaveType: { isPaid: true, salaryImpactPercent: 100 } },
+      { startDate: '2026-11-04', endDate: '2026-11-04', isHalfDay: true, leaveType: { isPaid: true, salaryImpactPercent: 100 } },
+    ];
+    const s = computeAttendanceSummary(rows as any, leaves as any, [], 11, 2026);
+    expect(s.presentDays).toBe(3);
+    expect(s.workedDays).toBe(0.5);
+    expect(s.paidLeaveDays).toBe(2.5);
+  });
+});
