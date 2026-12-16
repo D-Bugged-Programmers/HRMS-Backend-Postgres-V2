@@ -280,6 +280,20 @@ export class TaxSlabsService {
         `${declarations} employee tax declaration(s) use the ${existing.regime} regime for FY ${existing.financialYear}, so these slabs can't be deleted — set them inactive instead.`,
       );
     }
+    // Anyone without a declaration is taxed on the New regime, so its slabs are in use while such people are employed.
+    if (existing.regime === 'NEW') {
+      const [active, oldChoosers] = await Promise.all([
+        this.scopedPrisma.user.count({ where: { organizationId, isActive: true } }),
+        this.scopedPrisma.employeeTaxDeclaration.count({
+          where: { organizationId, financialYear: existing.financialYear, regimeChosen: 'OLD' },
+        }),
+      ]);
+      if (active - oldChoosers > 0) {
+        throw new ConflictException(
+          `${active - oldChoosers} active employee(s) are taxed on the NEW regime for FY ${existing.financialYear} (it is the default when no declaration is filed), so these slabs can't be deleted - set them inactive instead.`,
+        );
+      }
+    }
     await this.scopedPrisma.taxSlabConfig.deleteMany({
       where: { id, organizationId },
     });

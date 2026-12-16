@@ -343,13 +343,20 @@ describe('statutory config: deleting a version', () => {
     );
   });
 
-  it('the only version of a module can never be deleted', async () => {
+  it('the only version of a module cannot be deleted once it is in force', async () => {
     const { service } = build([
-      { module: 'PF', effectiveFrom: '2027-01-01', config: pf() },
+      { module: 'PF', effectiveFrom: '2025-04-01', config: pf() },
     ]);
     await expect(service.remove('PF', 'v1', 'org')).rejects.toThrow(
       /Cannot delete the only version/,
     );
+  });
+
+  it('a lone version that has not started yet can be cancelled', async () => {
+    const { service } = build([
+      { module: 'PF', effectiveFrom: '2099-01-01', config: pf() },
+    ]);
+    await expect(service.remove('PF', 'v1', 'org')).resolves.toBeDefined();
   });
 
   it('an unknown version is not found', async () => {

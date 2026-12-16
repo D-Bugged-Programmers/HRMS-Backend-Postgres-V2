@@ -41,11 +41,11 @@ const money = (n: number) => Math.round(n * 100) / 100;
 const amountOf = (lines: { code: string; amount: number }[] | undefined, ...codes: string[]) =>
   (lines ?? []).filter((l) => codes.includes(l.code)).reduce((s, l) => s + Number(l.amount || 0), 0);
 
-/** The month's regular pay: arrears, encashment and non-monthly variable pay are not part of it. */
+/** The month's regular pay: arrears, encashment, one-off CUSTOM_ lines added by hand and non-monthly variable pay are not part of it. */
 export const recurringGross = (m: MonthFigures) =>
   money(
     (m.earnings ?? [])
-      .filter((l) => l.code !== 'ARREARS' && l.code !== 'LEAVE_ENCASHMENT' && !l.cycleKey)
+      .filter((l) => l.code !== 'ARREARS' && l.code !== 'LEAVE_ENCASHMENT' && !l.code.startsWith('CUSTOM_') && !l.cycleKey)
       .reduce((s, l) => s + Number(l.amount || 0), 0),
   );
 

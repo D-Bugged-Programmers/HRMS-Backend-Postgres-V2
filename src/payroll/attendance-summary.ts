@@ -64,6 +64,9 @@ export interface AttendanceSummary {
   totalDaysInMonth: number;
   workingDays: number;
   presentDays: number;
+  // Days actually worked: Present days that no approved leave covers (a day with both a punch and a leave is a leave day, not
+  // also a worked day), so worked + leave + off days add up to the month. Absent on runs calculated before it was recorded.
+  workedDays?: number;
   paidLeaveDays: number;
   unpaidLeaveDays: number;
   halfDays: number;
@@ -176,10 +179,24 @@ export function computeAttendanceSummary(
   ).length;
 
   const presentDays = counts[AttendanceStatus.PRESENT];
+  // Present rows minus the part of each day an approved leave (other than on-duty) already covers.
+  const leaveCover = new Map<string, number>();
+  for (const leave of leaveRows) {
+    if ((leave.leaveType.rules as { countsAsPresent?: unknown } | null | undefined)?.countsAsPresent === true) continue;
+    const perDay = leave.isHalfDay ? 0.5 : 1;
+    for (const d of datesBetween(leave.startDate, leave.endDate)) {
+      leaveCover.set(d, Math.min(1, (leaveCover.get(d) ?? 0) + perDay));
+    }
+  }
+  let workedDays = 0;
+  for (const row of attendanceRows) {
+    if (row.status !== AttendanceStatus.PRESENT) continue;
+    workedDays += 1 - (row.date ? (leaveCover.get(row.date) ?? 0) : 0);
+  }
   const halfDays = counts[AttendanceStatus.HALF_DAY];
   const holidays = counts[AttendanceStatus.HOLIDAY];
   const weeklyOffs = counts[AttendanceStatus.WEEKLY_OFF];
-  const incompleteDays = counts[AttendanceStatus.INCOMPLETE];
+  let incompleteDays = counts[AttendanceStatus.INCOMPLETE];
   const monthPrefix = `${year}-${String(month).padStart(2, '0')}`;
   const dated =
     attendanceRows.length > 0 && attendanceRows.every((r) => r.date);
@@ -202,6 +219,19 @@ export function computeAttendanceSummary(
       presentDays + halfDays + holidays + weeklyOffs + paidLeaveDays,
     );
   }
+  // An Incomplete day that an approved paid leave already covers is paid, so it is not one of the days "paid as LOP":
+  // only count the Incomplete days that really went unpaid, or the payslip warns about a day that was paid.
+  if (dated && incompleteDays > 0) {
+    const dayPay = resolveDayPay(
+      attendanceRows as DatedAttendanceRowLike[],
+      leaveRows,
+      `${monthPrefix}-01`,
+      `${monthPrefix}-${String(totalDaysInMonth).padStart(2, '0')}`,
+    );
+    incompleteDays = attendanceRows.filter(
+      (r) => r.status === AttendanceStatus.INCOMPLETE && (dayPay.get(r.date as string) ?? 0) < 1,
+    ).length;
+  }
   const lopDays = Math.max(
     0,
     totalDaysInMonth - payableDays - unpaidLeaveDays - daysBeforeJoining,
@@ -212,6 +242,7 @@ export function computeAttendanceSummary(
     totalDaysInMonth,
     workingDays,
     presentDays,
+    workedDays: noise(workedDays),
     paidLeaveDays: noise(paidLeaveDays),
     unpaidLeaveDays: noise(unpaidLeaveDays),
     halfDays,

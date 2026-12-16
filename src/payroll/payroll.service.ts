@@ -1076,6 +1076,8 @@ export class PayrollService {
           if (!unpaidDates.has(d)) assumedDates.push(d);
         attendanceSummary.assumedPresentDates = assumedDates;
         attendanceSummary.presentDays += assumed;
+        if (attendanceSummary.workedDays !== undefined)
+          attendanceSummary.workedDays += assumed;
         attendanceSummary.payableDays = Math.min(
           attendanceSummary.totalDaysInMonth,
           attendanceSummary.payableDays + assumed,
@@ -1607,7 +1609,10 @@ export class PayrollService {
           (storedDeclaration.status === TaxDeclarationStatus.SUBMITTED &&
             !settingsRow.taxDeclarationRequiresVerification))
           ? storedDeclaration
-          : null;
+          : // Section 89 relief is entered by HR, not declared by the employee: it counts whatever state the declaration is in.
+            (storedDeclaration?.section89Relief ?? 0) > 0
+            ? { section89Relief: storedDeclaration!.section89Relief }
+            : null;
       const regime = storedDeclaration?.regimeChosen ?? TaxRegime.NEW;
       let taxSlabConfig = await this.scopedPrisma.taxSlabConfig.findFirst({
         where: { organizationId, financialYear, regime, isActive: true },
@@ -2701,21 +2706,32 @@ export class PayrollService {
       organizationId,
     );
     const { ytdTDS, ytdProfessionalTax } = ytdFigures;
-    const remaining = monthsRemainingInFY(
+    // A year that has already ended has no months left to project: its comparison is those 12 months only.
+    const currentFinancialYear = getFinancialYear(
       todayMonth,
       todayYear,
       settingsRow.financialYearStartMonth,
     );
+    const yearEnded = financialYear < currentFinancialYear;
+    const remaining = yearEnded
+      ? 0
+      : monthsRemainingInFY(
+          todayMonth,
+          todayYear,
+          settingsRow.financialYearStartMonth,
+        );
     // This is a what-if for the whole year, so months the system holds no pay for (they pre-date it) are taken at today's
     // monthly salary instead of being left out - otherwise someone who joined in April would see only the months from now on.
-    const missing = missingPastMonths({
-      joiningDate: employee.joiningDate,
-      fyStartYear: Number(financialYear.slice(0, 4)),
-      fyStartMonth: settingsRow.financialYearStartMonth,
-      currentMonth: todayMonth,
-      currentYear: todayYear,
-      monthsAlreadyCounted: ytdFigures.ytdMonths,
-    });
+    const missing = yearEnded
+      ? 0
+      : missingPastMonths({
+          joiningDate: employee.joiningDate,
+          fyStartYear: Number(financialYear.slice(0, 4)),
+          fyStartMonth: settingsRow.financialYearStartMonth,
+          currentMonth: todayMonth,
+          currentYear: todayYear,
+          monthsAlreadyCounted: ytdFigures.ytdMonths,
+        });
     const ytdMonths = ytdFigures.ytdMonths + missing;
     const ytdGross = ytdFigures.ytdGross + missing * figures.gross;
     const employmentMonths = Math.min(12, ytdMonths + remaining);
@@ -2758,11 +2774,21 @@ export class PayrollService {
           orderBy: { financialYear: 'desc' },
         }));
       if (!config) return null;
+      // An ended year is taxed on what it actually paid (the year to date): nothing is projected beyond its last month.
+      const fyEndYear = Number(financialYear.slice(0, 4)) + 1;
+      const fyLastMonth =
+        settingsRow.financialYearStartMonth === 1
+          ? 12
+          : settingsRow.financialYearStartMonth - 1;
       const t = calculateTax({
-        month: todayMonth,
-        year: todayYear,
-        currentMonthGross: figures.gross + variableAnnual,
-        recurringMonthlyGross: figures.gross,
+        month: yearEnded ? fyLastMonth : todayMonth,
+        year: yearEnded
+          ? settingsRow.financialYearStartMonth === 1
+            ? fyEndYear - 1
+            : fyEndYear
+          : todayYear,
+        currentMonthGross: yearEnded ? 0 : figures.gross + variableAnnual,
+        recurringMonthlyGross: yearEnded ? 0 : figures.gross,
         ytdGross,
         ytdTDS,
         employmentMonthsInFY: employmentMonths,
@@ -3100,7 +3126,11 @@ export class PayrollService {
       !dto.employeeId && dto.employeeIds?.length
         ? await this.scopedPrisma.user.findMany({
             // Named people already have a run for the month, so the standing excludeFromPayroll flag does not apply.
-            where: { id: { in: dto.employeeIds }, organizationId, isActive: true },
+            where: {
+              id: { in: dto.employeeIds },
+              organizationId,
+              isActive: true,
+            },
             orderBy: EMPLOYEE_ORDER_BY,
           })
         : await this.targetEmployees(
@@ -3128,7 +3158,14 @@ export class PayrollService {
     }[] = [];
 
     // Runs recalculated with the LOP / LWP / late days someone corrected by hand kept (said in the result).
-    const keptManualDays: { employeeId: string; name: string; code: string; lop?: number; lwp?: number; late?: number }[] = [];
+    const keptManualDays: {
+      employeeId: string;
+      name: string;
+      code: string;
+      lop?: number;
+      lwp?: number;
+      late?: number;
+    }[] = [];
 
     // One batched existence check instead of one findFirst per employee —
     // the per-employee calculatePayroll()/create/update below still has to
@@ -5114,7 +5151,11 @@ export class PayrollService {
       year: number;
       attendanceSummary: unknown;
     },
-    dto: { lopDaysOverride?: number; lwpDaysOverride?: number; latePenaltyDaysOverride?: number },
+    dto: {
+      lopDaysOverride?: number;
+      lwpDaysOverride?: number;
+      latePenaltyDaysOverride?: number;
+    },
     organizationId: string,
   ) {
     if (
@@ -5189,7 +5230,11 @@ export class PayrollService {
   // Earnings and deductions for corrected days, without saving anything.
   async previewAdjust(
     id: string,
-    dto: { lopDaysOverride?: number; lwpDaysOverride?: number; latePenaltyDaysOverride?: number },
+    dto: {
+      lopDaysOverride?: number;
+      lwpDaysOverride?: number;
+      latePenaltyDaysOverride?: number;
+    },
     actor: Actor,
     organizationId: string,
   ) {
@@ -5382,6 +5427,16 @@ export class PayrollService {
     const previousTaxable = new Map(
       baselineEarnings.map((e) => [e.code, e.taxable]),
     );
+    const baselineTaxableLines = baselineEarnings
+      .filter((e) => e.taxable !== false)
+      .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    const baselineTaxableGross =
+      recalculated?.taxableGross ??
+      Number(run.taxableGross ?? baselineTaxableLines);
+    const perquisiteKept = Math.max(
+      0,
+      roundTwo(baselineTaxableGross - baselineTaxableLines),
+    );
     const earnings: PayrollLineDto[] = dto.earnings
       ? dto.earnings.map((e) => {
           const taxable = e.taxable ?? previousTaxable.get(e.code);
@@ -5446,10 +5501,11 @@ export class PayrollService {
       earnings: earnings as unknown as Prisma.InputJsonValue,
       deductions: deductions as unknown as Prisma.InputJsonValue,
       grossSalary,
+      // Taxable but not paid out (a concessional-loan perquisite) is not an earning line: keep it in the tax base.
       taxableGross: roundTwo(
         earnings
           .filter((e) => e.taxable !== false)
-          .reduce((s, e) => s + Number(e.amount || 0), 0),
+          .reduce((s, e) => s + Number(e.amount || 0), 0) + perquisiteKept,
       ),
       totalDeductions,
       netPay,
@@ -6211,7 +6267,9 @@ export class PayrollService {
       );
     }
     if (run.status !== PayrollRunStatus.PAID) {
-      throw new BadRequestException('Only paid payroll can be marked as unpaid.');
+      throw new BadRequestException(
+        'Only paid payroll can be marked as unpaid.',
+      );
     }
     if ((dto.reason ?? '').trim().length < 5) {
       throw new BadRequestException(
@@ -6271,7 +6329,12 @@ export class PayrollService {
     for (const id of [...new Set(dto.ids)]) {
       try {
         done.push(
-          await this.markUnpaid(id, { reason: dto.reason }, actor, organizationId),
+          await this.markUnpaid(
+            id,
+            { reason: dto.reason },
+            actor,
+            organizationId,
+          ),
         );
       } catch (err) {
         const response = (err as { response?: { message?: string | string[] } })

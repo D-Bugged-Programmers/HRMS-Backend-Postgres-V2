@@ -1,4 +1,4 @@
-import { arrearLines, monthArrear } from './arrears-lines';
+import { arrearLines, monthArrear, recurringGross } from './arrears-lines';
 
 const month = (basic: number, pf: number, esi = 0) => ({
   earnings: [{ code: 'BASIC', amount: basic }],
@@ -38,5 +38,17 @@ describe('arrears lines', () => {
     expect(lines.deductions).toEqual([{ code: 'PF_ARREAR', name: 'PF on arrears', amount: 60 }]);
     expect(lines.tds).toBe(25);
     expect(arrearLines([]).earnings).toEqual([]);
+  });
+});
+
+describe('recurringGross', () => {
+  it('ignores one-off CUSTOM_ earnings, so they do not hide a revision difference', () => {
+    const paid = {
+      earnings: [
+        { code: 'BASIC', amount: 40000 },
+        { code: 'CUSTOM_BONUS', amount: 10000 },
+      ],
+    };
+    expect(recurringGross(paid)).toBe(40000);
   });
 });

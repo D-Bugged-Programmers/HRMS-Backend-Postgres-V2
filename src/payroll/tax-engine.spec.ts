@@ -915,3 +915,25 @@ describe('employer NPS from payroll is salary, then deducted (audit F-04)', () =
     );
   });
 });
+
+describe('professional tax under the old regime', () => {
+  it('is deducted from salary income even when the employee has no declaration', () => {
+    const taxSlabConfig = {
+      regime: TaxRegime.OLD,
+      ...getDefaultTaxSlabConfig(TaxRegime.OLD),
+    };
+    const base = {
+      month: 4,
+      year: 2026,
+      currentMonthGross: 100000,
+      ytdGross: 0,
+      ytdTDS: 0,
+      declaration: null,
+      taxSlabConfig,
+      financialYearStartMonth: 4,
+    };
+    const without = calculateTax(base);
+    const withPt = calculateTax({ ...base, professionalTaxAnnual: 2500 });
+    expect(without.taxableIncome - withPt.taxableIncome).toBe(2500);
+  });
+});

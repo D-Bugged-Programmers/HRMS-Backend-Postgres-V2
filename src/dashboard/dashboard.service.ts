@@ -2380,14 +2380,16 @@ export class DashboardService {
     const challanMissing = runCompanies.some(
       (r) => !challanCompanies.has(r.brandId),
     );
-    // TDS: due by the 7th. Shown from the 1st; once past, it stays (as overdue) until the challan is recorded.
+    // TDS: due by the 7th (March's deposit, paid in April, by 30 April). Shown from the 1st; once past, it stays (as overdue)
+    // until the challan is recorded.
     if (challanMissing) {
+      const tdsDay = m === 4 ? 30 : 7;
       out.push({
         key: 'TDS',
         label: 'TDS challan',
         period,
-        dueDate: dueDate(7),
-        daysAway: 7 - d,
+        dueDate: dueDate(tdsDay),
+        daysAway: tdsDay - d,
       });
     }
     // PF / ESI: due by the 15th. Shown for the week before it, and on the day.

@@ -370,7 +370,11 @@ export function calculateTax({
       (ageAtFYEnd ?? 0) >= 60 ? 50000 : 10000,
     );
     deductions.other = declaration.otherDeductions || 0;
-    // Section 16(iii): professional tax paid, deducted from salary income. Cannot exceed the salary itself.
+  }
+
+  // Section 16(iii): professional tax paid is deducted from salary income under the old regime, whether or not the
+  // employee has filed a declaration. Cannot exceed the salary itself.
+  if (regime === TaxRegime.OLD) {
     deductions.professionalTax = Math.min(
       Math.max(0, professionalTaxAnnual),
       Math.max(0, salaryIncome - deductions.standard),

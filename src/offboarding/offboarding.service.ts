@@ -509,7 +509,7 @@ export class OffboardingService {
         .map((a) => `${a.assetName}${a.assetTag ? ` (${a.assetTag})` : ''}`)
         .join(', ');
       throw new BadRequestException(
-        `Cannot mark assets as returned — ${open.length} asset(s) still allocated: ${list}. Mark them returned first, or record an assetOverrideNote.`,
+        `Cannot mark assets as returned — ${open.length} asset(s) still allocated: ${list}. Mark them returned first, or add a note explaining why they are not returned.`,
       );
     }
   }
