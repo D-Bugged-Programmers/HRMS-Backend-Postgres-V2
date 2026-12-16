@@ -22,6 +22,7 @@ import {
 import {
   EmployeeTaxDeclaration,
   NotificationCategory,
+  PayrollRunStatus,
   Prisma,
   Role,
   TaxDeclarationStatus,
@@ -163,6 +164,8 @@ export class TaxDeclarationsService {
         employeeId,
         financialYear,
         isFinalSettlement: false,
+        // An empty DRAFT created by clicking Draft is not payroll yet, so it must not use up the one regime change.
+        status: { not: PayrollRunStatus.DRAFT },
       },
     });
     return {
@@ -553,7 +556,18 @@ export class TaxDeclarationsService {
 
     // TDS follows the declaration (regime, deductions, HRA, relief): a payroll already calculated for this year, not yet
     // locked, used the old one and has to be recalculated before it is signed off.
-    await markPayrollStaleForFinancialYear(this.scopedPrisma, organizationId, dto.financialYear, { employeeId });
+    // Proof files never change the tax figure, so uploading or removing one alone must not send an approved run back.
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+    const taxFigureChanged =
+      !existing ||
+      Object.keys(data).some(
+        (k) =>
+          k !== 'proofs' &&
+          !same((existing as Record<string, unknown>)[k], (declaration as Record<string, unknown>)[k]),
+      );
+    if (taxFigureChanged) {
+      await markPayrollStaleForFinancialYear(this.scopedPrisma, organizationId, dto.financialYear, { employeeId });
+    }
     await this.auditLogService.log({
       actorId: actor.id,
       action: existing ? 'TAX_DECLARATION_UPDATED' : 'TAX_DECLARATION_CREATED',

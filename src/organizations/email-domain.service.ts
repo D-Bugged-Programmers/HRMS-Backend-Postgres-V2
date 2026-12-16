@@ -21,6 +21,11 @@ import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 const RECORD_PREFIX = '_hrms-verify';
 const VALUE_PREFIX = 'hrms-verify=';
 
+const FREE_MAIL_DOMAINS = new Set([
+  'gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.in', 'yahoo.co.in', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com',
+  'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com', 'rediffmail.com', 'zoho.com', 'gmx.com', 'mail.com',
+]);
+
 function extractDomain(email: string): string {
   const at = email.lastIndexOf('@');
   if (at < 1 || at === email.length - 1) {
@@ -102,6 +107,12 @@ export class EmailDomainService {
 
   async startVerification(organizationId: string, email: string) {
     const domain = extractDomain(email);
+    // A free-mail domain belongs to its provider, so its DNS can never carry this company's verification record.
+    if (FREE_MAIL_DOMAINS.has(domain)) {
+      throw new BadRequestException(
+        `${domain} is a free email service - you cannot add a DNS record there. Use an address on your company's own domain, e.g. hr@yourcompany.com.`,
+      );
+    }
     const token = randomBytes(16).toString('hex');
     await this.scopedPrisma.organization.updateMany({
       where: { id: organizationId },

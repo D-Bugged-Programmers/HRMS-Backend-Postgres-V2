@@ -362,7 +362,8 @@ export class StatutoryConfigService {
     const count = await this.scopedPrisma.statutoryConfigVersion.count({
       where: { organizationId, module },
     });
-    if (count <= 1) {
+    // A lone version that has not started yet can be cancelled: the module simply goes back to "not configured".
+    if (count <= 1 && row.effectiveFrom <= today) {
       throw new BadRequestException(
         'Cannot delete the only version for this module.',
       );
@@ -465,6 +466,7 @@ export class StatutoryConfigService {
     } catch (err) {
       throw new BadRequestException((err as Error).message);
     }
+    const today = localDateStr(await this.getOrgTimezone(organizationId));
     const enabled: StatutoryModule[] = [];
     const alreadyOn: StatutoryModule[] = [];
     for (const item of plan) {
@@ -473,7 +475,10 @@ export class StatutoryConfigService {
         orderBy: { effectiveFrom: 'desc' },
       });
       const latest = versions[0];
-      if (latest?.isEnabled) {
+      // Already on only if a switched-on version is in force from the chosen start date; one scheduled for later does not
+      // cover the months before it.
+      const scheduledLater = !!latest && latest.effectiveFrom > today && latest.effectiveFrom > dto.effectiveFrom;
+      if (latest?.isEnabled && !scheduledLater) {
         alreadyOn.push(item.module);
         continue;
       }

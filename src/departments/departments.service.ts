@@ -73,8 +73,15 @@ export class DepartmentsService {
       where: { organizationId, OR: [{ name: dto.name }, { code }] },
     });
     if (existing) {
+      // Say which one clashes, so the person knows which field to change.
+      const sameCode = existing.code === code;
+      const sameName = existing.name === dto.name;
       throw new ConflictException(
-        'A department with this name or code already exists.',
+        sameCode && sameName
+          ? `A department named "${dto.name}" with code "${code}" already exists.`
+          : sameCode
+            ? `The department code "${code}" is already used by "${existing.name}". Use a different code.`
+            : `A department named "${dto.name}" already exists. Use a different name.`,
       );
     }
 
