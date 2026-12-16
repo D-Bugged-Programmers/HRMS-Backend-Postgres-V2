@@ -20,6 +20,8 @@ import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { DocumentsService } from '../documents/documents.service';
 import { LettersService } from '../letters/letters.service';
 import { LeavesService } from '../leaves/leaves.service';
+import { CompOffService } from '../comp-offs/comp-off.service';
+import { LEAVE_TYPE_CODES } from '../common/reserved-codes';
 import { describeHolidayDates, detectIntents, groupHolidays, periodLabel, usefulPolicyHits, searchPolicies, suggestionsFor, tokenize, toTsQuery, type AskIntent, type PolicyHit } from './ask-hr-logic';
 import { isNoticePeriodQuestion, namedDisciplinaryLetter, noticeAnswer, type NoticeFacts } from './notice-period';
 import { formatDateDisplay } from '../payroll/format-date';
@@ -52,6 +54,7 @@ export class AskHrService {
     private readonly prisma: PrismaService,
     private readonly privacyAudit: PrivacyAuditService,
     private readonly leavesService: LeavesService,
+    private readonly compOffService: CompOffService,
   ) {}
 
   async ask(question: string, actor: Actor, organizationId: string): Promise<{ question: string; cards: AskHrCard[] }> {
@@ -174,8 +177,43 @@ export class AskHrService {
       label: leaveYear.label,
       start: leaveYear.start,
       end: leaveYear.end,
-      items: balances.map((r) => ({ leaveType: r.leaveType.name, available: round(r.available), used: round(r.availed), pending: round(r.pending) })),
+      items: [
+        ...balances.map((r) => ({ leaveType: r.leaveType.name, available: round(r.available), used: round(r.availed), pending: round(r.pending) })),
+        ...(await this.compOffItem(actor, organizationId, leaveYear)),
+      ],
     };
+  }
+
+  /** Comp Off has no yearly balance row, so the Leave screen's calculation leaves it out: its balance comes from the comp-off
+   *  days earned and not yet taken (as on the Comp Off screen). Used is the comp-off leave approved in this leave year; pending is the
+   *  comp-off leave applied for and not yet decided. Shown only when the company has Comp Off switched on and an active Comp Off type. */
+  private async compOffItem(actor: Actor, organizationId: string, leaveYear: { start?: string; end?: string }) {
+    if (!(await moduleEnabledFor(organizationId, 'module.feature_comp_off'))) return [];
+    const type = await this.scopedPrisma.leaveType.findFirst({
+      where: { organizationId, code: LEAVE_TYPE_CODES.COMPOFF, isActive: true },
+      select: { id: true, name: true },
+    });
+    if (!type) return [];
+    const [available, pending, used] = await Promise.all([
+      this.compOffService.available(actor.id, organizationId),
+      this.compOffService.pendingForEmployees([actor.id], organizationId),
+      this.scopedPrisma.leave.aggregate({
+        where: {
+          organizationId,
+          employeeId: actor.id,
+          leaveTypeId: type.id,
+          status: 'APPROVED',
+          ...(leaveYear.start && leaveYear.end ? { startDate: { gte: leaveYear.start, lte: leaveYear.end } } : {}),
+        },
+        _sum: { totalDays: true },
+      }),
+    ]);
+    return [{
+      leaveType: type.name,
+      available: round(available),
+      used: round(used._sum.totalDays ?? 0),
+      pending: round(pending.get(actor.id)?.leaveDays ?? 0),
+    }];
   }
 
   /** The caller's own last 6 final payslips (locked or paid - the same ones they can open); never anyone else's, whatever the role. */
