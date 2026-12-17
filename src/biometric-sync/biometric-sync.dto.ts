@@ -172,6 +172,44 @@ export class ActivateBiometricAgentDto {
 
 // ─── Sent by HR / Admin ───
 
+export class BiometricSourceColumnsDto {
+  @ApiProperty({ example: 'UserID' })
+  @Matches(SQL_NAME_PART)
+  userId!: string;
+
+  @ApiProperty({ example: 'EventDateTime' })
+  @Matches(SQL_NAME_PART)
+  eventDateTime!: string;
+
+  @ApiPropertyOptional({ example: 'DeviceID' })
+  @IsOptional()
+  @Matches(SQL_NAME_PART)
+  deviceId?: string;
+
+  @ApiPropertyOptional({ example: 'EntryExitType' })
+  @IsOptional()
+  @Matches(SQL_NAME_PART)
+  direction?: string;
+}
+
+/** cosec: one view with configurable columns. essl: eTimeTrackLite monthly DeviceLogs_M_YYYY tables (fixed columns). */
+export class BiometricSourceConfigDto {
+  @ApiProperty({ enum: ['cosec', 'essl'] })
+  @IsIn(['cosec', 'essl'])
+  type!: 'cosec' | 'essl';
+
+  @ApiPropertyOptional({ example: 'dbo.Mx_VEW_UserAttendanceEvents' })
+  @IsOptional()
+  @Matches(SQL_OBJECT_NAME)
+  view?: string;
+
+  @ApiPropertyOptional({ type: () => BiometricSourceColumnsDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => BiometricSourceColumnsDto)
+  columns?: BiometricSourceColumnsDto;
+}
+
 export class UpdateBiometricSyncSettingsDto {
   @ApiPropertyOptional()
   @IsOptional()
@@ -220,44 +258,6 @@ export class UpdateBiometricSyncSettingsDto {
   @IsOptional()
   @IsISO8601({ strict: true })
   resetSyncedThrough?: string;
-}
-
-export class BiometricSourceColumnsDto {
-  @ApiProperty({ example: 'UserID' })
-  @Matches(SQL_NAME_PART)
-  userId!: string;
-
-  @ApiProperty({ example: 'EventDateTime' })
-  @Matches(SQL_NAME_PART)
-  eventDateTime!: string;
-
-  @ApiPropertyOptional({ example: 'DeviceID' })
-  @IsOptional()
-  @Matches(SQL_NAME_PART)
-  deviceId?: string;
-
-  @ApiPropertyOptional({ example: 'EntryExitType' })
-  @IsOptional()
-  @Matches(SQL_NAME_PART)
-  direction?: string;
-}
-
-/** cosec: one view with configurable columns. essl: eTimeTrackLite monthly DeviceLogs_M_YYYY tables (fixed columns). */
-export class BiometricSourceConfigDto {
-  @ApiProperty({ enum: ['cosec', 'essl'] })
-  @IsIn(['cosec', 'essl'])
-  type!: 'cosec' | 'essl';
-
-  @ApiPropertyOptional({ example: 'dbo.Mx_VEW_UserAttendanceEvents' })
-  @IsOptional()
-  @Matches(SQL_OBJECT_NAME)
-  view?: string;
-
-  @ApiPropertyOptional({ type: () => BiometricSourceColumnsDto })
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => BiometricSourceColumnsDto)
-  columns?: BiometricSourceColumnsDto;
 }
 
 export class CreateBiometricMappingDto {
