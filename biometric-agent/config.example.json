@@ -1,0 +1,26 @@
+{
+  "apiBaseUrl": "https://api.your-domain.com",
+  "agentKey": "<from POST /biometric-sync/admin/agent-key>",
+  "sourceType": "cosec",
+  "cosec": {
+    "view": "dbo.Mx_VEW_UserAttendanceEvents",
+    "columns": {
+      "userId": "UserID",
+      "eventDateTime": "EventDateTime",
+      "deviceId": "DeviceID",
+      "direction": "EntryExitType"
+    }
+  },
+  "sql": {
+    "server": "localhost",
+    "port": 1433,
+    "database": "COSEC",
+    "user": "drect_readonly",
+    "password": "<read-only login password>",
+    "options": {
+      "encrypt": false,
+      "trustServerCertificate": true
+    }
+  }
+}
+
