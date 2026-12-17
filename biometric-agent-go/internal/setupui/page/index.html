@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drect HR Biometric Agent – Setup</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>Drect HR Biometric Agent</h1>
+    <p class="muted" id="sub">Setup</p>
+  </div>
+  <button id="finish" class="ghost">Finish and close</button>
+</header>
+<main>
+  <section id="summary" class="card hidden"></section>
+
+  <section class="card" id="step1">
+    <h2><span class="dot" id="dot1"></span>1. Connect to Drect HR</h2>
+    <div id="s1body"></div>
+  </section>
+
+  <section class="card" id="step2">
+    <h2><span class="dot" id="dot2"></span>2. SQL Server login</h2>
+    <p class="muted">The read-only login of the attendance database (COSEC). It is stored encrypted on this PC only.</p>
+    <form id="sqlForm" class="grid">
+      <label>Server (host or IP)<input name="server" required placeholder="localhost"></label>
+      <label>Named instance <span class="muted">(blank for default)</span><input name="instance" placeholder="SQLEXPRESS"></label>
+      <label>Port <span class="muted">(default instance only)</span><input name="port" type="number" min="1" max="65535" placeholder="1433"></label>
+      <label>Database<input name="database" required placeholder="COSEC"></label>
+      <label>User<input name="user" required placeholder="drect_readonly" autocomplete="off"></label>
+      <label>Password<input name="password" type="password" autocomplete="new-password" id="pw"></label>
+      <label class="check"><input type="checkbox" name="encrypt"> Encrypt the connection</label>
+      <label class="check"><input type="checkbox" name="trust" checked> Trust the server's certificate</label>
+      <div class="actions full"><button type="submit">Test and save</button><span class="msg" id="sqlMsg"></span></div>
+    </form>
+  </section>
+
+  <section class="card" id="step3">
+    <h2><span class="dot" id="dot3"></span>3. Attendance data</h2>
+    <p class="muted">Reads the attendance view's columns and a few rows and sends them to Drect HR, where the columns are matched in the Control Panel (company → Biometric).</p>
+    <div class="actions"><button id="discover">Read attendance data</button><span class="msg" id="discMsg"></span></div>
+    <div id="discBody"></div>
+  </section>
+
+  <section class="card" id="step4">
+    <h2><span class="dot" id="dot4"></span>4. Install and run</h2>
+    <p class="muted">Installs a Windows service that starts with the PC, catches up from the last sync date and then follows the schedule set in Drect HR.</p>
+    <div id="s4body"></div>
+    <div class="actions"><button id="runNow" class="secondary">Run a sync now</button><span class="msg" id="runMsg"></span></div>
+  </section>
+
+  <section id="closed" class="card hidden"><h2>Setup closed</h2><p>You can close this tab. Double-click DrectAgent.exe to open the setup again.</p></section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

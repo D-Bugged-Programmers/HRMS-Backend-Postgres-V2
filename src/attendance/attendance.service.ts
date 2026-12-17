@@ -30,6 +30,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
@@ -1876,6 +1877,98 @@ export class AttendanceService {
     );
 
     return { punch, attendance };
+  }
+
+  // Punches read from the client's biometric software (Matrix COSEC etc.) by the on-site sync agent, already matched to
+  // employees by BiometricSyncService. Same checks as a Face API punch, but one bad punch never fails the others: each
+  // gets its own outcome, and every touched day is recalculated once at the end instead of once per punch.
+  //   ok + punchId          a Punch was written, or an identical one (same employee, within the duplicate window) exists
+  //   ok: false + reason    refused for good (inactive employee, before joining, payroll locked ...)
+  async recordBiometricPunches(
+    organizationId: string,
+    items: { employeeId: string; punchTime: Date; rawPayload?: Record<string, unknown> }[],
+  ): Promise<({ ok: true; punchId: string } | { ok: false; reason: string })[]> {
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { isActive: true },
+    });
+    if (!org?.isActive) {
+      return items.map(() => ({ ok: false as const, reason: ORG_SUSPENDED_MESSAGE }));
+    }
+
+    const userIds = [...new Set(items.map((i) => i.employeeId))];
+    const users = new Map(
+      (
+        await this.scopedPrisma.user.findMany({
+          where: { organizationId, id: { in: userIds } },
+          select: { id: true, isActive: true, joiningDate: true, exitDate: true },
+        })
+      ).map((u) => [u.id, u]),
+    );
+    const shiftConfigs = new Map<string, ShiftConfig>();
+    const touchedDays = new Map<string, { employeeId: string; date: string }>();
+
+    const results: ({ ok: true; punchId: string } | { ok: false; reason: string })[] = [];
+    for (const item of items) {
+      try {
+        const user = users.get(item.employeeId);
+        if (!user) throw new NotFoundException('Employee not found.');
+        if (!user.isActive) {
+          throw new BadRequestException('This employee is inactive. Attendance cannot be added for an inactive employee.');
+        }
+        assertPunchTimeSane(item.punchTime);
+
+        let shiftConfig = shiftConfigs.get(user.id);
+        if (!shiftConfig) {
+          shiftConfig = await this.resolveEmployeeShiftConfig(user.id, organizationId);
+          shiftConfigs.set(user.id, shiftConfig);
+        }
+        const attendanceDate = resolveAttendanceDateForPunch(item.punchTime, shiftConfig);
+        if (attendanceDate < utcDateStrOf(user.joiningDate)) {
+          throw new BadRequestException(
+            `The date ${dmyText(attendanceDate)} is before this employee's joining date (${dmyText(utcDateStrOf(user.joiningDate))}).`,
+          );
+        }
+        if (!isEmployedOn(user.exitDate, attendanceDate)) {
+          throw new BadRequestException(
+            `The date ${dmyText(attendanceDate)} is after this employee's last working day (${dmyText(user.exitDate!)}).`,
+          );
+        }
+        await assertPayrollPeriodUnlocked(this.scopedPrisma, organizationId, user.id, attendanceDate);
+
+        // The same tap already arrived another way (the Face API, or an earlier sync): keep the one we have.
+        const duplicate = await this.findDuplicatePunch(organizationId, user.id, item.punchTime);
+        if (duplicate) {
+          results.push({ ok: true, punchId: duplicate.id });
+          continue;
+        }
+
+        const punch = await this.scopedPrisma.punch.create({
+          data: {
+            organizationId,
+            employeeId: user.id,
+            punchTime: item.punchTime,
+            source: PunchSource.BIOMETRIC,
+            rawPayload: item.rawPayload ? (item.rawPayload as Prisma.InputJsonValue) : Prisma.JsonNull,
+          },
+        });
+        touchedDays.set(`${user.id}|${attendanceDate}`, { employeeId: user.id, date: attendanceDate });
+        results.push({ ok: true, punchId: punch.id });
+      } catch (e) {
+        if (!(e instanceof HttpException)) throw e;
+        results.push({ ok: false, reason: e.message });
+      }
+    }
+
+    for (const { employeeId, date } of touchedDays.values()) {
+      try {
+        await this.recalculateAttendanceForDay(this.scopedPrisma, employeeId, date, organizationId);
+      } catch (e) {
+        // The punch is saved either way; the next punch or edit on that day recalculates it again.
+        this.logger.error(`Biometric sync: recalculating ${employeeId} on ${date} failed: ${(e as Error).message}`);
+      }
+    }
+    return results;
   }
 
   // Any existing punch from this employee within ±DUPLICATE_PUNCH_WINDOW_MS

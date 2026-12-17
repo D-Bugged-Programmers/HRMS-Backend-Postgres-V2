@@ -25,12 +25,14 @@ import { CcSupportService } from './cc-support.service';
 import { CcPlansController } from './cc-plans.controller';
 import { CcPlansService } from './cc-plans.service';
 import { CcPermissionGuard } from './cc-permission.guard';
+import { CcBiometricController } from './cc-biometric.controller';
+import { BiometricSyncModule } from '../biometric-sync/biometric-sync.module';
 
 // The Control Panel's API inside the HRMS backend: Super Admin sign-in and read-only customers/dashboard now; plans and billing follow.
 // JwtModule is registered without a secret on purpose - the Control Center signs with CC_JWT_SECRET, passed per call.
 @Module({
-  imports: [DiscoveryModule, JwtModule.register({}), NotificationsModule, AuthModule, AccountManagementModule],
-  controllers: [CcSmokeController, CcAuthController, CcCustomersController, CcPlansController, CcBillingController, CcSupportController, CcAnnouncementsFeedController, CcReportsController],
+  imports: [DiscoveryModule, JwtModule.register({}), NotificationsModule, AuthModule, AccountManagementModule, BiometricSyncModule],
+  controllers: [CcSmokeController, CcAuthController, CcCustomersController, CcPlansController, CcBillingController, CcSupportController, CcAnnouncementsFeedController, CcReportsController, CcBiometricController],
   providers: [CcSmokeService, CcAuthService, CcAuthGuard, CcCustomersService, CcPlansService, CcBillingService, CcSupportService, CcAutomationService, CcInsightsService, CcReportsService, CcPermissionGuard, { provide: APP_INTERCEPTOR, useClass: CcAuditInterceptor }],
   exports: [CcAuthService, CcAuthGuard],
 })

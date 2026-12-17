@@ -1,0 +1,3 @@
+dist/
+*.syso
+cmd/drect-agent/zz_apibase_gen.go
