@@ -1,6 +1,7 @@
 package source
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,31 @@ func TestCosecQuery(t *testing.T) {
 	}
 }
 
+func TestEsslColumns(t *testing.T) {
+	// No columns: the eTimeTrackLite defaults, quoted.
+	uid, at, dev, dir, err := esslColumns(&api.SourceConfig{Type: "essl"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid != "[UserId]" || at != "[LogDate]" || dev != "[DeviceId]" || dir != "[Direction]" {
+		t.Fatalf("defaults: %s %s %s %s", uid, at, dev, dir)
+	}
+	// Overrides, including a blank one that falls back to the default.
+	uid, at, dev, dir, err = esslColumns(&api.SourceConfig{Type: "essl", Columns: &api.Columns{
+		UserID: "EmpCode", EventDateTime: "PunchOn", DeviceID: "", Direction: "InOut",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uid != "[EmpCode]" || at != "[PunchOn]" || dev != "[DeviceId]" || dir != "[InOut]" {
+		t.Fatalf("overrides: %s %s %s %s", uid, at, dev, dir)
+	}
+	// An injection attempt is rejected.
+	if _, _, _, _, err := esslColumns(&api.SourceConfig{Type: "essl", Columns: &api.Columns{UserID: "a;drop"}}); err == nil {
+		t.Error("bad column name accepted")
+	}
+}
+
 func TestDSN(t *testing.T) {
 	d := DSN(&secure.SQL{Server: "10.0.0.5", Instance: "SQLEXPRESS", Database: "COSEC", User: "ro", Password: "p@ss/w:rd", TrustServerCertificate: true})
 	if !strings.HasPrefix(d, "sqlserver://ro:p%40ss%2Fw%3Ard@10.0.0.5/SQLEXPRESS?") || !strings.Contains(d, "database=COSEC") {
@@ -62,5 +88,22 @@ func TestDSN(t *testing.T) {
 	d = DSN(&secure.SQL{Server: "srv", Port: 1433, Database: "COSEC", User: "ro", Password: "x"})
 	if !strings.Contains(d, "@srv:1433?") {
 		t.Fatalf("dsn = %s", d)
+	}
+}
+
+func TestDSNWithoutTLS(t *testing.T) {
+	c := &secure.SQL{Server: "localhost", Port: 1433, Database: "COSEC", User: "ro", Password: "x"}
+	if d := dsn(c, true); !strings.Contains(d, "encrypt=disable") {
+		t.Fatalf("no-TLS DSN should disable encryption: %s", d)
+	}
+	if d := DSN(c); !strings.Contains(d, "encrypt=false") {
+		t.Fatalf("default DSN should keep login encryption: %s", d)
+	}
+	c.Encrypt = true
+	if d := dsn(c, true); !strings.Contains(d, "encrypt=true") {
+		t.Fatalf("Encrypt on must never fall back: %s", d)
+	}
+	if !isTLSError(errors.New("TLS Handshake failed: tls: server selected unsupported protocol version 301")) || isTLSError(errors.New("login failed for user")) {
+		t.Fatal("isTLSError misclassifies")
 	}
 }

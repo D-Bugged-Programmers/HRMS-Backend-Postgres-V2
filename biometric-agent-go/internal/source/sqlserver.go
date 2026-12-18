@@ -31,14 +31,21 @@ type Row struct {
 
 type Reader struct{ db *sql.DB }
 
-func DSN(c *secure.SQL) string {
+func DSN(c *secure.SQL) string { return dsn(c, false) }
+
+// dsn builds the connection string. With noTLS (and Encrypt off) no TLS is used at all, not even for the login:
+// old servers (SQL Server 2008/2008 R2 without the TLS 1.2 update) only speak TLS 1.0, which Go refuses.
+func dsn(c *secure.SQL, noTLS bool) string {
 	q := url.Values{}
 	q.Set("database", c.Database)
 	q.Set("app name", "drect-agent")
 	q.Set("dial timeout", "15")
-	if c.Encrypt {
+	switch {
+	case c.Encrypt:
 		q.Set("encrypt", "true")
-	} else {
+	case noTLS:
+		q.Set("encrypt", "disable")
+	default:
 		q.Set("encrypt", "false")
 	}
 	if c.TrustServerCertificate {
@@ -56,7 +63,19 @@ func DSN(c *secure.SQL) string {
 }
 
 func Open(ctx context.Context, c *secure.SQL) (*Reader, error) {
-	db, err := sql.Open("sqlserver", DSN(c))
+	db, err := ping(ctx, dsn(c, false))
+	if err != nil && !c.Encrypt && isTLSError(err) {
+		// The server cannot do a TLS handshake Go accepts (typically SQL Server 2008): connect without TLS.
+		db, err = ping(ctx, dsn(c, true))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cannot connect to SQL Server %s/%s: %w", c.Server, c.Database, err)
+	}
+	return &Reader{db: db}, nil
+}
+
+func ping(ctx context.Context, connStr string) (*sql.DB, error) {
+	db, err := sql.Open("sqlserver", connStr)
 	if err != nil {
 		return nil, err
 	}
@@ -66,9 +85,14 @@ func Open(ctx context.Context, c *secure.SQL) (*Reader, error) {
 	defer cancel()
 	if err := db.PingContext(pctx); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("cannot connect to SQL Server %s/%s: %w", c.Server, c.Database, err)
+		return nil, err
 	}
-	return &Reader{db: db}, nil
+	return db, nil
+}
+
+func isTLSError(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "tls") || strings.Contains(m, "handshake") || strings.Contains(m, "protocol version")
 }
 
 func (r *Reader) Close() error { return r.db.Close() }
@@ -115,6 +139,39 @@ func CosecQuery(src *api.SourceConfig) (string, error) {
 		` WHERE ` + at + ` >= @from AND ` + at + ` < @to ORDER BY ` + at, nil
 }
 
+// esslColumns resolves the four eSSL column names, each from src.Columns or the eTimeTrackLite default, and returns
+// them quoted and injection-safe (Ident).
+func esslColumns(src *api.SourceConfig) (uid, at, dev, dir string, err error) {
+	pick := func(override, def, what string) (string, error) {
+		name := def
+		if strings.TrimSpace(override) != "" {
+			name = strings.TrimSpace(override)
+		}
+		return Ident(name, what)
+	}
+	var cols *api.Columns
+	if src != nil {
+		cols = src.Columns
+	}
+	get := func(f func(*api.Columns) string) string {
+		if cols == nil {
+			return ""
+		}
+		return f(cols)
+	}
+	if uid, err = pick(get(func(c *api.Columns) string { return c.UserID }), "UserId", "column userId"); err != nil {
+		return
+	}
+	if at, err = pick(get(func(c *api.Columns) string { return c.EventDateTime }), "LogDate", "column eventDateTime"); err != nil {
+		return
+	}
+	if dev, err = pick(get(func(c *api.Columns) string { return c.DeviceID }), "DeviceId", "column deviceId"); err != nil {
+		return
+	}
+	dir, err = pick(get(func(c *api.Columns) string { return c.Direction }), "Direction", "column direction")
+	return
+}
+
 func scanRows(rows *sql.Rows, out []Row) ([]Row, int, error) {
 	defer rows.Close()
 	skipped := 0
@@ -152,7 +209,12 @@ func (r *Reader) Read(ctx context.Context, src *api.SourceConfig, from, to time.
 		}
 		return scanRows(rows, nil)
 	case "essl":
-		// eSSL eTimeTrackLite: one table per month, e.g. DeviceLogs_12_2026.
+		// eSSL eTimeTrackLite: one table per month, e.g. DeviceLogs_12_2026. Column names default to the standard
+		// eTimeTrackLite ones, but Drect HR may override any of them (checked by Ident).
+		uid, at, dev, dir, err := esslColumns(src)
+		if err != nil {
+			return nil, 0, err
+		}
 		var out []Row
 		skipped := 0
 		for m := time.Date(from.Year(), from.Month(), 1, 0, 0, 0, 0, time.UTC); m.Before(to); m = m.AddDate(0, 1, 0) {
@@ -164,8 +226,9 @@ func (r *Reader) Read(ctx context.Context, src *api.SourceConfig, from, to time.
 			if !id.Valid {
 				continue
 			}
-			rows, err := r.db.QueryContext(ctx, `SELECT CAST(UserId AS nvarchar(64)), LogDate, CAST(DeviceId AS nvarchar(64)),
-				CAST(Direction AS nvarchar(16)) FROM dbo.[`+table+`] WHERE LogDate >= @from AND LogDate < @to ORDER BY LogDate`, args...)
+			q := `SELECT CAST(` + uid + ` AS nvarchar(64)), ` + at + `, CAST(` + dev + ` AS nvarchar(64)), ` +
+				`CAST(` + dir + ` AS nvarchar(16)) FROM dbo.[` + table + `] WHERE ` + at + ` >= @from AND ` + at + ` < @to ORDER BY ` + at
+			rows, err := r.db.QueryContext(ctx, q, args...)
 			if err != nil {
 				return nil, 0, err
 			}

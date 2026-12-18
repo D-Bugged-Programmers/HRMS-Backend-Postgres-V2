@@ -72,8 +72,8 @@ function render() {
         el('div', {}, el('dt', {}, 'Synced up to'), el('dd', {}, c && c.syncedThrough ? fmt(c.syncedThrough) : 'Not yet')),
         el('div', {}, el('dt', {}, 'Next run'), el('dd', {}, c && c.nextRun ? fmt(c.nextRun) : '—')),
       ),
-      state.configError ? el('p', { class: 'msg bad' }, 'Cannot reach Drect HR: ' + state.configError) : null,
     );
+    if (state.configError) summary.append(el('p', { class: 'msg bad' }, 'Cannot reach Drect HR: ' + state.configError));
   } else {
     summary.classList.add('hidden');
   }

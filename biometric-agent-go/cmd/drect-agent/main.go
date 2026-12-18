@@ -41,10 +41,10 @@ var (
 
 const usage = `Drect HR biometric agent %s
 
-Double-click DrectAgent.exe to open the setup page in the browser (recommended).
+Double-click DrectAgent.exe to open the setup window (recommended).
 
 Commands (in a Command Prompt opened "as Administrator"), for support and scripting:
-  DrectAgent setup             open the setup page
+  DrectAgent setup             open the setup window
   DrectAgent activate <CODE>   connect this PC to Drect HR with the one-time code from the Admin
   DrectAgent setup-db          enter the local SQL Server login (read-only); it is stored encrypted
   DrectAgent check-db          show the attendance view's columns and test the mapping set in Drect HR
@@ -96,7 +96,7 @@ func main() {
 		}
 		return
 	}
-	// Double-clicked (no arguments): the setup page.
+	// Double-clicked (no arguments): the setup window.
 	cmd := "setup"
 	if len(os.Args) >= 2 {
 		cmd = strings.ToLower(os.Args[1])
@@ -416,15 +416,10 @@ func status(ctx context.Context) {
 	}
 }
 
-// runSetup serves the setup page on 127.0.0.1 and opens the browser. It ends on Finish, after 30 idle minutes, or
-// when this window is closed.
-func runSetup(ctx context.Context) {
+// setupDeps wires the setup (window or development page) to the real API, SQL Server and Windows service.
+func setupDeps() setupui.Deps {
 	if _, err := api.New(apiBase, "", version); err != nil {
 		fail("%v", err)
-	}
-	ln, err := setupui.Listen()
-	if err != nil {
-		fail("cannot start the setup page: %v", err)
 	}
 	setupui.NextRun = func(cron, tz string) *time.Time {
 		sched, err := agent.ParseSchedule(cron, tz)
@@ -434,7 +429,7 @@ func runSetup(ctx context.Context) {
 		t := sched.Next(time.Now())
 		return &t
 	}
-	srv := setupui.New(setupui.Deps{
+	return setupui.Deps{
 		Version:     version,
 		Machine:     machineName(),
 		SecretsPath: paths.SecretsFile(),
@@ -448,17 +443,5 @@ func runSetup(ctx context.Context) {
 			Status: winsvc.Status, Install: winsvc.Install, Start: winsvc.Start, Stop: winsvc.Stop, Uninstall: winsvc.Uninstall,
 		},
 		Logf: logf,
-	}, ln.Addr().String())
-	url := srv.StartURL()
-	fmt.Println("Drect HR Biometric Agent setup is open in your browser.")
-	fmt.Println("If it did not open, paste this address into the browser on this PC:")
-	fmt.Println("  " + url)
-	fmt.Println("Close this window when you are done.")
-	if err := setupui.OpenBrowser(url); err != nil {
-		logf("WARN could not open the browser: %v", err)
 	}
-	if err := srv.Serve(ctx, ln, 30*time.Minute); err != nil {
-		fail("%v", err)
-	}
-	fmt.Println("Setup closed.")
 }
