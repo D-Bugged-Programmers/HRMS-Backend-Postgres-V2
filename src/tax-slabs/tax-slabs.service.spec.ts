@@ -3,7 +3,7 @@ import { TaxSlabsService } from './tax-slabs.service';
 type Row = Record<string, any>;
 
 function build(
-  opts: { configs?: Row[]; declarations?: number; finalizedRun?: boolean } = {},
+  opts: { configs?: Row[]; declarations?: number; finalizedRun?: boolean; activeUsers?: number } = {},
 ) {
   const configs: Row[] = (opts.configs ?? []).map((c) => ({ ...c }));
   const audit: Row[] = [];
@@ -41,6 +41,7 @@ function build(
       findFirst: async () => (opts.finalizedRun ? { id: 'run' } : null),
     },
     employeeTaxDeclaration: { count: async () => opts.declarations ?? 0 },
+    user: { count: async () => opts.activeUsers ?? 0 },
   };
   const service = new TaxSlabsService(
     prisma as never,
@@ -203,6 +204,12 @@ describe('tax slabs: deleting', () => {
     await expect(service.remove('c1', 'org')).rejects.toThrow(
       /3 employee tax declaration\(s\) use the NEW regime for FY 2026-27/,
     );
+    expect(configs).toHaveLength(1);
+  });
+
+  it('the NEW regime slabs stay while employees without a declaration are taxed on them', async () => {
+    const { service, configs } = build({ configs: [existing()], activeUsers: 2 });
+    await expect(service.remove('c1', 'org')).rejects.toThrow(/2 active employee\(s\) are taxed on the NEW regime/);
     expect(configs).toHaveLength(1);
   });
 

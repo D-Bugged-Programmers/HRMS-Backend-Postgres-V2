@@ -5,6 +5,7 @@
     "test",
     "dist",
     "**/*spec.ts",
-    "**/testing/**"
+    "**/testing/**",
+    "biometric-agent"
   ]
 }

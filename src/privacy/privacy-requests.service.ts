@@ -569,7 +569,8 @@ export class PrivacyRequestsService {
         ...r,
         exportReady: !!exportFileKey,
         requester: byId.get(r.userId) ?? null,
-        overdue: OPEN_STATUSES.includes(r.status) && r.dueDate.getTime() < now,
+        // Same statuses as the summary count (countOverdue): an approved request is still open until it is completed.
+        overdue: [...OPEN_STATUSES, 'APPROVED' as DataRequestStatus].includes(r.status) && r.dueDate.getTime() < now,
       })),
     };
   }

@@ -50,6 +50,9 @@ import {
   taxYearOf,
 } from './tds-math';
 import { formatDateDisplay } from '../payroll/format-date';
+
+// An amount for a message, with the rupee sign and Indian digit grouping (56,841).
+const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 import { todayInOrgTz } from '../common/org-date';
 import { orgToday } from '../common/org-today';
 
@@ -456,12 +459,12 @@ export class TdsComplianceService {
       if (m.totalTds > 0 && m.challans.length === 0)
         checks.push({
           level: 'error',
-          message: `${m.monthLabel}: TDS of ${m.totalTds} deducted but no challan recorded (due ${formatDateDisplay(m.dueDate)}).`,
+          message: `${m.monthLabel}: TDS of ${rupees(m.totalTds)} deducted but no challan recorded (due ${formatDateDisplay(m.dueDate)}).`,
         });
       else if (m.shortfall > 0)
         checks.push({
           level: 'error',
-          message: `${m.monthLabel}: deposited ${m.deposited} is ${m.shortfall} short of ${m.totalTds} deducted.`,
+          message: `${m.monthLabel}: deposited ${rupees(m.deposited)} is ${rupees(m.shortfall)} short of ${rupees(m.totalTds)} deducted.`,
         });
       else if (m.status === 'EXCESS')
         checks.push({

@@ -5,9 +5,10 @@ import { DocumentsModule } from '../documents/documents.module';
 import { PrivacyModule } from '../privacy/privacy.module';
 import { LeavesModule } from '../leaves/leaves.module';
 import { LettersModule } from '../letters/letters.module';
+import { CompOffsModule } from '../comp-offs/comp-offs.module';
 
 @Module({
-  imports: [DocumentsModule, LettersModule, PrivacyModule, LeavesModule],
+  imports: [DocumentsModule, LettersModule, PrivacyModule, LeavesModule, CompOffsModule],
   controllers: [AskHrController],
   providers: [AskHrService],
 })

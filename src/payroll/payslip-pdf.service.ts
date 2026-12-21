@@ -1012,7 +1012,7 @@ export class PayslipPdfService {
       const attFields: [string, string | number][] = [
         ['Working Days', a.workingDays ?? '-'],
         // Paid leave is paid like a worked day, so it is counted with the present days.
-        ['Present Days (incl. paid leave)', a.presentDays == null ? '-' : Math.round((Number(a.presentDays) + Number(a.paidLeaveDays ?? 0)) * 100) / 100],
+        ['Present Days (incl. paid leave)', a.presentDays == null ? '-' : Math.round((Number(a.workedDays ?? a.presentDays) + Number(a.paidLeaveDays ?? 0)) * 100) / 100],
         ['Half Days', a.halfDays ?? '-'],
         ['Weekly Offs', a.weeklyOffs ?? '-'],
         ['Holidays', a.holidays ?? '-'],
