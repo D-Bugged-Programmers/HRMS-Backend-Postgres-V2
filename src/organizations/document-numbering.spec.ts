@@ -32,6 +32,14 @@ describe('formatDocumentNumber', () => {
     ).toBe('PS-DP-00002-202603-0002');
   });
 
+  it('writes the whole date in the chosen layout: {DD-MM-YYYY}, {YYYY-MM-DD}, {YYYY-DD-MM}, {DD/MM/YYYY}', () => {
+    const d = new Date(2026, 2, 5, 12);
+    expect(formatDocumentNumber('A-{DD-MM-YYYY}-{001}', 1, d)).toBe('A-05-03-2026-001');
+    expect(formatDocumentNumber('A-{YYYY-MM-DD}-{001}', 1, d)).toBe('A-2026-03-05-001');
+    expect(formatDocumentNumber('A-{YYYY-DD-MM}-{001}', 1, d)).toBe('A-2026-05-03-001');
+    expect(formatDocumentNumber('A-{DD/MM/YYYY}-{001}', 1, d)).toBe('A-05/03/2026-001');
+  });
+
   it('carries a cleaned employee name with {EMPNAME}, after the ID', () => {
     expect(
       formatDocumentNumber(

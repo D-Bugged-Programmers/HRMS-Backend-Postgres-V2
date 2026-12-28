@@ -54,6 +54,17 @@ describe('leave cancel rules', () => {
 import { adminCanCancelOthers } from './leave-cancel-rules';
 import { LeaveStatus as LS } from '@prisma/client';
 
+describe('an Admin cancelling their own leave', () => {
+  it('can while the leave is not over, but not once it has been taken in full', () => {
+    expect(ownerCancelOptions(approved, '2026-11-20', 0, true).canCancel).toBe(true);
+    expect(ownerCancelOptions(approved, '2026-11-26', 0, true).canCancel).toBe(false);
+    expect(ownerCancelOptions(approved, '2026-11-26', 0, true).canRequestCancel).toBe(false);
+  });
+  it('can still withdraw a request nobody has decided', () => {
+    expect(ownerCancelOptions({ ...approved, status: LeaveStatus.PENDING }, '2026-11-26', 0, true).canCancel).toBe(true);
+  });
+});
+
 describe('adminCanCancelOthers', () => {
   const leave = (status: LS, startDate: string, endDate = startDate) => ({ status, startDate, endDate });
   it('offers cancel for a waiting or approved leave that has not started', () => {

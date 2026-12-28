@@ -81,7 +81,9 @@ export function ownerCancelOptions(
     leave.status === LeaveStatus.PENDING ||
     leave.status === LeaveStatus.RETURNED ||
     leave.status === LeaveStatus.APPROVED;
-  const canCancel = canAlwaysCancel ? cancellable : ownerCanCancel(leave, today, windowDays, afterApprovalDays);
+  // Even an Admin cannot cancel their own approved leave once it has been taken in full: nothing is left to cancel.
+  const alreadyTaken = leave.status === LeaveStatus.APPROVED && leaveTaken(leave, today);
+  const canCancel = canAlwaysCancel ? cancellable && !alreadyTaken : ownerCanCancel(leave, today, windowDays, afterApprovalDays);
   return {
     canCancel,
     canRequestCancel:

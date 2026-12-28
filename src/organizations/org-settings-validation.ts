@@ -590,7 +590,7 @@ function validateAttendancePrefs(p: Record<string, unknown>) {
 }
 
 const NUMBERING_TOKENS =
-  /^(YYYYMM|DD_MM_YYYY|MM_YYYY|MONTH_YYYY|MON_YYYY|YYYY|MONTH|MON|MM|DD|EMPID|EMPNAME|FIRSTNAME|\d+)$/;
+  /^(YYYYMM|DD-MM-YYYY|YYYY-MM-DD|YYYY-DD-MM|DD\/MM\/YYYY|DD_MM_YYYY|MM_YYYY|MONTH_YYYY|MON_YYYY|YYYY|MONTH|MON|MM|DD|EMPID|EMPNAME|FIRSTNAME|\d+)$/;
 
 // The tokens that name the employee. A number without a running counter must carry one of them, since that is then what
 // tells two documents apart.
@@ -614,7 +614,7 @@ function validateDocumentNumbering(n: Record<string, unknown>) {
       const tokens = [...format.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]);
       if (tokens.some((t) => !NUMBERING_TOKENS.test(t))) {
         bad(
-          `${where}.format has an unknown {token}. Use {YYYY}, {MM}, {DD}, {MON} (Jan), {MONTH} (January), {YYYYMM}, {MM_YYYY}, {MON_YYYY}, {MONTH_YYYY}, {DD_MM_YYYY}, {EMPID}, {EMPNAME}, {FIRSTNAME} and one counter like {00001}.`,
+          `${where}.format has an unknown {token}. Use {YYYY}, {MM}, {DD}, {MON} (Jan), {MONTH} (January), {YYYYMM}, {MM_YYYY}, {MON_YYYY}, {MONTH_YYYY}, {DD_MM_YYYY}, {DD-MM-YYYY}, {YYYY-MM-DD}, {YYYY-DD-MM}, {DD/MM/YYYY}, {EMPID}, {EMPNAME}, {FIRSTNAME} and one counter like {00001}.`,
         );
       }
       // {EMPID} carries an employee's ID into a document number; the employee ID's own format cannot contain it.

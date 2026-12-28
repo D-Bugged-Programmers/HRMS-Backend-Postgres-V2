@@ -70,6 +70,10 @@ export function formatDocumentNumber(
   const dd = String(date.getDate()).padStart(2, '0');
   const monthName = MONTH_NAMES[date.getMonth()];
   return (format || '')
+    .replace(/\{DD-MM-YYYY\}/g, `${dd}-${mm}-${yyyy}`)
+    .replace(/\{YYYY-MM-DD\}/g, `${yyyy}-${mm}-${dd}`)
+    .replace(/\{YYYY-DD-MM\}/g, `${yyyy}-${dd}-${mm}`)
+    .replace(/\{DD\/MM\/YYYY\}/g, `${dd}/${mm}/${yyyy}`)
     .replace(/\{YYYYMM\}/g, `${yyyy}${mm}`)
     .replace(/\{MONTH_YYYY\}/g, `${monthName}_${yyyy}`)
     .replace(/\{MON_YYYY\}/g, `${monthName.slice(0, 3)}_${yyyy}`)

@@ -430,7 +430,7 @@ describe('half day deduction (company rule)', () => {
 });
 
 describe('computeAttendanceSummary incompleteDays', () => {
-  const dated = (date: string, status: AttendanceStatus) => ({ date, status, isLate: false, source: AttendanceSource.MANUAL }) as any;
+  const dated = (date: string, status: AttendanceStatus) => ({ date, status, isLate: false, source: AttendanceSource.REGULARIZED }) as any;
   const paidLeave = { startDate: '2026-04-10', endDate: '2026-04-10', isHalfDay: false, leaveType: { isPaid: true, salaryImpactPercent: 100 } } as any;
 
   it('counts an Incomplete day that nothing pays for', () => {

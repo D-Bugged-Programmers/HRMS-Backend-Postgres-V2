@@ -71,6 +71,7 @@ import {
   LeaveRules,
 } from './leave-rules';
 import { readStoredFile } from '../files/file-storage.config';
+import { signFileToken } from '../files/file-token';
 import {
   negativeBalanceRuleFor,
   splitForLossOfPay,
@@ -276,6 +277,14 @@ function isUnbalancedType(leaveType: LeaveType): boolean {
     leaveType.allocationType === AllocationType.UNLIMITED ||
     leaveType.allocationType === AllocationType.NONE
   );
+}
+
+// A leave's supporting document is stored as a durable key; every response that shows one carries a fresh signed link
+// instead, so the approvals table can open it (a bare key is not something a browser can open).
+function withSignedAttachment<T extends { organizationId: string; attachmentUrl?: string | null }>(leave: T): T {
+  const key = leave.attachmentUrl;
+  if (!key || /^https?:\/\//i.test(key) || key.startsWith('/')) return leave;
+  return { ...leave, attachmentUrl: `/files/${signFileToken(leave.organizationId, key)}` };
 }
 
 @Injectable()
@@ -602,7 +611,7 @@ export class LeavesService {
           skip: skip(query.page, query.limit),
           take: query.limit,
         })
-        ).map((l) => ({
+        ).map((row) => withSignedAttachment(row)).map((l) => ({
           ...l,
           ...(l.employeeId === actor.id
             ? ownerCancelOptions({ ...l, approvedOn: approvedOnOf(l, tz) }, today, windowDays, actor.role === Role.ADMIN, afterApprovalDays)
@@ -929,7 +938,7 @@ export class LeavesService {
       }),
     ]);
 
-    return { leaves, balances };
+    return { leaves: leaves.map((l) => withSignedAttachment(l)), balances };
   }
 
   async update(
@@ -1530,6 +1539,12 @@ export class LeavesService {
     // The owner cancels an approved leave directly only until it starts (plus the company's grace days); after that
     // they send a cancellation request instead; the company can also limit it to N days after approval. Only an Admin
     // cancels their own leave at any time (HR follows the same rules as everyone else for their own leave).
+    if (isSelf && leave.status === LeaveStatus.APPROVED) {
+      const tzOrg = await this.scopedPrisma.organization.findFirst({ where: { id: organizationId }, select: { timezone: true } });
+      if (leaveTaken(leave, todayInOrgTz(tzOrg?.timezone ?? 'Asia/Kolkata'))) {
+        throw new BadRequestException('This leave has already been taken in full, so it can no longer be cancelled.');
+      }
+    }
     if (isSelf && actor.role !== Role.ADMIN && leave.status === LeaveStatus.APPROVED) {
       const org = await this.scopedPrisma.organization.findFirst({
         where: { id: organizationId },
