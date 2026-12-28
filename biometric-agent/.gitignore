@@ -1,0 +1,5 @@
+node_modules/
+dist/
+logs/
+# Holds the agent key and the SQL password: never commit it.
+config.json

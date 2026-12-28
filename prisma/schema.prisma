@@ -303,6 +303,10 @@ model Organization {
   employeeTaxDeclarations          EmployeeTaxDeclaration[]
   taxSlabConfigs                   TaxSlabConfig[]
   punches                          Punch[]
+  biometricAgent                   BiometricAgent?
+  biometricDeviceMappings          BiometricDeviceMapping[]
+  biometricRawPunches              BiometricRawPunch[]
+  biometricSyncLogs                BiometricSyncLog[]
   attendances                      Attendance[]
   attendanceImportBatches          AttendanceImportBatch[]
   overtimeRecords                  OvertimeRecord[]
@@ -637,6 +641,7 @@ model User {
   createdStatutoryConfigVersions   StatutoryConfigVersion[]
   taxDeclarations                  EmployeeTaxDeclaration[]
   punches                          Punch[]
+  biometricDeviceMappings          BiometricDeviceMapping[]
   attendances                      Attendance[]
   uploadedAttendanceImportBatches  AttendanceImportBatch[]           @relation("AttendanceImportUploadedBy")
   validatedAttendanceImportBatches AttendanceImportBatch[]           @relation("AttendanceImportValidatedBy")
@@ -2217,6 +2222,8 @@ enum PunchSource {
   FACE_API
   EXCEL_IMPORT
   MANUAL
+  // Read from the client's own biometric software database (e.g. Matrix COSEC) by the on-site sync agent.
+  BIOMETRIC
 }
 
 enum AttendanceStatus {
@@ -2297,6 +2304,122 @@ model Punch {
 
   @@index([organizationId, employeeId, punchTime])
   @@map("punches")
+}
+
+// ─── Biometric sync (Case B: an agent on the client's server pushes punches to us) ───
+// The agent reads the client's biometric database (Matrix COSEC: dbo.Mx_VEW_UserAttendanceEvents) and posts
+// what it finds to /biometric-sync/*. Punches land in BiometricRawPunch first, then become Punch rows
+// (source BIOMETRIC) once the device user is matched to an employee.
+
+enum BiometricPunchStatus {
+  PENDING // received, not yet turned into a Punch
+  PROCESSED // a Punch was written (or an identical one already existed)
+  UNMAPPED // the device user is not matched to any employee yet; kept until a mapping is added
+  REJECTED // matched, but refused (inactive employee, before joining, payroll locked ...); see `reason`
+}
+
+enum BiometricSyncStatus {
+  SUCCESS
+  FAILED
+}
+
+// One per organization: the agent's key and the schedule HR edits. The agent reads it through GET /biometric-sync/config,
+// so changing the time or turning sync off needs nothing done on the client's machine. Times are in the org's timezone.
+model BiometricAgent {
+  id             String       @id @default(uuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  // The key is "<keyPrefix>.<secret>": the prefix finds the row, only the secret's SHA-256 is stored.
+  keyPrefix    String  @unique
+  keyHash      String
+  enabled      Boolean @default(true)
+  // 5-field cron in the org's timezone. Default: 10:00, 14:00 and 19:00 every day.
+  scheduleCron String  @default("0 10,14,19 * * *")
+  // Each run re-sends this many days, so punches the device uploads late are still caught.
+  lookbackDays Int     @default(3)
+
+  // Watermark: the end of the last fully successful sync window. The agent reads from (syncedThrough - lookbackDays)
+  // to now, so days the PC was off are caught up. Null until the first successful run.
+  syncedThrough       DateTime?
+  // With no watermark yet, the first run reads this many days back.
+  initialBackfillDays Int       @default(7)
+  // Where the agent reads punches: { type: "cosec"|"essl", view?, columns? }. Kept here, not on the client PC.
+  sourceConfig        Json?
+  // Public IPs the agent may call from (empty = any). A stolen key is useless from anywhere else.
+  allowedIps          String[]  @default([])
+
+  // One-time activation code (only its SHA-256), exchanged by the agent for a new key. Cleared once used.
+  activationCodeHash    String?   @unique
+  activationExpiresAt   DateTime?
+  activationCreatedById String?
+  lastRunMachine        String?
+  // What the agent found on the client PC (view columns, types, a few rows), shown in the Control Panel so the
+  // column mapping (sourceConfig) can be picked from a list. Informational only: it never changes what is read.
+  discoveredSource      Json?
+  discoveredAt          DateTime?
+
+  agentVersion   String?
+  lastSeenAt     DateTime?
+  lastSyncAt     DateTime?
+  lastSyncStatus BiometricSyncStatus?
+  lastSyncError  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("biometric_agents")
+}
+
+// The user id on the biometric device (COSEC UserID) -> our employee. Only needed when it differs from the employee's
+// code (User.employeeId): a device user id equal to an employee code is matched without a mapping.
+model BiometricDeviceMapping {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  deviceUserId   String
+  employeeId     String
+  employee       User         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, deviceUserId])
+  @@index([organizationId, employeeId])
+  @@map("biometric_device_mappings")
+}
+
+// Punches exactly as the agent sent them. The unique key makes re-sending the same days harmless.
+model BiometricRawPunch {
+  id             String               @id @default(uuid())
+  organizationId String
+  organization   Organization         @relation(fields: [organizationId], references: [id])
+  deviceUserId   String
+  deviceId       String               @default("")
+  direction      String?
+  punchTime      DateTime // UTC; the agent converts from the device's local wall-clock time
+  status         BiometricPunchStatus @default(PENDING)
+  reason         String?
+  punchId        String? // the Punch row written for it
+  receivedAt     DateTime             @default(now())
+  processedAt    DateTime?
+
+  @@unique([organizationId, deviceUserId, deviceId, punchTime])
+  @@index([organizationId, status])
+  @@map("biometric_raw_punches")
+}
+
+model BiometricSyncLog {
+  id             String              @id @default(uuid())
+  organizationId String
+  organization   Organization        @relation(fields: [organizationId], references: [id])
+  status         BiometricSyncStatus
+  fetched        Int                 @default(0)
+  inserted       Int                 @default(0)
+  durationMs     Int?
+  error          String?
+  createdAt      DateTime            @default(now())
+
+  @@index([organizationId, createdAt])
+  @@map("biometric_sync_logs")
 }
 
 // One row per employee per day, derived/recomputed from that day's Punch

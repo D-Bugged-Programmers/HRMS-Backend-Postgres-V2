@@ -2,7 +2,7 @@
 // Responsibilities: tell whether a code fits a format, and which number it carries (so a series can continue after it).
 // Important: a code must fit the format exactly - the same prefix and at least as many digits as the format has; no extra text.
 
-const DATE_TOKEN_RE = /\{(YYYYMM|MONTH_YYYY|MON_YYYY|MONTH|MON|DD_MM_YYYY|MM_YYYY|YYYY|MM|DD|EMPID|EMPNAME|FIRSTNAME)\}/;
+const DATE_TOKEN_RE = /\{(YYYYMM|MONTH_YYYY|MON_YYYY|MONTH|MON|DD_MM_YYYY|DD-MM-YYYY|YYYY-MM-DD|YYYY-DD-MM|DD\/MM\/YYYY|MM_YYYY|YYYY|MM|DD|EMPID|EMPNAME|FIRSTNAME)\}/;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

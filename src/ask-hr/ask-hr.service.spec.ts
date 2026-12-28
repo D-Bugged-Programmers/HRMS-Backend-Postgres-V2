@@ -9,10 +9,10 @@ const actor = (role: string) => ({ id: 'u1', organizationId: 'o1', role, departm
 function build() {
   const db: any = {
     organization: { findFirst: jest.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }) },
-    leaveType: { findMany: jest.fn().mockResolvedValue([]) },
+    leaveType: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
     holiday: { findMany: jest.fn().mockResolvedValue([]) },
     leaveBalance: { findMany: jest.fn().mockResolvedValue([]) },
-    leave: { findMany: jest.fn().mockResolvedValue([]) },
+    leave: { findMany: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { totalDays: null } }) },
     payrollRun: { findMany: jest.fn().mockResolvedValue([]) },
     resignation: { findFirst: jest.fn().mockResolvedValue(null) },
     policyDocument: { updateMany: jest.fn() },
@@ -25,7 +25,8 @@ function build() {
   const letters: any = { listForEmployee: jest.fn().mockResolvedValue([]) };
   const audit: any = { log: jest.fn().mockResolvedValue(undefined) };
   const leaves: any = { getBalance: jest.fn().mockResolvedValue({ balances: [], leaveYear: { year: 2026 } }) };
-  return { svc: new AskHrService(db, docs, letters, prisma, audit, leaves), db, prisma, docs, audit, leaves };
+  const compOff: any = { available: jest.fn().mockResolvedValue(0), pendingForEmployees: jest.fn().mockResolvedValue(new Map()) };
+  return { svc: new AskHrService(db, docs, letters, prisma, audit, leaves, compOff), db, prisma, docs, audit, leaves, compOff };
 }
 
 describe('AskHrService', () => {
@@ -151,5 +152,22 @@ describe('AskHrService', () => {
     leaves.getBalance.mockResolvedValue({ leaveYear: { year: 2026, label: '2026-27', start: '2026-04-01', end: '2027-03-31' }, balances: [] });
     const r = await svc.ask('how many leaves do I have left', actor('EMPLOYEE'), 'o1');
     expect(r.cards.find((c) => c.kind === 'balance')).toMatchObject({ year: 2026, label: '2026-27', start: '2026-04-01', end: '2027-03-31' });
+  });
+
+  it('lists the Comp Off balance with the other leave balances', async () => {
+    const { svc, db, leaves, compOff } = build();
+    leaves.getBalance.mockResolvedValue({ leaveYear: { year: 2026, start: '2026-04-01', end: '2027-03-31' }, balances: [{ leaveType: { name: 'Casual Leave' }, available: 5, availed: 1, pending: 0 }] });
+    db.leaveType.findFirst.mockResolvedValue({ id: 'lt-co', name: 'Comp Off' });
+    db.leave.aggregate.mockResolvedValue({ _sum: { totalDays: 1.5 } });
+    compOff.available.mockResolvedValue(2);
+    compOff.pendingForEmployees.mockResolvedValue(new Map([['u1', { requests: 0, leaveDays: 0.5 }]]));
+    const r = await svc.ask('leave balance', actor('EMPLOYEE'), 'o1');
+    const card = r.cards.find((c) => c.kind === 'balance') as any;
+    expect(card.items).toEqual([
+      { leaveType: 'Casual Leave', available: 5, used: 1, pending: 0 },
+      { leaveType: 'Comp Off', available: 2, used: 1.5, pending: 0.5 },
+    ]);
+    expect(compOff.available).toHaveBeenCalledWith('u1', 'o1');
+    expect(db.leave.aggregate.mock.calls[0][0].where).toMatchObject({ employeeId: 'u1', leaveTypeId: 'lt-co', status: 'APPROVED', startDate: { gte: '2026-04-01', lte: '2027-03-31' } });
   });
 });

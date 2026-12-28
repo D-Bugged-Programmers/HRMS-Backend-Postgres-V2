@@ -1,0 +1,27 @@
+{
+  "name": "drect-biometric-agent",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Reads biometric attendance (Matrix COSEC) from the client's local SQL Server and pushes it to Drect HR.",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "sync-now": "node dist/index.js --run-now",
+    "check-db": "node dist/index.js --check-db"
+  },
+  "dependencies": {
+    "croner": "^9.0.0",
+    "luxon": "^3.5.0",
+    "mssql": "^11.0.1"
+  },
+  "devDependencies": {
+    "@types/luxon": "^3.4.2",
+    "@types/mssql": "^9.1.5",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

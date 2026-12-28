@@ -41,6 +41,7 @@ import { StatutoryConfigModule } from './statutory-config/statutory-config.modul
 import { TaxSlabsModule } from './tax-slabs/tax-slabs.module';
 import { TaxDeclarationsModule } from './tax-declarations/tax-declarations.module';
 import { AttendanceModule } from './attendance/attendance.module';
+import { BiometricSyncModule } from './biometric-sync/biometric-sync.module';
 import { OvertimeModule } from './overtime/overtime.module';
 import { FieldTrackingModule } from './field-tracking/field-tracking.module';
 import { PerformanceRatingsModule } from './performance-ratings/performance-ratings.module';
@@ -153,6 +154,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
     TaxSlabsModule,
     TaxDeclarationsModule,
     AttendanceModule,
+    BiometricSyncModule,
     OvertimeModule,
     FieldTrackingModule,
     PerformanceRatingsModule,

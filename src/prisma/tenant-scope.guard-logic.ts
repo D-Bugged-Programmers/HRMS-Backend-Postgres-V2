@@ -104,6 +104,12 @@ export const TENANT_SCOPED_MODELS = new Set([
   'DataSharingRecord',
   'BreachIncident',
   'PrivacyAuditLog',
+  // Biometric sync. BiometricAgent is read through the unscoped PrismaService: the agent's key finds it before the
+  // organization is known, and admin calls address it by its unique organizationId.
+  'BiometricAgent',
+  'BiometricDeviceMapping',
+  'BiometricRawPunch',
+  'BiometricSyncLog',
 ]);
 
 // Operations whose `where` accepts arbitrary filters (so organizationId
