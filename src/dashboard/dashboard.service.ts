@@ -988,14 +988,15 @@ export class DashboardService {
         gate(off, 'module.overtime', async () => this.scopedPrisma.overtimeRecord.count({ where: where.overtime }), 0),
         gate(off, 'module.feature_comp_off', async () => this.scopedPrisma.compOff.count({ where: where.compOffs }), 0),
       ]);
-    const [reimbursements, loans, encashments, resignations] = isHr
+    // A manager sees the pending expense claims of their own team too (the Approvals tab lists them); only Admin / HR decide them.
+    const reimbursements = await gate(off, 'module.loans_reimbursements', async () => this.scopedPrisma.reimbursement.count({ where: where.reimbursements }), 0);
+    const [loans, encashments, resignations] = isHr
       ? await Promise.all([
-          gate(off, 'module.loans_reimbursements', async () => this.scopedPrisma.reimbursement.count({ where: where.reimbursements }), 0),
           gate(off, 'module.loans_reimbursements', async () => this.scopedPrisma.loan.count({ where: where.loans }), 0),
           gate(off, 'module.leave', async () => this.scopedPrisma.leaveEncashment.count({ where: where.encashments }), 0),
           gate(off, 'module.offboarding', async () => this.scopedPrisma.resignation.count({ where: where.resignations }), 0),
         ])
-      : [0, 0, 0, 0];
+      : [0, 0, 0];
     // A switched-off module has nothing to approve: its queries above were skipped, so its counts read 0 (and the
     // sidebar badges hide too).
     const counts = {
@@ -1307,7 +1308,7 @@ export class DashboardService {
       this.scopedPrisma,
       organizationId,
     );
-    const reimbursements = includeHrQueues && !off.has('module.loans_reimbursements')
+    const reimbursements = !off.has('module.loans_reimbursements')
       ? await this.scopedPrisma.reimbursement.findMany({
           where: where.reimbursements,
           include: { employee: employeeSelect },

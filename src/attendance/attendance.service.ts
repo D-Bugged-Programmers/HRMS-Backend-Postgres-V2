@@ -5756,7 +5756,7 @@ export class AttendanceService {
       const outRaw = asString(row.outTime).trim();
       const mark = importMark(row.status);
       if (mark === null) {
-        failed.push({ row: rowNum, error: 'status must be Present, Half day or Absent (or empty)' });
+        failed.push({ row: rowNum, error: 'status must be Absent (or empty)' });
         return;
       }
       if (mark === 'ABSENT' && (inRaw || outRaw)) {
@@ -6269,8 +6269,10 @@ export class AttendanceService {
           return;
         }
 
-        // A row with a status is the same as HR marking that day by hand.
-        const mark = importMark(row.status);
+        // An Absent row is the same as HR marking that day by hand. "Present" is not forced: the day is worked out from the
+        // in and out times like any other punch, so a half-day's hours show as a Half Day.
+        const markRaw = importMark(row.status);
+        const mark = markRaw === 'PRESENT' ? '' : markRaw;
         if (mark) {
           const markedSkip = await this.applyImportMark(mark, row, empId, date, organizationId, actorId, importZone);
           if (markedSkip) {

@@ -530,6 +530,26 @@ describe('the employee and employer share of PF and ESI for a saved structure', 
     const emp = employeeContributionLinesForStructure({ components: components(), settings: ptSettings, rows: p.lines });
     expect(emp.find((l) => l.code === 'PT')?.amount).toBeGreaterThan(0);
   });
+  it('Professional Tax follows the employee gender: a woman earning 22,000 in Maharashtra pays none, a man pays 200', () => {
+    const base = applyStatutoryOverrides(defaultSettings({ pfEnabled: true, esiEnabled: true, ptEnabled: true }) as never, {});
+    const settingsWithLadders = {
+      ...base,
+      ptSlabs: [{ upTo: 7500, amount: 0 }, { upTo: 10000, amount: 175 }, { upTo: null, amount: 200, februaryAmount: 300 }],
+      ptWomenSlabs: [{ upTo: 25000, amount: 0 }, { upTo: null, amount: 200, februaryAmount: 300 }],
+      ptStateRates: [],
+    } as never;
+    const rows = [
+      { componentCode: 'BASIC', valueType: 'FIXED', fixedAmount: 11000, amountBasis: 'MONTHLY', isEnabled: true },
+      { componentCode: 'HRA', valueType: 'FIXED', fixedAmount: 5500, amountBasis: 'MONTHLY', isEnabled: true },
+      { componentCode: 'SPECIAL_ALLOWANCE', valueType: 'FIXED', fixedAmount: 5500, amountBasis: 'MONTHLY', isEnabled: true },
+    ] as never;
+    const ptFor = (gender: string | null) =>
+      employeeContributionLinesForStructure({ components: components(), settings: settingsWithLadders, rows, profile: { state: 'Maharashtra', gender } }).find((l) => l.code === 'PT')?.amount ?? 0;
+    expect(ptFor('MALE')).toBe(200);
+    expect(ptFor('FEMALE')).toBe(0);
+    // No gender on the profile: the general ladder applies.
+    expect(ptFor(null)).toBe(200);
+  });
   it('PF follows an allowance switched on as counting towards PF wages', () => {
     const rows = [
       { componentCode: 'BASIC', valueType: 'FIXED', fixedAmount: 14100, amountBasis: 'MONTHLY', isEnabled: true },

@@ -62,8 +62,8 @@ export const SALARY_COMPONENT_DEFAULTS: SalaryComponentDefault[] = [
   {
     name: 'Fixed Allowance',
     code: 'SPECIAL_ALLOWANCE',
-    // Left out of the ESI wages (only Basic, DA and a retaining allowance always count); switch it off on the component to count it.
-    excludedFromEsiWages: true,
+    // Counts towards the PF and ESI wages (Basic + Fixed Allowance); switch it on per company to leave it out of ESI.
+    excludedFromEsiWages: false,
     type: SalaryComponentType.EARNING,
     calcType: CalcType.FIXED,
     displayOrder: 4,

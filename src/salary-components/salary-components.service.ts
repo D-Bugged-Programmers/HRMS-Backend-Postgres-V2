@@ -38,7 +38,9 @@ import {
 import { AuditLogService } from '../audit-log/audit-log.service';
 
 // Earnings that count towards the PF and ESI wages from the start (the others are switched on per component).
-const CORE_WAGE_CODES = new Set(['BASIC', 'DA', 'MISCELLANEOUS_ALLOWANCE']);
+// The Fixed Allowance is part of the PF and ESI wages from the start (Basic + Fixed Allowance), so a new company's
+// employer PF / ESI match what the Salary Builder works out.
+const CORE_WAGE_CODES = new Set(['BASIC', 'DA', 'MISCELLANEOUS_ALLOWANCE', 'SPECIAL_ALLOWANCE']);
 
 function slugify(name: string): string {
   return name

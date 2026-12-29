@@ -58,6 +58,25 @@ const MONTH_NAMES = [
   'December',
 ];
 
+// A date token written by the user: any mix of DD, MM, YYYY, YY, MON (Jan) and MONTH (January) with - / . _ or space
+// between them, e.g. {DD-MM-YY}, {MM.DD.YYYY}, {YYYY/MM/DD}, {DDMMYYYY}. Kept in sync with the frontend copy.
+export const DATE_PATTERN_TOKEN = /^(?:(?:MONTH|MON|YYYY|YY|MM|DD)[-/._ ]?)+$/;
+
+export function dateTokenText(token: string, date: Date = new Date()): string | null {
+  if (!DATE_PATTERN_TOKEN.test(token)) return null;
+  const yyyy = String(date.getFullYear());
+  const monthName = MONTH_NAMES[date.getMonth()];
+  const parts: Record<string, string> = {
+    MONTH: monthName,
+    MON: monthName.slice(0, 3),
+    YYYY: yyyy,
+    YY: yyyy.slice(2),
+    MM: String(date.getMonth() + 1).padStart(2, '0'),
+    DD: String(date.getDate()).padStart(2, '0'),
+  };
+  return token.replace(/MONTH|MON|YYYY|YY|MM|DD/g, (m) => parts[m]);
+}
+
 export function formatDocumentNumber(
   format: string,
   counterValue: number,
@@ -87,6 +106,7 @@ export function formatDocumentNumber(
     .replace(/\{EMPID\}/g, employeeCode ?? '')
     .replace(/\{EMPNAME\}/g, documentNameToken(employeeName))
     .replace(/\{FIRSTNAME\}/g, documentFirstNameToken(employeeName))
+    .replace(/\{([A-Za-z][A-Za-z\-/._ ]*)\}/g, (match, token: string) => dateTokenText(token, date) ?? match)
     .replace(/\{(\d+)\}/g, (_match, digits: string) =>
       String(counterValue).padStart(digits.length, '0'),
     );

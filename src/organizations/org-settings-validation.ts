@@ -14,6 +14,7 @@ import { SUPPORTED_STATES, isSupportedState } from '../common/indian-states';
 import { NEGATIVE_BALANCE_MODES } from './org-leave-switches';
 import { sanitizeRuleSetPolicy } from '../overtime/overtime-rule-sets';
 import { BODY_FONTS, HEADING_FONTS, isBodyFont, isHeadingFont } from './brand-fonts';
+import { DATE_PATTERN_TOKEN } from './document-numbering';
 
 // Number of Setup Wizard steps (frontend/src/components/organization/
 // steps.js ORG_STEPS) — setupStep is 1-based and the wizard clamps it to
@@ -612,9 +613,9 @@ function validateDocumentNumbering(n: Record<string, unknown>) {
       // Every {token} must be a known one, and exactly one must be the running counter ({00001}) - without it every
       // document would get the same number.
       const tokens = [...format.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]);
-      if (tokens.some((t) => !NUMBERING_TOKENS.test(t))) {
+      if (tokens.some((t) => !NUMBERING_TOKENS.test(t) && !DATE_PATTERN_TOKEN.test(t))) {
         bad(
-          `${where}.format has an unknown {token}. Use {YYYY}, {MM}, {DD}, {MON} (Jan), {MONTH} (January), {YYYYMM}, {MM_YYYY}, {MON_YYYY}, {MONTH_YYYY}, {DD_MM_YYYY}, {DD-MM-YYYY}, {YYYY-MM-DD}, {YYYY-DD-MM}, {DD/MM/YYYY}, {EMPID}, {EMPNAME}, {FIRSTNAME} and one counter like {00001}.`,
+          `${where}.format has an unknown {token}. Use {YYYY}, {MM}, {DD}, {MON} (Jan), {MONTH} (January), {YYYYMM}, {MM_YYYY}, {MON_YYYY}, {MONTH_YYYY}, {DD_MM_YYYY}, {DD-MM-YYYY}, {YYYY-MM-DD}, {YYYY-DD-MM}, {DD/MM/YYYY}, {EMPID}, {EMPNAME}, {FIRSTNAME}, or your own date layout made of DD, MM, YYYY, YY, MON and MONTH (for example {DD.MM.YY} or {MM-DD-YYYY}), and one counter like {00001}.`,
         );
       }
       // {EMPID} carries an employee's ID into a document number; the employee ID's own format cannot contain it.
