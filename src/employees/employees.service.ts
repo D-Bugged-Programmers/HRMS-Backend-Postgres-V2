@@ -8,6 +8,7 @@
 // (history only — the new values still apply immediately, never on a future effectiveDate). update() writes via updateMany (not update) so the write itself is organizationId-scoped, not
 // just pre-checked by findByIdOrThrow — closing an actual tenant-isolation gap, not just a defensive
 // pre-check.
+import { moveRequestNotices } from './manager-change-notifications';
 import { trackProgress } from '../common/bulk-progress';
 import { withoutPrivateRecords } from './personal-data-mask';
 import { markOpenPayrollStale } from '../payroll/payroll-period-guard';
@@ -1993,6 +1994,19 @@ export class EmployeesService {
       });
     }
 
+    // A new reporting line: the old manager's open request notices go, the new manager hears what is waiting.
+    if (clean.reportingManagerId !== undefined || clean.additionalReportingManagerIds !== undefined) {
+      await moveRequestNotices(
+        this.scopedPrisma,
+        { id: before.id, name: before.name },
+        before,
+        {
+          reportingManagerId: clean.reportingManagerId !== undefined ? clean.reportingManagerId : before.reportingManagerId,
+          additionalReportingManagerIds: clean.additionalReportingManagerIds ?? before.additionalReportingManagerIds,
+        },
+        organizationId,
+      );
+    }
     await this.logChangesIfAny(before, clean, actor.id, organizationId);
     await this.recordMovements(
       before,
