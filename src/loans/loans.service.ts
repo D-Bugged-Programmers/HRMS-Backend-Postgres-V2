@@ -30,7 +30,7 @@ import {
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { calculateEmi, payoffAmount, splitRepayment } from './loan-math';
-import { emiCapError, loanStartError } from './loan-limits';
+import { emiCapError, loanStartBeforeRequestError, loanStartError } from './loan-limits';
 import { resolveCurrentRows } from '../employee-salary-components/salary-structure-math';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EmailService } from '../notifications/email.service';
@@ -457,6 +457,10 @@ export class LoansService {
     }
     if (employee.exitDate) throw new BadRequestException(EXIT_IN_PROGRESS_LOAN_MESSAGE);
 
+    const beforeRequest = loan.createdAt
+      ? loanStartBeforeRequestError(dto.startMonth, dto.startYear, loan.createdAt)
+      : null;
+    if (beforeRequest) throw new BadRequestException(beforeRequest);
     const interestRate = dto.interestRate ?? 0;
     this.assertAdvanceIsInterestFree(loan.loanType, interestRate);
     const tenureMonths = dto.tenureMonths ?? loan.tenureMonths;

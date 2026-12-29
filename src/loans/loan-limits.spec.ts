@@ -1,4 +1,4 @@
-import { emiCapError, loanStartError } from './loan-limits';
+import { emiCapError, loanStartBeforeRequestError, loanStartError } from './loan-limits';
 
 describe('loanStartError', () => {
   const now = new Date('2026-10-09T00:00:00Z');
@@ -18,5 +18,17 @@ describe('emiCapError', () => {
   it('allows EMIs up to 30% of net salary and rejects above', () => {
     expect(emiCapError(3000, 10000)).toBeNull();
     expect(emiCapError(3001, 10000)).toMatch(/30%/);
+  });
+});
+
+describe('loanStartBeforeRequestError', () => {
+  const requested = new Date(Date.UTC(2026, 11, 15));
+  it('allows the request month and later', () => {
+    expect(loanStartBeforeRequestError(12, 2026, requested)).toBeNull();
+    expect(loanStartBeforeRequestError(1, 2027, requested)).toBeNull();
+  });
+  it('rejects a month before the request month', () => {
+    expect(loanStartBeforeRequestError(11, 2026, requested)).toMatch(/before/);
+    expect(loanStartBeforeRequestError(12, 2025, requested)).toMatch(/before/);
   });
 });

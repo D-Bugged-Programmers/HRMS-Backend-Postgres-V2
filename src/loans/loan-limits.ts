@@ -25,6 +25,20 @@ export function loanStartError(
   return null;
 }
 
+// The first EMI cannot be earlier than the month the request was raised.
+export function loanStartBeforeRequestError(
+  startMonth: number,
+  startYear: number,
+  requestedAt: Date,
+): string | null {
+  const reqIndex = requestedAt.getUTCFullYear() * 12 + requestedAt.getUTCMonth();
+  const startIndex = startYear * 12 + (startMonth - 1);
+  if (startIndex < reqIndex) {
+    return "The first EMI month cannot be before the month the request was made.";
+  }
+  return null;
+}
+
 // Whether the employee's total EMI (existing active loans plus this one) stays inside the cap.
 export function emiCapError(
   totalEmi: number,

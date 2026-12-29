@@ -606,6 +606,8 @@ export class LeavesService {
             },
             // Who decided it, so the approvals lists can show a Decided by column.
             reviewedBy: { select: { id: true, name: true } },
+            // A two-level leave waiting for HR/Admin: who gave the first (level 1) approval.
+            level1ApprovedBy: { select: { id: true, name: true } },
           },
           orderBy: [...EMPLOYEE_RELATION_ORDER_BY, { createdAt: 'desc' }],
           skip: skip(query.page, query.limit),
