@@ -502,8 +502,11 @@ export function checkLeaveRules(
       'The selected dates fall entirely on weekly-offs/holidays — there are no working days to apply leave for.',
     );
   }
+  // A request for one date is always charged as that one day: the off days before it are never added to it, so picking the
+  // same start and end date can never cost more than 1 day.
   if (
     !request.isHalfDay &&
+    request.startDate !== request.endDate &&
     !rules.countCalendarDays &&
     (kinds.weeklyOffs || kinds.holidays)
   ) {

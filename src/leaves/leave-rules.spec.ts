@@ -35,6 +35,34 @@ const baseContext = {
   documentRequiredAfterDays: null,
 };
 
+describe('leave days for the dates picked (weekly off Sunday, sandwich rule on)', () => {
+  const rules = { ...permissiveRules, sandwichLeaveApplies: true };
+  // 2026-12-28 is a Monday.
+  const days = (endDate: string, priorLeaveEndDate: string | null, isHalfDay = false) =>
+    checkLeaveRules(
+      rules,
+      { startDate: '2026-12-28', endDate, isHalfDay, hasAttachment: false },
+      { ...baseContext, today: '2026-12-01', priorLeaveEndDate },
+    ).totalDays;
+
+  it.each([
+    ['2026-12-28', 1],
+    ['2026-12-29', 2],
+    ['2026-12-30', 3],
+  ])('28 Dec to %s is %s day(s)', (endDate, expected) => {
+    expect(days(endDate, null)).toBe(expected);
+  });
+
+  it('a single day stays 1 (half day 0.5) after a leave on Saturday 26 Dec', () => {
+    expect(days('2026-12-28', '2026-12-26')).toBe(1);
+    expect(days('2026-12-28', '2026-12-26', true)).toBe(0.5);
+  });
+
+  it('a longer request still takes in the Sunday after that Saturday leave', () => {
+    expect(days('2026-12-29', '2026-12-26')).toBe(3);
+  });
+});
+
 describe('checkLeaveRules', () => {
   it('a simple valid multi-day request passes and computes totalDays', () => {
     const result = checkLeaveRules(
@@ -393,6 +421,25 @@ describe('checkLeaveRules', () => {
         context,
       );
       expect(result.totalDays).toBe(2);
+    });
+
+    it('charges a single-date request as 1 day even after an off-day gap', () => {
+      const context = {
+        ...baseContext,
+        priorLeaveEndDate: '2026-06-05',
+        holidayDates: new Set(['2026-06-06']),
+      };
+      const result = checkLeaveRules(
+        sandwichRules,
+        {
+          startDate: '2026-06-07',
+          endDate: '2026-06-07',
+          isHalfDay: false,
+          hasAttachment: false,
+        },
+        context,
+      );
+      expect(result.totalDays).toBe(1);
     });
 
     it('does not adjust half-day requests', () => {

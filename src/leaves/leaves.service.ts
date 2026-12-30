@@ -2076,6 +2076,7 @@ export class LeavesService {
           leaveTypeId: leaveType.id,
           status: { in: [LeaveStatus.PENDING, LeaveStatus.APPROVED] },
           endDate: { lt: query.startDate },
+          ...(query.excludeLeaveId ? { id: { not: query.excludeLeaveId } } : {}),
         },
         orderBy: { endDate: 'desc' },
       }),

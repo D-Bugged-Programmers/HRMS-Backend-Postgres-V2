@@ -30,4 +30,12 @@ export class PreviewLeaveDaysQueryDto {
   @IsOptional()
   @IsUUID()
   employeeId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'The request being edited: it is replaced on save, so it is not counted as an earlier leave',
+  })
+  @IsOptional()
+  @IsUUID()
+  excludeLeaveId?: string;
 }
