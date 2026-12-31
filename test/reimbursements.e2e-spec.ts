@@ -457,5 +457,27 @@ describe('Reimbursements (e2e)', () => {
         .set('Authorization', `Bearer ${managerToken}`)
         .expect(403);
     });
+
+    const review = (id: string, body: Record<string, unknown>) =>
+      request(app.getHttpServer())
+        .patch(`/reimbursements/${id}/review`)
+        .set('Authorization', `Bearer ${managerToken}`)
+        .send(body);
+
+    it('MANAGER cannot decide their own claim or one from outside their team', async () => {
+      await review(managerClaimId, { status: 'APPROVED' }).expect(403);
+      const outsider = await request(app.getHttpServer())
+        .post('/reimbursements')
+        .set('Authorization', `Bearer ${employeeToken}`)
+        .send({ category: 'OTHER', amount: 300, claimDate: '2026-06-13', description: 'Outside the team' })
+        .expect(201);
+      await review((outsider.body as ReimbursementBody).id, { status: 'APPROVED' }).expect(403);
+    });
+
+    it("MANAGER approves a team member's claim but cannot mark it paid", async () => {
+      const res = await review(deptEmployeeClaimId, { status: 'APPROVED' }).expect(200);
+      expect((res.body as ReimbursementBody).status).toBe('APPROVED');
+      await review(deptEmployeeClaimId, { status: 'PAID', paymentMode: 'CASH' }).expect(403);
+    });
   });
 });

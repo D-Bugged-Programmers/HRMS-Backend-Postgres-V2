@@ -103,7 +103,7 @@ import { HoldPayrollDto } from './dto/hold-payroll.dto';
 import {
   computeStructurePreview,
   employerLinesForStructure,
-  dropFixedEmployeeStatutoryOverrides,
+  dropFixedPfEsiOverrides,
   employeeContributionLinesForStructure,
   monthlyFiguresForStructure,
   statutoryCodesOn,
@@ -1211,9 +1211,9 @@ export class PayrollService {
     const overridesByCode = new Map<string, EmployeeSalaryComponent>(
       currentOverrides.map((r) => [r.componentCode, r]),
     );
-    // The employee's own PF and ESI follow the statutory settings, as on the salary screen: a fixed amount saved on the
+    // PF and ESI (both shares) follow the statutory settings, as on the salary screen: a fixed amount saved on the
     // structure goes stale when the settings change and would make the payslip differ from what the screen shows.
-    dropFixedEmployeeStatutoryOverrides(allComponents, overridesByCode);
+    dropFixedPfEsiOverrides(allComponents, overridesByCode);
 
     const applicable = allComponents.filter((c) =>
       this.isApplicable(
@@ -5668,7 +5668,21 @@ export class PayrollService {
       performedById: actor.id,
       description: `${run.month}/${run.year} payroll locked`,
     });
+    await this.publishLocked([run], actor, organizationId);
     return run;
+  }
+
+  // Locking releases the payslip to the employee at once (visible in My Payslips, with a notification); HR can still
+  // unpublish it. The lock has already committed, so a failure here is only logged - "Publish" retries it.
+  private async publishLocked(runs: PayrollRun[], actor: Actor, organizationId: string) {
+    if (runs.length === 0) return;
+    try {
+      await this.publish({ ids: runs.map((r) => r.id), publish: true }, actor, organizationId);
+    } catch (err) {
+      new Logger(PayrollService.name).warn(
+        `Publishing locked payslips failed: ${(err as Error).message}`,
+      );
+    }
   }
 
   async pay(id: string, actor: Actor, organizationId: string) {
@@ -5803,6 +5817,7 @@ export class PayrollService {
           confirmed.push(run);
         }
       }
+      await this.publishLocked(confirmed, actor, organizationId);
       return {
         updatedCount: confirmed.length,
         skipped,
@@ -7560,7 +7575,7 @@ export class PayrollService {
           r,
         ]),
       );
-      dropFixedEmployeeStatutoryOverrides(args.allComponents, overrides);
+      dropFixedPfEsiOverrides(args.allComponents, overrides);
       const applicable = args.allComponents.filter((c) =>
         this.isApplicable(
           c,

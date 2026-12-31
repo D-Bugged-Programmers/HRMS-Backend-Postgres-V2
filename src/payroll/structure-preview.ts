@@ -7,6 +7,7 @@
 // Important: pure, and it runs the SAME component resolver and statutory wage bases payroll runs (resolve-group.ts,
 //   formula-context.ts), so a previewed CTC is what payroll will show. Not every employer cost is in a month: LWF falls
 //   in June and December only, so it is left out and noted.
+import { SALARY_COMPONENT_CODES } from '../common/reserved-codes';
 import {
   CalcType,
   PayFrequency,
@@ -273,16 +274,18 @@ function evaluateStructure(
 }
 
 /**
- * The employee's own PF and ESI always follow the statutory settings (rates, ceilings, wages). A typed or uploaded fixed
- * amount on those lines goes stale the moment the settings change and leaves the employee out of step with the employer's
- * share, so it is ignored. Professional Tax and the other lines are left as saved.
+ * PF and ESI, the employee's own and the employer's, always follow the statutory settings (rates, ceilings, wages). A typed
+ * or uploaded fixed amount on those lines goes stale the moment the salary or the settings change and leaves the two shares
+ * out of step, so it is ignored. Professional Tax, EDLI, the admin charge and the other lines are left as saved.
  */
-export function dropFixedEmployeeStatutoryOverrides<T extends { valueType?: unknown; isEnabled?: boolean | null }>(
+export function dropFixedPfEsiOverrides<T extends { valueType?: unknown; isEnabled?: boolean | null }>(
   components: { code: string; type: unknown; statutoryKey?: unknown; isEmployerContribution?: boolean }[],
   overrides: Map<string, T>,
 ): void {
   for (const c of components) {
-    if (c.type !== SalaryComponentType.DEDUCTION || (c.statutoryKey !== StatutoryKey.PF && c.statutoryKey !== StatutoryKey.ESI) || c.isEmployerContribution) continue;
+    const own = c.type === SalaryComponentType.DEDUCTION && (c.statutoryKey === StatutoryKey.PF || c.statutoryKey === StatutoryKey.ESI) && !c.isEmployerContribution;
+    const employers = c.isEmployerContribution === true && (c.code === SALARY_COMPONENT_CODES.PF_EMPLOYER || c.code === SALARY_COMPONENT_CODES.ESI_EMPLOYER);
+    if (!own && !employers) continue;
     const o = overrides.get(c.code);
     if (o && o.valueType === 'FIXED' && o.isEnabled !== false) overrides.delete(c.code);
   }
@@ -368,7 +371,7 @@ function evaluateSavedStructure(args: {
       }),
     );
   }
-  dropFixedEmployeeStatutoryOverrides(components, overrides);
+  dropFixedPfEsiOverrides(components, overrides);
   return evaluateStructure(
     components,
     args.settings,

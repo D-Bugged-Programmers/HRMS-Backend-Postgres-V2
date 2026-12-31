@@ -96,11 +96,10 @@ export class ReimbursementsController {
     return this.reimbursementsService.withdraw(id, caller, caller.organizationId);
   }
 
-  // The original release's PAYROLL_CONFIG_ROLES (hr_admin, payroll_manager,
-  // administrator) collapses to [ADMIN, HR], same convention used
-  // throughout Payroll.
+  // Approve / reject: Admin, HR, and a Manager for the people who report to them (never their own claim; the service
+  // enforces both). Marking a claim paid stays with Admin / HR.
   @Patch(':id/review')
-  @Roles(Role.ADMIN, Role.HR)
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
   @UseGuards(RolesGuard)
   review(
     @Param('id') id: string,
@@ -116,7 +115,7 @@ export class ReimbursementsController {
   }
 
   @Patch('bulk-review')
-  @Roles(Role.ADMIN, Role.HR)
+  @Roles(Role.ADMIN, Role.HR, Role.MANAGER)
   @UseGuards(RolesGuard)
   bulkReview(
     @Body() dto: BulkReviewReimbursementDto,

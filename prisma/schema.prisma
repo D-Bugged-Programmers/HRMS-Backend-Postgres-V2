@@ -3014,7 +3014,7 @@ model PayrollRun {
   // sending, so a retried or duplicate-delivered BullMQ job for the same
   // run doesn't resend an already-delivered payslip email.
   payslipEmailSentAt DateTime?
-  // Employees see a final payslip only once HR publishes it; unlocking clears it.
+  // Employees see a final payslip once it is published (locking does this; HR can unpublish); unlocking clears it.
   publishedAt        DateTime?
   publishedById      String?
 

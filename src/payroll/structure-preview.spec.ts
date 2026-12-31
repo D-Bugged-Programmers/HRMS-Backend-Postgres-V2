@@ -564,6 +564,22 @@ describe('the employee and employer share of PF and ESI for a saved structure', 
     expect(pfOf(false)).toBe(Math.round(Math.min(14100, ceiling) * 0.12));
     expect(pfOf(true)).toBe(Math.round(Math.min(21150, ceiling) * 0.12));
   });
+  it('ignores stale fixed employer PF and ESI amounts, so the employer share follows the settings too', () => {
+    const rows = [
+      { componentCode: 'BASIC', valueType: 'FIXED', fixedAmount: 12000, amountBasis: 'MONTHLY', isEnabled: true },
+      { componentCode: 'PF_EMPLOYER', valueType: 'FIXED', fixedAmount: 1000, amountBasis: 'MONTHLY', isEnabled: true },
+      { componentCode: 'ESI_EMPLOYER', valueType: 'FIXED', fixedAmount: 100, amountBasis: 'MONTHLY', isEnabled: true },
+    ];
+    const args = { components: components(), settings: settings(), rows };
+    const amount = (lines: { code: string; amount: number }[], code: string) => lines.find((l) => l.code === code)?.amount;
+    const employer = employerLinesForStructure(args);
+    expect(amount(employer, 'PF_EMPLOYER')).toBe(amount(employeeContributionLinesForStructure(args), 'PF'));
+    expect(amount(employer, 'PF_EMPLOYER')).toBe(1440);
+    // Gross is 16,800 (Basic 12,000 + the automatic 40% HRA): 3.25% for the company, 0.75% for the employee.
+    expect(amount(employer, 'ESI_EMPLOYER')).toBe(546);
+    expect(amount(employeeContributionLinesForStructure(args), 'ESI')).toBe(126);
+  });
+
   it('ignores stale fixed PF and ESI amounts so both follow the settings', () => {
     const rows = [
       { componentCode: 'BASIC', valueType: 'FIXED', fixedAmount: 10000, amountBasis: 'MONTHLY', isEnabled: true },

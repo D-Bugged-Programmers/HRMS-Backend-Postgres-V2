@@ -242,9 +242,26 @@ export class PrivacyRequestsService {
           message: `${actor.name} submitted a request for ${label} (${r.requestNo}). Status: Submitted.`,
           category: 'GENERAL',
           pushKind: 'APPROVAL',
-          link: '/privacy/requests',
+          link: '/data-privacy',
         });
       }
+    } catch {
+      /* the request is already saved */
+    }
+  }
+
+  // Confirms to the person that their request was received. Best-effort, like the one to the Admins.
+  private async notifyRequesterOfSubmission(r: DataRequest) {
+    try {
+      const label = PrivacyRequestsService.TYPE_LABEL[r.type] ?? 'personal data';
+      await this.notifications.create({
+        organizationId: r.organizationId,
+        userId: r.userId,
+        title: 'Privacy request submitted',
+        message: `Your request for ${label} (${r.requestNo}) has been submitted. You will be told when it is decided.`,
+        category: 'GENERAL',
+        link: '/my-privacy',
+      });
     } catch {
       /* the request is already saved */
     }
@@ -276,7 +293,7 @@ export class PrivacyRequestsService {
         title: PrivacyRequestsService.STATUS_TITLE[updated.status] ?? 'Privacy request updated',
         message: `Your request for ${label} (${updated.requestNo}) ${note}. Open Privacy to see the details.`,
         category: 'GENERAL',
-        link: '/my/privacy',
+        link: '/my-privacy',
       });
     } catch {
       /* the decision is already saved */
@@ -417,6 +434,7 @@ export class PrivacyRequestsService {
         await this.log(actor, ctx, 'DATA_REQUEST_SUBMITTED', created, {
           fieldNames: Object.keys((payload.fields as object) ?? {}),
         });
+        await this.notifyRequesterOfSubmission(created);
         await this.notifyAdminsOfNewRequest(created, actor);
         return this.present(created);
       } catch (err) {

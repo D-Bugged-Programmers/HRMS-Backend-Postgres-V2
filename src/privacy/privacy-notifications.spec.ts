@@ -19,10 +19,17 @@ describe('privacy requests: notifications', () => {
     await svc.notifyAdminsOfNewRequest(request, { id: 'u1', name: 'Asha Rao' });
     expect(db.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ role: 'ADMIN', id: { not: 'u1' }, isActive: true }) }));
     expect(sent.map((n) => n.userId)).toEqual(['a1', 'a2']);
-    expect(sent[0]).toMatchObject({ title: 'New privacy request', link: '/privacy/requests' });
+    expect(sent[0]).toMatchObject({ title: 'New privacy request', link: '/data-privacy' });
     expect(String(sent[0].message)).toContain('Asha Rao');
     expect(String(sent[0].message)).toContain('PRV-00007');
     expect(String(sent[0].message)).toContain('correction of personal data');
+  });
+  it('confirms to the person that their request was submitted', async () => {
+    const { svc, sent } = build();
+    await svc.notifyRequesterOfSubmission(request);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ userId: 'u1', title: 'Privacy request submitted', link: '/my-privacy' });
+    expect(String(sent[0].message)).toContain('PRV-00007');
   });
   it("tells the person when their request is approved, rejected, completed or needs attention, once, and not for other changes", async () => {
     const { svc, sent } = build();
@@ -36,7 +43,7 @@ describe('privacy requests: notifications', () => {
       'Privacy request completed',
       'Privacy request needs your attention',
     ]);
-    expect(sent.every((n) => n.userId === 'u1' && n.link === '/my/privacy')).toBe(true);
+    expect(sent.every((n) => n.userId === 'u1' && n.link === '/my-privacy')).toBe(true);
     await svc.notifyRequester({ ...request, status: 'UNDER_REVIEW' }, 'SUBMITTED');
     await svc.notifyRequester({ ...request, status: 'CANCELLED' }, 'SUBMITTED');
     await svc.notifyRequester({ ...request, status: 'APPROVED' }, 'APPROVED');

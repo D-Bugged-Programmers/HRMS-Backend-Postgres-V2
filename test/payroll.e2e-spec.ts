@@ -518,7 +518,7 @@ describe('Payroll (e2e)', () => {
     ).toBeDefined();
   });
 
-  // Employees see a payslip only once HR publishes it.
+  // Locking publishes a payslip by itself; publishing by hand is for runs locked earlier or unpublished by HR.
   const publish = (id: string) =>
     request(app.getHttpServer())
       .post('/payroll/publish')
@@ -527,7 +527,7 @@ describe('Payroll (e2e)', () => {
       .expect(201);
 
   describe('GET scoping', () => {
-    // An employee only sees a payslip once it is final (locked), so lock this employee's run for MONTH first.
+    // An employee sees a payslip as soon as it is locked, with no separate publish step.
     beforeAll(async () => {
       const run = await prisma.payrollRun.findFirstOrThrow({
         where: { employeeId, month: MONTH, year: YEAR },
@@ -537,7 +537,6 @@ describe('Payroll (e2e)', () => {
           .post(`/payroll/${run.id}/${step}`)
           .set('Authorization', `Bearer ${adminToken}`);
       }
-      await publish(run.id);
     });
 
     it('EMPLOYEE only sees their own runs', async () => {
@@ -627,7 +626,6 @@ describe('Payroll (e2e)', () => {
           .post(`/payroll/${managerRunId}/${step}`)
           .set('Authorization', `Bearer ${adminToken}`);
       }
-      await publish(managerRunId);
       const res = await request(app.getHttpServer())
         .get('/payroll')
         .set('Authorization', `Bearer ${managerToken}`)

@@ -579,6 +579,10 @@ export class ReimbursementsService {
     actor: Actor,
     organizationId: string,
   ) {
+    // A Manager decides their team's claims; recording the payout stays with Admin / HR.
+    if (dto.status === 'PAID' && actor.role === Role.MANAGER) {
+      throw new ForbiddenException('Only Admin or HR can mark a claim as paid.');
+    }
     if (dto.status === 'REJECTED') requireReason(dto.reviewComments, 'rejecting a reimbursement claim');
     const claim = await this.scopedPrisma.reimbursement.findFirst({
       where: { id, organizationId },

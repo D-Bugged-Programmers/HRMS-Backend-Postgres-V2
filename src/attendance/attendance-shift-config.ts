@@ -344,7 +344,9 @@ export function statusForWorkedMinutes(
 
 /**
  * Present / Half Day / Absent for a day with both punches: the hours worked (statusForWorkedMinutes), then the company's
- * late-arrival rules for a fixed shift:
+ * grace and late-arrival rules for a fixed shift:
+ *   - grace: arriving within the late-in grace and leaving within the early-out grace does not cost the day - those
+ *     minutes are counted as worked (the hours shown stay the actual ones).
  *   - lateWithinCutoffPresent: arriving late but within the cut-off and staying until the shift end (within the early-out
  *     grace) does not cost the day - the late minutes are counted as worked, so a full day is Present (with its late mark).
  *   - the cut-off: arriving after it makes a Present day Half Day or Absent, however long the person then stayed.
@@ -358,6 +360,14 @@ export function dayStatusFor(
   const lateMinutes = Math.round((p.inTime.getTime() - p.shiftStart.getTime()) / 60000);
   const earlyMinutes = Math.round((p.shiftEnd.getTime() - p.outTime.getTime()) / 60000);
   const cutoff = config.lateArrivalCutoffMinutes ?? null;
+  if (
+    status !== 'PRESENT' &&
+    lateMinutes <= config.lateInThresholdMinutes &&
+    earlyMinutes <= config.earlyOutThresholdMinutes &&
+    statusForWorkedMinutes(p.workDurationMinutes + Math.max(0, lateMinutes) + Math.max(0, earlyMinutes), config) === 'PRESENT'
+  ) {
+    status = 'PRESENT';
+  }
   if (
     status !== 'PRESENT' &&
     config.lateWithinCutoffPresent &&

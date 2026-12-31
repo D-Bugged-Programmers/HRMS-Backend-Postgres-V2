@@ -507,6 +507,20 @@ describe('payroll publish: what the employee can see', () => {
     await expect(service.findOne('r1', emp, 'org')).resolves.toBeTruthy();
   });
 
+  it('locking makes the payslip visible to the employee and notifies them, singly or in bulk', async () => {
+    for (const lock of [
+      (s: any) => s.lock('r1', hr, 'org'),
+      (s: any) => s.bulkTransition({ ids: ['r1'], action: 'lock' }, hr, 'org'),
+    ]) {
+      const { service, notes, runs } = build({ runs: [run({ status: 'APPROVED', publishedAt: null })] });
+      await lock(service);
+      expect(runs[0].status).toBe('LOCKED');
+      expect(runs[0].publishedAt).toBeInstanceOf(Date);
+      expect(notes).toHaveLength(1);
+      await expect(service.findOne('r1', emp, 'org')).resolves.toBeTruthy();
+    }
+  });
+
   it('refuses a run that is not final, and unpublishing hides it again', async () => {
     const { service, runs } = build({
       runs: [run(), run({ id: 'r2', status: 'LOCKED' })],

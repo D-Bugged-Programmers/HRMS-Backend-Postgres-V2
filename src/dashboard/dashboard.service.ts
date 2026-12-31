@@ -988,7 +988,7 @@ export class DashboardService {
         gate(off, 'module.overtime', async () => this.scopedPrisma.overtimeRecord.count({ where: where.overtime }), 0),
         gate(off, 'module.feature_comp_off', async () => this.scopedPrisma.compOff.count({ where: where.compOffs }), 0),
       ]);
-    // A manager sees the pending expense claims of their own team too (the Approvals tab lists them); only Admin / HR decide them.
+    // A manager sees and decides the pending expense claims of their own team too (the Approvals tab lists them).
     const reimbursements = await gate(off, 'module.loans_reimbursements', async () => this.scopedPrisma.reimbursement.count({ where: where.reimbursements }), 0);
     const [loans, encashments, resignations] = isHr
       ? await Promise.all([
