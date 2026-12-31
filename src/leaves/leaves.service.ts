@@ -7,6 +7,7 @@
 // Important: review() implements a two-level workflow where a MANAGER's approval on a 2-level leave type
 // only records level-1 sign-off (status stays PENDING); only ADMIN/HR can give final approval. releaseHold()
 // is the single place that reverses whatever a leave's current status implied, shared by update() and cancel().
+import { levelOneApproverExists } from '../common/level-one-approver';
 import { trackProgress } from '../common/bulk-progress';
 import { enumerateDateStrings, isWeeklyOff } from '../attendance/attendance-shift-config';
 import { round2 } from '../common/round';
@@ -1088,7 +1089,7 @@ export class LeavesService {
       actor.role !== Role.MANAGER &&
       leave.level1ApprovedById === null &&
       dto.decision === 'APPROVED' &&
-      (await this.levelOneApproverExists(leave, organizationId))
+      (await levelOneApproverExists(this.scopedPrisma, organizationId, leave.employeeId, actor.id))
     ) {
       // HR / Admin may go ahead when the manager cannot act (away, on leave), but only with a stated reason.
       if (!dto.overrideLevelOne) {
@@ -1353,7 +1354,7 @@ export class LeavesService {
         if (
           leave.leaveType.approvalLevels === 2 &&
           leave.level1ApprovedById === null &&
-          (await this.levelOneApproverExists(leave, organizationId))
+          (await levelOneApproverExists(this.scopedPrisma, organizationId, leave.employeeId))
         ) {
           continue;
         }
@@ -1398,39 +1399,6 @@ export class LeavesService {
         );
       }
     }
-  }
-
-  // True when someone could actually give this leave's level-1 sign-off: an active MANAGER who is the employee's
-  // reporting manager or sits in the employee's department. Only employees and managers have a level 1; an HR or Admin
-  // applicant goes straight to final approval.
-  private async levelOneApproverExists(
-    leave: Leave,
-    organizationId: string,
-  ): Promise<boolean> {
-    const applicant = await this.scopedPrisma.user.findFirst({
-      where: { id: leave.employeeId, organizationId },
-      select: { role: true, reportingManagerId: true, additionalReportingManagerIds: true, departmentId: true },
-    });
-    if (!applicant) return false;
-    if (applicant.role === Role.ADMIN || applicant.role === Role.HR) {
-      return false;
-    }
-    const scope: Prisma.UserWhereInput[] = [];
-    for (const managerId of managerIdsOf(applicant)) scope.push({ id: managerId });
-    if (applicant.departmentId) {
-      scope.push({ departmentId: applicant.departmentId });
-    }
-    if (scope.length === 0) return false;
-    const count = await this.scopedPrisma.user.count({
-      where: {
-        organizationId,
-        isActive: true,
-        role: Role.MANAGER,
-        id: { not: leave.employeeId },
-        OR: scope,
-      },
-    });
-    return count > 0;
   }
 
   private async notifyLevel1Approved(leave: Leave, organizationId: string) {

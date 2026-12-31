@@ -2,6 +2,7 @@
 // Important: A request never touches a balance. Approval calls LeaveGrantsService.grant() - the same eligibility,
 //   policy-maximum, one-grant-per-event and idempotency checks as a manual grant - so there is one place that credits
 //   event leave. A request is validated up front (the same rules) so the employee hears about a problem immediately.
+import { levelOneApproverExists } from '../common/level-one-approver';
 import { isEmployedOn } from '../common/managers';
 import { managerIdsOf, reportsToWhere } from '../common/managers';
 import {
@@ -263,9 +264,11 @@ export class LeaveGrantRequestsService {
       role: caller.role,
       approvalLevels: request.leaveType.approvalLevels,
       level1Done: request.level1ApprovedById !== null,
-      levelOneApproverExists: await this.levelOneApproverExists(
-        request.employeeId,
+      levelOneApproverExists: await levelOneApproverExists(
+        this.scopedPrisma,
         organizationId,
+        request.employeeId,
+        caller.id,
       ),
     });
     if (step.step === 'DENIED') throw new ForbiddenException(step.message);
@@ -451,38 +454,6 @@ export class LeaveGrantRequestsService {
       where: { id, organizationId },
       include: INCLUDE,
     });
-  }
-
-  // Whether a manager who could give level-1 approval exists for this employee (a manager above them, or one in
-  // their department). Used so HR/Admin are never blocked waiting for a sign-off nobody can give.
-  private async levelOneApproverExists(
-    employeeId: string,
-    organizationId: string,
-  ): Promise<boolean> {
-    const applicant = await this.scopedPrisma.user.findFirst({
-      where: { id: employeeId, organizationId },
-      select: { role: true, reportingManagerId: true, additionalReportingManagerIds: true, departmentId: true },
-    });
-    if (!applicant) return false;
-    if (applicant.role === Role.ADMIN || applicant.role === Role.HR) {
-      return false;
-    }
-    const scope: Prisma.UserWhereInput[] = [];
-    for (const managerId of managerIdsOf(applicant)) scope.push({ id: managerId });
-    if (applicant.departmentId) {
-      scope.push({ departmentId: applicant.departmentId });
-    }
-    if (scope.length === 0) return false;
-    const count = await this.scopedPrisma.user.count({
-      where: {
-        organizationId,
-        isActive: true,
-        role: Role.MANAGER,
-        id: { not: employeeId },
-        OR: scope,
-      },
-    });
-    return count > 0;
   }
 
   private async notifyEmployee(
