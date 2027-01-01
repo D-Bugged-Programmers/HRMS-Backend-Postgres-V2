@@ -28,13 +28,14 @@ export class CcBillingService {
     return {
       id: i.id, number: i.number, organizationId: i.organizationId, organizationName: i.organization.companyName || i.organization.name,
       status: i.status, subtotal: num(i.subtotal), discount: num(i.discount), tax: num(i.tax), total: num(i.total), currency: i.currency,
-      dueDate: i.dueDate?.toISOString() ?? null, lineItems: i.lineItems, couponCode: i.couponCode, createdAt: i.createdAt.toISOString(),
+      dueDate: i.dueDate?.toISOString() ?? null, paidAt: i.paidAt?.toISOString() ?? null, lineItems: i.lineItems, couponCode: i.couponCode, createdAt: i.createdAt.toISOString(),
     };
   }
 
   async listInvoices(q: PageQuery & { status?: string; organizationId?: string }) {
     const { page, pageSize, skip, take } = paging(q);
-    const where: Prisma.CcInvoiceWhereInput = { ...(q.status ? { status: q.status } : {}), ...(q.organizationId ? { organizationId: q.organizationId } : {}), ...(q.q ? { number: { contains: likeEscape(q.q), mode: 'insensitive' } } : {}) };
+    // OVERDUE is not a stored status: it means an unpaid (OPEN) invoice whose due date has passed.
+    const where: Prisma.CcInvoiceWhereInput = { ...(q.status === 'OVERDUE' ? { status: 'OPEN', dueDate: { lt: new Date() } } : q.status ? { status: q.status } : {}), ...(q.organizationId ? { organizationId: q.organizationId } : {}), ...(q.q ? { number: { contains: likeEscape(q.q), mode: 'insensitive' } } : {}) };
     const [rows, total] = await Promise.all([
       this.prisma.ccInvoice.findMany({ where, include: { organization: true }, orderBy: { createdAt: 'desc' }, skip, take }),
       this.prisma.ccInvoice.count({ where }),
