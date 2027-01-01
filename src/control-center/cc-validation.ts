@@ -38,7 +38,8 @@ export function validateInvoiceInput(b: { lineItems?: unknown; dueDate?: unknown
     money(l?.unitAmount, `Line ${i + 1} amount`);
   });
   const subtotal = lines.reduce((s, l) => s + Number(l.quantity) * Number(l.unitAmount), 0);
-  if (!(subtotal > 0)) bad('The invoice total must be more than zero.');
+  // A free plan bills nothing, so a zero total is allowed (it is saved as already paid).
+  if (!(subtotal >= 0)) bad('The invoice total cannot be negative.');
   if (b.dueDate !== undefined && b.dueDate !== null && b.dueDate !== '') {
     const due = validDate(b.dueDate, 'The due date');
     const today = new Date(); today.setHours(0, 0, 0, 0);

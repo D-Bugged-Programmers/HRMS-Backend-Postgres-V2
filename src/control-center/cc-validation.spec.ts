@@ -10,6 +10,9 @@ describe('validateInvoiceInput', () => {
   it('accepts an ordinary invoice', () => {
     expect(() => validateInvoiceInput({ lineItems: [line()], dueDate: '2027-01-31' })).not.toThrow();
   });
+  it('accepts a zero total (a free plan is saved as already paid)', () => {
+    expect(() => validateInvoiceInput({ lineItems: [line({ unitAmount: 0 })] })).not.toThrow();
+  });
   it.each([
     ['no lines', { lineItems: [] }],
     ['a negative amount', { lineItems: [line({ unitAmount: -5 })] }],
@@ -18,7 +21,6 @@ describe('validateInvoiceInput', () => {
     ['NaN', { lineItems: [line({ unitAmount: NaN })] }],
     ['three decimal places', { lineItems: [line({ unitAmount: 10.123 })] }],
     ['an empty description', { lineItems: [line({ description: ' ' })] }],
-    ['a zero total', { lineItems: [line({ unitAmount: 0 })] }],
     ['an invalid due date', { lineItems: [line()], dueDate: 'not-a-date' }],
   ])('rejects %s', (_n, body) => {
     expect(() => validateInvoiceInput(body)).toThrow(BadRequestException);

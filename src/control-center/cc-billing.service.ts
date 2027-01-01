@@ -74,18 +74,21 @@ export class CcBillingService {
     const gst = (await this.settings.numberSetting('billing.gst_rate', 18)) / 100;
     const dueDays = await this.settings.numberSetting('billing.invoice_due_days', 7);
     const tax = r2((subtotal - discount) * gst);
+    const total = r2(subtotal - discount + tax);
+    // Nothing to collect (a free plan): saved as paid straight away so it never shows as overdue.
+    const isFree = total === 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const inv = await this.prisma.$transaction(async (tx) => {
           if (couponCode) await tx.ccCoupon.update({ where: { code: couponCode }, data: { redeemedCount: { increment: 1 } } });
           return tx.ccInvoice.create({
-            data: { number: await this.nextNumber(), organizationId: org.id, status: 'OPEN', subtotal, discount, tax, total: r2(subtotal - discount + tax), dueDate: b.dueDate ? new Date(b.dueDate) : new Date(Date.now() + dueDays * 86400000), lineItems: b.lineItems as never, couponCode, subscriptionId: extra.subscriptionId ?? null, periodMonths: extra.periodMonths ?? null, source: extra.source ?? 'MANUAL' },
+            data: { number: await this.nextNumber(), organizationId: org.id, status: isFree ? 'PAID' : 'OPEN', paidAt: isFree ? new Date() : null, subtotal, discount, tax, total, dueDate: b.dueDate ? new Date(b.dueDate) : new Date(Date.now() + dueDays * 86400000), lineItems: b.lineItems as never, couponCode, subscriptionId: extra.subscriptionId ?? null, periodMonths: extra.periodMonths ?? null, source: extra.source ?? 'MANUAL' },
             include: { organization: true },
           });
         });
         const out = await this.invOut(inv);
         // Best effort and never blocks raising the invoice: the billing contact gets the PDF by email and the company's Admins a bell notice.
-        void this.announceRaised(out);
+        if (!isFree) void this.announceRaised(out);
         return out;
       } catch (e) {
         if (attempt === 2) throw e;
@@ -117,7 +120,8 @@ export class CcBillingService {
     const employees = Number(row?.n ?? 0);
     const monthly = monthlyCharge(sub.plan, sub.term, employees, sub.customPerEmployeeRate);
     if (monthly == null) throw new BadRequestException('This plan has custom pricing and no agreed rate yet. Set the per-employee rate on the subscription.');
-    if (!(monthly > 0)) throw new BadRequestException('The charge for this subscription is zero (a free plan or rate), so there is nothing to invoice.');
+    // The monthly auto-billing run skips free plans (no zero invoices emailed every cycle); a person asking for one gets a zero invoice.
+    if (!(monthly > 0) && source === 'AUTO') throw new BadRequestException('The charge for this subscription is zero (a free plan or rate), so there is nothing to invoice.');
     const months = sub.termMonths || 1;
     return this.createInvoice({ organizationId, lineItems: [{ description: `${sub.plan.name} - ${employees} active employees, ${months} month${months > 1 ? 's' : ''}`, quantity: months, unitAmount: monthly }] }, { subscriptionId: sub.id, periodMonths: months, source });
   }
