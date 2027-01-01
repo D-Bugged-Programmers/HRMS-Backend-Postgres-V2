@@ -118,7 +118,9 @@ export class CcBillingService {
     if (!sub) throw new BadRequestException('This organization has no live subscription. Subscribe it to a plan first.');
     const [row] = await this.prisma.$queryRaw<{ n: bigint }[]>`SELECT COUNT(*) AS n FROM users WHERE "organizationId" = ${organizationId} AND "isActive"`;
     const employees = Number(row?.n ?? 0);
-    const monthly = monthlyCharge(sub.plan, sub.term, employees, sub.customPerEmployeeRate);
+    let monthly = monthlyCharge(sub.plan, sub.term, employees, sub.customPerEmployeeRate);
+    // A free plan has no per-employee rate; its base price of 0 means the charge is 0.
+    if (monthly == null && sub.plan.basePrice != null && Number(sub.plan.basePrice) === 0) monthly = 0;
     if (monthly == null) throw new BadRequestException('This plan has custom pricing and no agreed rate yet. Set the per-employee rate on the subscription.');
     // The monthly auto-billing run skips free plans (no zero invoices emailed every cycle); a person asking for one gets a zero invoice.
     if (!(monthly > 0) && source === 'AUTO') throw new BadRequestException('The charge for this subscription is zero (a free plan or rate), so there is nothing to invoice.');

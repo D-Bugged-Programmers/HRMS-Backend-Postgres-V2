@@ -122,7 +122,8 @@ export class CcPlansService {
   }
   private pickRate(plan: CcPlan, rate?: number | null) {
     if (rate != null && !(Number(rate) >= 0)) throw new BadRequestException('The rate must be zero or more (zero makes it free).');
-    if (rate == null && plan.perEmployeeRate == null) throw new BadRequestException(`${plan.name} has custom pricing: enter the agreed per-employee rate.`);
+    // Custom pricing = the plan states no price at all. A plan priced at 0 (a free plan, base price 0) is priced, so no rate is needed.
+    if (rate == null && plan.perEmployeeRate == null && plan.basePrice == null) throw new BadRequestException(`${plan.name} has custom pricing: enter the agreed per-employee rate.`);
     return rate ?? null;
   }
 
