@@ -29,10 +29,10 @@ export class CcBillingController {
   @Post('billing/invoices') @CcPermission('billing:write') createInvoice(@Body() b: Parameters<CcBillingService['createInvoice']>[0]) { return this.svc.createInvoice(b); }
   @Post('billing/invoices/generate') @HttpCode(200) @CcPermission('billing:write') generate(@Body() b: { organizationId: string }) { return this.svc.generateInvoice(b.organizationId); }
   @Post('billing/invoices/:id/send') @HttpCode(200) @CcPermission('billing:write') send(@Param('id') id: string, @Body() b: { to?: string }) { return this.svc.sendInvoice(id, b?.to); }
-  @Post('billing/invoices/:id/void') @HttpCode(200) @CcPermission('billing:write') voidInvoice(@Param('id') id: string) { return this.svc.voidInvoice(id); }
+  @Post('billing/invoices/:id/void') @HttpCode(200) @CcPermission('billing:write') voidInvoice(@Param('id') id: string, @Body() b: { reason?: string }) { return this.svc.voidInvoice(id, b?.reason); }
   @Post('billing/invoices/:id/mark-paid') @HttpCode(200) @CcPermission('billing:write') markPaid(@Param('id') id: string, @Body() b: { paymentRef?: string }) { return this.svc.markPaid(id, b?.paymentRef ?? ''); }
 
-  @Get('payments') @CcPermission('payments:read') payments(@Query() q: PageQuery & { status?: string; organizationId?: string; invoiceId?: string }) { return this.svc.listPayments(q); }
+  @Get('payments') @CcPermission('payments:read') payments(@Query() q: PageQuery & { status?: string; organizationId?: string; invoiceId?: string; minAmount?: string; maxAmount?: string; from?: string; to?: string }) { return this.svc.listPayments(q); }
   @Get('payments/:id') @CcPermission('payments:read') payment(@Param('id') id: string) { return this.svc.getPayment(id); }
   @Post('payments') @CcPermission('payments:write') createPayment(@Body() b: Parameters<CcBillingService['createPayment']>[0]) { return this.svc.createPayment(b); }
   @Post('payments/:id/refund') @HttpCode(200) @CcPermission('payments:write') refund(@Param('id') id: string, @Body() b: { amount: number; reason: string }) { return this.svc.refund(id, b); }

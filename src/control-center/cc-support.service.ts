@@ -20,11 +20,16 @@ export class CcSupportService {
   constructor(@Inject(PRISMA_CLIENT) private readonly prisma: ExtendedPrismaClient, private readonly auth: CcAuthService, private readonly email: EmailService, private readonly notifier: AccountNotifier) {}
 
   // ---------------- tickets ----------------
+  /** Target time to a first reply, by priority, in hours. One place to change if the support promise changes. */
+  static readonly FIRST_REPLY_HOURS: Record<string, number> = { URGENT: 4, HIGH: 8, NORMAL: 24, LOW: 72 };
   private async ticketOut(t: Prisma.CcTicketGetPayload<{ include: { organization: true; comments: true } }>, withComments: boolean) {
     const assignee = t.assigneeId ? await this.prisma.superAdmin.findUnique({ where: { id: t.assigneeId }, select: { name: true } }) : null;
     return {
       id: t.id, organizationId: t.organizationId, organizationName: t.organization ? t.organization.companyName || t.organization.name : null,
       subject: t.subject, body: t.body, status: normalizeTicketStatus(t.status), priority: t.priority, category: t.category, attachmentNames: (Array.isArray(t.attachments) ? (t.attachments as { name: string }[]) : []).map((a) => a.name), assigneeId: t.assigneeId, assigneeName: assignee?.name ?? null,
+      firstResponseAt: t.firstResponseAt?.toISOString() ?? null,
+      // Only while nobody has answered yet and the ticket is still open.
+      firstResponseDueAt: !t.firstResponseAt && ['OPEN', 'IN_PROGRESS'].includes(normalizeTicketStatus(t.status)) ? new Date(t.createdAt.getTime() + (CcSupportService.FIRST_REPLY_HOURS[t.priority] ?? 24) * 3_600_000).toISOString() : null,
       createdAt: t.createdAt.toISOString(), updatedAt: t.updatedAt.toISOString(),
       ...(withComments ? { comments: t.comments.map((c) => ({ id: c.id, ticketId: c.ticketId, authorId: c.authorId, authorName: c.authorName, body: c.body, internal: c.internal, createdAt: c.createdAt.toISOString() })) } : {}),
     };
@@ -69,6 +74,8 @@ export class CcSupportService {
     if (!t) throw new NotFoundException('Ticket not found.');
     if (!b.body?.trim()) throw new BadRequestException('Write a comment first.');
     const c = await this.prisma.ccTicketComment.create({ data: { ticketId: id, organizationId: t.organizationId, authorId: by.id, authorName: by.name, body: b.body, internal: !!b.internal } });
+    // The first reply the customer can see stops the first-reply timer.
+    if (!c.internal && !t.firstResponseAt) await this.prisma.ccTicket.updateMany({ where: { id, firstResponseAt: null }, data: { firstResponseAt: c.createdAt } });
     if (!c.internal && t.organizationId && t.createdById) {
       await this.notifier.toUser(t.organizationId, t.createdById, { title: 'Support replied to your ticket', message: `"${t.subject}": ${c.body.slice(0, 200)}`, link: '/account-support' }).catch(() => undefined);
     }

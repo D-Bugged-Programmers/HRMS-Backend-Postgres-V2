@@ -60,7 +60,7 @@ export function validateRefundInput(b: { amount?: unknown; reason?: unknown }): 
   text(b?.reason, 'The refund reason', 500);
 }
 
-const PLAN_STATUSES = ['ACTIVE', 'DEPRECATED', 'DRAFT'];
+const PLAN_STATUSES = ['ACTIVE', 'DEPRECATED', 'DRAFT', 'ARCHIVED'];
 const BILLING_MODELS = ['PER_EMPLOYEE', 'FIXED_TERM'];
 export function validatePlanInput(d: Record<string, unknown>): void {
   if ('code' in d && !/^[a-z0-9][a-z0-9_-]{1,39}$/i.test(String(d.code ?? ''))) bad('The plan code must be 2-40 letters, numbers, dashes or underscores.');
@@ -76,7 +76,7 @@ export function validatePlanInput(d: Record<string, unknown>): void {
 }
 
 const COUPON_TYPES = ['PERCENT', 'FIXED'];
-const COUPON_STATUSES = ['ACTIVE', 'INACTIVE', 'EXPIRED'];
+const COUPON_STATUSES = ['ACTIVE', 'INACTIVE', 'EXPIRED', 'ARCHIVED'];
 export function validateCouponInput(d: Record<string, unknown>): void {
   if ('code' in d && !/^[A-Z0-9_-]{3,40}$/.test(String(d.code ?? ''))) bad('The coupon code must be 3-40 letters, numbers, dashes or underscores.');
   if (d.type === 'FIXED' && !d.currency) bad('A fixed-amount coupon needs a currency such as INR.');

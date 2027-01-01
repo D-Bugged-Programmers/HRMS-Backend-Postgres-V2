@@ -7,7 +7,7 @@ import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { CcCustomersService } from './cc-customers.service';
 
-import { csvSafe } from './cc-util';
+import { csvSafe, paymentWhere } from './cc-util';
 const DAY = 86400000;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const monthKey = (d: Date) => d.toISOString().slice(0, 7);
@@ -93,5 +93,17 @@ export class CcReportsService {
     const inv = await this.prisma.ccInvoice.findMany({ where: organizationId ? { organizationId } : {}, include: { organization: true }, orderBy: { createdAt: 'desc' }, take: 10_000 });
     const rows = inv.map((i) => ({ number: i.number, organization: i.organization.companyName || i.organization.name, gstin: i.organization.gstin ?? '', status: i.status, subtotal: Number(i.subtotal), discount: Number(i.discount), gst: Number(i.tax), total: Number(i.total), currency: i.currency, created: i.createdAt.toISOString().slice(0, 10), due: i.dueDate?.toISOString().slice(0, 10) ?? '', paid: i.paidAt?.toISOString().slice(0, 10) ?? '', paymentRef: i.paymentRef ?? '' }));
     return toCsv(['number', 'organization', 'gstin', 'status', 'subtotal', 'discount', 'gst', 'total', 'currency', 'created', 'due', 'paid', 'paymentRef'], rows);
+  }
+
+  async exportPayments(q: { status?: string; minAmount?: string; maxAmount?: string; from?: string; to?: string }): Promise<string> {
+    const pay = await this.prisma.ccPayment.findMany({ where: paymentWhere(q), orderBy: { createdAt: 'desc' }, take: 10_000 });
+    const [invoices, orgs] = await Promise.all([
+      this.prisma.ccInvoice.findMany({ where: { id: { in: [...new Set(pay.map((p) => p.invoiceId))] } }, select: { id: true, number: true } }),
+      this.prisma.organization.findMany({ where: { id: { in: [...new Set(pay.map((p) => p.organizationId))] } }, select: { id: true, name: true, companyName: true } }),
+    ]);
+    const inv = new Map(invoices.map((i) => [i.id, i.number]));
+    const org = new Map(orgs.map((o) => [o.id, o.companyName || o.name]));
+    const rows = pay.map((p) => ({ date: p.createdAt.toISOString().slice(0, 10), company: org.get(p.organizationId) ?? '', invoice: inv.get(p.invoiceId) ?? '', amount: Number(p.amount), currency: p.currency, provider: p.provider, reference: p.providerRef, status: p.status, refunded: Number(p.refundedAmount) }));
+    return toCsv(['date', 'company', 'invoice', 'amount', 'currency', 'provider', 'reference', 'status', 'refunded'], rows);
   }
 }

@@ -9,6 +9,7 @@ import { forgetOrganizationStatus } from '../common/org-status';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { CcBillingService } from './cc-billing.service';
+import { CcSmokeService } from './cc-smoke.service';
 import { CcSupportService } from './cc-support.service';
 import { AccountNotifier } from '../account-management/account-notifier.service';
 import { endDateOf, reminderTier } from '../account-management/account-logic';
@@ -32,6 +33,7 @@ export class CcAutomationService {
     private readonly support: CcSupportService,
     private readonly email: EmailService,
     private readonly notifier: AccountNotifier,
+    private readonly smoke: CcSmokeService,
   ) {}
 
   @Cron('30 6 * * *')
@@ -41,6 +43,23 @@ export class CcAutomationService {
       this.logger.log(`Daily Control Center job: ${JSON.stringify(r)}`);
     } catch (e) {
       this.logger.error(`Daily Control Center job failed: ${(e as Error).message}`);
+    }
+  }
+
+  /** Runs the System Check every morning (after the billing job) and raises one alert if anything that does not need a sign-in is broken. */
+  @Cron('45 6 * * *')
+  async dailySystemCheck() {
+    try {
+      const r = await this.smoke.run(undefined);
+      // The Control Panel group needs an admin's token, so it is left to the manual System Check page.
+      const broken = r.sections.filter((s) => s.key !== 'control-panel').flatMap((s) => s.checks.filter((c) => !c.ok && !c.warn).map((c) => `${s.title}: ${c.name}`));
+      this.logger.log(`Daily system check: ${broken.length} problem(s)`);
+      if (broken.length) {
+        const fresh: string[] = [];
+        await this.alert('SYSTEM_CHECK', `System check found ${broken.length} problem${broken.length === 1 ? '' : 's'}`, `${broken.slice(0, 3).join('; ')}${broken.length > 3 ? ` and ${broken.length - 3} more` : ''}. Open System Check for details.`, null, `syscheck:${new Date().toISOString().slice(0, 10)}`, fresh);
+      }
+    } catch (e) {
+      this.logger.error(`Daily system check failed: ${(e as Error).message}`);
     }
   }
 
@@ -184,16 +203,24 @@ export class CcAutomationService {
   }
 
   // ---------------- alerts API ----------------
-  async listAlerts(q: { unread?: string; page?: string | number; pageSize?: string | number }) {
+  async listAlerts(q: { unread?: string; snoozed?: string; page?: string | number; pageSize?: string | number }) {
     const page = Math.max(1, Number(q.page) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(q.pageSize) || 20));
-    const where = q.unread === 'true' ? { readAt: null } : {};
+    // Snoozed alerts are hidden (and not counted as unread) until their time is up; ?snoozed=true shows only those.
+    const now = new Date();
+    const visible = q.snoozed === 'true' ? { snoozedUntil: { gt: now } } : { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] };
+    const where = q.unread === 'true' ? { ...visible, readAt: null } : visible;
     const [rows, total, unread] = await Promise.all([
       this.prisma.ccAlert.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
       this.prisma.ccAlert.count({ where }),
-      this.prisma.ccAlert.count({ where: { readAt: null } }),
+      this.prisma.ccAlert.count({ where: { readAt: null, OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] } }),
     ]);
-    return { data: rows.map((a) => ({ id: a.id, kind: a.kind, title: a.title, body: a.body, organizationId: a.organizationId, read: !!a.readAt, createdAt: a.createdAt.toISOString() })), page, pageSize, total, unread };
+    return { data: rows.map((a) => ({ id: a.id, kind: a.kind, title: a.title, body: a.body, organizationId: a.organizationId, read: !!a.readAt, snoozedUntil: a.snoozedUntil?.toISOString() ?? null, createdAt: a.createdAt.toISOString() })), page, pageSize, total, unread };
+  }
+  /** Hides an alert for a number of days (0 brings it back). */
+  async snooze(id: string, days: number) {
+    const n = Math.min(30, Math.max(0, Math.trunc(days) || 0));
+    await this.prisma.ccAlert.updateMany({ where: { id }, data: { snoozedUntil: n ? new Date(Date.now() + n * DAY) : null } });
   }
   async markRead(id?: string) {
     await this.prisma.ccAlert.updateMany({ where: { readAt: null, ...(id ? { id } : {}) }, data: { readAt: new Date() } });

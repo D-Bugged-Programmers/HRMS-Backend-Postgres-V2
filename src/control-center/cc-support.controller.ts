@@ -25,6 +25,7 @@ export class CcSupportController {
 
   @Get('alerts') @CcPermission('organizations:read') alerts(@Query() q: Q) { return this.auto.listAlerts(q); }
   @Post('alerts/read-all') @HttpCode(204) @CcPermission('organizations:read') async readAll() { await this.auto.markRead(); }
+  @Post('alerts/:id/snooze') @HttpCode(204) @CcPermission('organizations:read') async snoozeOne(@Param('id') id: string, @Body() b: { days?: number }) { await this.auto.snooze(id, Number(b?.days) || 0); }
   @Post('alerts/:id/read') @HttpCode(204) @CcPermission('organizations:read') async readOne(@Param('id') id: string) { await this.auto.markRead(id); }
   /** Runs the daily billing checks now (the same job that runs at 06:30). Owner only: it can create invoices and switch companies off. */
   @Post('automation/run') @HttpCode(200) @CcPermission('settings:write')

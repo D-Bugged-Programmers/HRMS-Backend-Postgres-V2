@@ -1,4 +1,5 @@
 // Purpose: small helpers shared by the Control Center services (paging, money, slugs).
+import type { Prisma } from '@prisma/client';
 export const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'org';
 /** The panel shows a slug; the HRMS table has none, so it is derived (id suffix keeps equal names distinct). */
 export const orgSlug = (name: string, id: string) => `${slugify(name)}-${id.slice(0, 6)}`;
@@ -60,4 +61,20 @@ export function csvSafe(v: unknown): string {
 export function nextInvoiceNumber(prefix: string, highestExisting: string | null | undefined): string {
   const used = highestExisting && highestExisting.startsWith(prefix) ? Number(highestExisting.slice(prefix.length)) : 0;
   return `${prefix}${String((Number.isFinite(used) ? used : 0) + 1).padStart(4, '0')}`;
+}
+
+  /** Amount and date filters shared by the payments list and its CSV export. Bad or empty values are ignored. */
+export function paymentWhere(q: { status?: string; organizationId?: string; invoiceId?: string; minAmount?: string; maxAmount?: string; from?: string; to?: string }): Prisma.CcPaymentWhereInput {
+  const amount: Prisma.DecimalFilter = {};
+  if (q.minAmount && Number.isFinite(Number(q.minAmount))) amount.gte = Number(q.minAmount);
+  if (q.maxAmount && Number.isFinite(Number(q.maxAmount))) amount.lte = Number(q.maxAmount);
+  const created: Prisma.DateTimeFilter = {};
+  const from = q.from ? new Date(q.from) : null;
+  const to = q.to ? new Date(q.to) : null;
+  if (from && !Number.isNaN(from.getTime())) created.gte = from;
+  if (to && !Number.isNaN(to.getTime())) created.lte = new Date(to.getTime() + (q.to!.length <= 10 ? 86_399_999 : 0)); // a plain date means the whole day
+  return {
+    ...(q.status ? { status: q.status } : {}), ...(q.organizationId ? { organizationId: q.organizationId } : {}), ...(q.invoiceId ? { invoiceId: q.invoiceId } : {}),
+    ...(Object.keys(amount).length ? { amount } : {}), ...(Object.keys(created).length ? { createdAt: created } : {}),
+  };
 }

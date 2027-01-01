@@ -1,4 +1,4 @@
-import { csvSafe, nextInvoiceNumber } from './cc-util';
+import { csvSafe, nextInvoiceNumber, paymentWhere } from './cc-util';
 
 describe('csvSafe', () => {
   it('defuses text that Excel would run as a formula', () => {
@@ -24,5 +24,20 @@ describe('nextInvoiceNumber', () => {
   });
   it('ignores a number from another month', () => {
     expect(nextInvoiceNumber(prefix, 'INV-202611-0009')).toBe('INV-202612-0001');
+  });
+});
+
+describe('paymentWhere', () => {
+  it('returns no filter when nothing useful is given', () => {
+    expect(paymentWhere({})).toEqual({});
+    expect(paymentWhere({ minAmount: 'abc', from: 'not a date' })).toEqual({});
+  });
+  it('filters by amount and status', () => {
+    expect(paymentWhere({ status: 'SUCCEEDED', minAmount: '100', maxAmount: '500' })).toEqual({ status: 'SUCCEEDED', amount: { gte: 100, lte: 500 } });
+  });
+  it('treats a plain end date as the whole day', () => {
+    const w = paymentWhere({ from: '2027-01-01', to: '2027-01-31' }) as { createdAt: { gte: Date; lte: Date } };
+    expect(w.createdAt.gte.toISOString()).toBe('2027-01-01T00:00:00.000Z');
+    expect(w.createdAt.lte.toISOString()).toBe('2027-01-31T23:59:59.999Z');
   });
 });

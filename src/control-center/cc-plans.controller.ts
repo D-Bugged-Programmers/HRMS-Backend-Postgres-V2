@@ -14,14 +14,14 @@ import type { PageQuery } from './cc-util';
 export class CcPlansController {
   constructor(private readonly svc: CcPlansService) {}
 
-  @Get('plans') @CcPermission('plans:read') plans(@Query() q: PageQuery) { return this.svc.listPlans(q); }
+  @Get('plans') @CcPermission('plans:read') plans(@Query() q: PageQuery & { includeArchived?: string }) { return this.svc.listPlans(q); }
   @Get('plans/:id') @CcPermission('plans:read') plan(@Param('id') id: string) { return this.svc.getPlan(id); }
   @Post('plans') @CcPermission('plans:write') createPlan(@Body() b: Record<string, unknown>) { return this.svc.createPlan(b); }
   @Patch('plans/:id') @CcPermission('plans:write') updatePlan(@Param('id') id: string, @Body() b: Record<string, unknown>) { return this.svc.updatePlan(id, b); }
   @Delete('plans/:id') @HttpCode(204) @CcPermission('plans:write') async removePlan(@Param('id') id: string) { await this.svc.removePlan(id); }
 
   @Get('subscriptions') @CcPermission('subscriptions:read')
-  subs(@Query() q: PageQuery & { status?: string; organizationId?: string }) { return this.svc.listSubscriptions(q); }
+  subs(@Query() q: PageQuery & { status?: string; organizationId?: string; renewingInDays?: string }) { return this.svc.listSubscriptions(q); }
   @Get('subscriptions/:id') @CcPermission('subscriptions:read') sub(@Param('id') id: string) { return this.svc.getSubscription(id); }
   @Post('subscriptions') @CcPermission('subscriptions:write')
   createSub(@Body() b: { organizationId: string; planId: string; trialDaysOverride?: number; term?: string; customPerEmployeeRate?: number | null; maxEmployees?: number | null }) { return this.svc.createSubscription(b); }

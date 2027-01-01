@@ -21,14 +21,19 @@ export const planOut = (p: CcPlan) => ({
 export class CcPlansService {
   constructor(@Inject(PRISMA_CLIENT) private readonly prisma: ExtendedPrismaClient) {}
 
-  async listPlans(q: PageQuery) {
+  async listPlans(q: PageQuery & { includeArchived?: string }) {
     const { page, pageSize, skip, take } = paging(q);
-    const where: Prisma.CcPlanWhereInput = q.q ? { OR: [{ name: { contains: likeEscape(q.q), mode: 'insensitive' } }, { code: { contains: likeEscape(q.q), mode: 'insensitive' } }] } : {};
+    // Archived plans stay out of pickers and the catalog unless asked for, but their history is kept.
+    const notArchived: Prisma.CcPlanWhereInput = q.includeArchived === 'true' ? {} : { status: { not: 'ARCHIVED' } };
+    const where: Prisma.CcPlanWhereInput = q.q ? { ...notArchived, OR: [{ name: { contains: likeEscape(q.q), mode: 'insensitive' } }, { code: { contains: likeEscape(q.q), mode: 'insensitive' } }] } : notArchived;
     const [rows, total] = await Promise.all([
       this.prisma.ccPlan.findMany({ where, orderBy: [{ perEmployeeRate: { sort: 'desc', nulls: 'last' } }, { name: 'asc' }], skip, take }),
       this.prisma.ccPlan.count({ where }),
     ]);
-    return { data: rows.map(planOut), page, pageSize, total };
+    // How many companies are on each plan right now (pilot, paying or overdue).
+    const counts = await this.prisma.ccSubscription.groupBy({ by: ['planId'], where: { planId: { in: rows.map((r) => r.id) }, status: { in: ['TRIALING', 'ACTIVE', 'PAST_DUE'] } }, _count: { _all: true } });
+    const byPlan = new Map(counts.map((c) => [c.planId, c._count._all]));
+    return { data: rows.map((r) => ({ ...planOut(r), companyCount: byPlan.get(r.id) ?? 0 })), page, pageSize, total };
   }
 
   async getPlan(id: string) {
@@ -82,9 +87,12 @@ export class CcPlansService {
   }
   private readonly incl = { plan: true, organization: true } as const;
 
-  async listSubscriptions(q: PageQuery & { status?: string; organizationId?: string }) {
+  async listSubscriptions(q: PageQuery & { status?: string; organizationId?: string; renewingInDays?: string }) {
     const { page, pageSize, skip, take } = paging(q);
-    const where: Prisma.CcSubscriptionWhereInput = { ...(q.status ? { status: q.status } : {}), ...(q.organizationId ? { organizationId: q.organizationId } : {}) };
+    // Renewing soon = active, not set to cancel, and the current period ends within the next N days.
+    const days = Number(q.renewingInDays);
+    const renewing: Prisma.CcSubscriptionWhereInput = Number.isFinite(days) && days > 0 ? { status: 'ACTIVE', cancelAtPeriodEnd: false, currentPeriodEnd: { gte: new Date(), lte: new Date(Date.now() + Math.min(days, 365) * 86_400_000) } } : {};
+    const where: Prisma.CcSubscriptionWhereInput = { ...renewing, ...(q.status ? { status: q.status } : {}), ...(q.organizationId ? { organizationId: q.organizationId } : {}) };
     const [rows, total] = await Promise.all([
       this.prisma.ccSubscription.findMany({ where, include: this.incl, orderBy: { createdAt: 'desc' }, skip, take }),
       this.prisma.ccSubscription.count({ where }),

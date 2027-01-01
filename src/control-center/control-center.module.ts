@@ -2,6 +2,7 @@ import { DiscoveryModule } from '@nestjs/core';
 import { AccountManagementModule } from '../account-management/account-management.module';
 import { CcSmokeController } from './cc-smoke.controller';
 import { CcSmokeService } from './cc-smoke.service';
+import { CcSavedFiltersController } from './cc-saved-filters.controller';
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { AuthModule } from '../auth/auth.module';
@@ -32,7 +33,7 @@ import { BiometricSyncModule } from '../biometric-sync/biometric-sync.module';
 // JwtModule is registered without a secret on purpose - the Control Center signs with CC_JWT_SECRET, passed per call.
 @Module({
   imports: [DiscoveryModule, JwtModule.register({}), NotificationsModule, AuthModule, AccountManagementModule, BiometricSyncModule],
-  controllers: [CcSmokeController, CcAuthController, CcCustomersController, CcPlansController, CcBillingController, CcSupportController, CcAnnouncementsFeedController, CcReportsController, CcBiometricController],
+  controllers: [CcSavedFiltersController, CcSmokeController, CcAuthController, CcCustomersController, CcPlansController, CcBillingController, CcSupportController, CcAnnouncementsFeedController, CcReportsController, CcBiometricController],
   providers: [CcSmokeService, CcAuthService, CcAuthGuard, CcCustomersService, CcPlansService, CcBillingService, CcSupportService, CcAutomationService, CcInsightsService, CcReportsService, CcPermissionGuard, { provide: APP_INTERCEPTOR, useClass: CcAuditInterceptor }],
   exports: [CcAuthService, CcAuthGuard],
 })

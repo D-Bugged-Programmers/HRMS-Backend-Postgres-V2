@@ -5011,6 +5011,9 @@ model CcInvoice {
   periodMonths   Int?
   source         String       @default("MANUAL") // MANUAL | GENERATED | AUTO
   lastReminderAt DateTime?
+  // Why and when an unpaid invoice was voided (kept so the books explain themselves later).
+  voidReason     String?
+  voidedAt       DateTime?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   payments       CcPayment[]
@@ -5096,6 +5099,8 @@ model CcTicket {
   // Account Management: what the ticket is about, and uploaded file keys (relativeKey + name) the company attached.
   category       String            @default("GENERAL")
   attachments    Json              @default("[]")
+  // When support first answered the customer (a non-internal comment); drives the first-reply timer.
+  firstResponseAt DateTime?
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
   comments       CcTicketComment[]
@@ -5199,6 +5204,8 @@ model CcAlert {
   organization   Organization? @relation(fields: [organizationId], references: [id])
   dedupeKey      String        @unique
   readAt         DateTime?
+  // Hidden from the list and the unread count until this time.
+  snoozedUntil   DateTime?
   createdAt      DateTime      @default(now())
 
   @@index([createdAt])
@@ -5305,4 +5312,18 @@ model CcExportSchedule {
 
   @@unique([organizationId, category])
   @@map("cc_export_schedules")
+}
+
+/// A named set of list filters a Control Center admin saved for one page (for example "Overdue invoices").
+model CcSavedFilter {
+  id        String   @id @default(uuid())
+  adminId   String
+  page      String // the page path, for example /billing
+  name      String
+  query     String // the URL query string without the leading ?
+  createdAt DateTime @default(now())
+
+  @@unique([adminId, page, name])
+  @@index([adminId, page])
+  @@map("cc_saved_filters")
 }

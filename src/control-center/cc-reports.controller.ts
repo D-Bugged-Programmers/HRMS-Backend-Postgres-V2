@@ -23,6 +23,9 @@ export class CcReportsController {
   @Get('exports/invoices') @CcPermission('billing:read')
   async invoices(@Query('organizationId') id: string | undefined, @Res() res: Response) { this.csv(res, 'invoices', await this.svc.exportInvoices(id)); }
 
+  @Get('exports/payments') @CcPermission('payments:read')
+  async payments(@Query() q: { status?: string; minAmount?: string; maxAmount?: string; from?: string; to?: string }, @Res() res: Response) { this.csv(res, 'payments', await this.svc.exportPayments(q)); }
+
   private csv(res: Response, name: string, body: string) {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${name}.csv"`);

@@ -14,7 +14,7 @@ import { ModuleAccessService } from '../module-access/module-access.service';
 import { PlatformBrandService } from '../platform-brand/platform-brand.service';
 import { EmailService } from '../notifications/email.service';
 import { validateCouponInput, validateInvoiceInput, validatePaymentInput, validateRefundInput, validateFlagOverrideValue, isEmail } from './cc-validation';
-import { addMonths, monthlyCharge, nextInvoiceNumber, num, paging, type PageQuery, likeEscape } from './cc-util';
+import { addMonths, monthlyCharge, nextInvoiceNumber, num, paging, type PageQuery, likeEscape, paymentWhere } from './cc-util';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 type Line = { description: string; quantity: number; unitAmount: number };
@@ -28,7 +28,7 @@ export class CcBillingService {
     return {
       id: i.id, number: i.number, organizationId: i.organizationId, organizationName: i.organization.companyName || i.organization.name,
       status: i.status, subtotal: num(i.subtotal), discount: num(i.discount), tax: num(i.tax), total: num(i.total), currency: i.currency,
-      dueDate: i.dueDate?.toISOString() ?? null, paidAt: i.paidAt?.toISOString() ?? null, lineItems: i.lineItems, couponCode: i.couponCode, createdAt: i.createdAt.toISOString(),
+      dueDate: i.dueDate?.toISOString() ?? null, paidAt: i.paidAt?.toISOString() ?? null, voidReason: i.voidReason ?? null, voidedAt: i.voidedAt?.toISOString() ?? null, lineItems: i.lineItems, couponCode: i.couponCode, createdAt: i.createdAt.toISOString(),
     };
   }
 
@@ -212,7 +212,8 @@ export class CcBillingService {
     return { sent: true, to: address };
   }
 
-  async voidInvoice(id: string) {
+  async voidInvoice(id: string, reason?: string) {
+    const why = typeof reason === 'string' ? reason.trim().slice(0, 300) : '';
     const inv = await this.getInvoice(id);
     if (!['DRAFT', 'OPEN'].includes(inv.status)) throw new ConflictException('Only an unpaid invoice can be voided.');
     // Money already received (and not refunded in full) must be refunded first, or the books would show cash against a void invoice.
@@ -220,7 +221,7 @@ export class CcBillingService {
     if (received > 0) throw new ConflictException('This invoice has payments. Refund them first, then void it.');
     // Only the request that actually voids it gives the coupon redemption back.
     await this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.ccInvoice.updateMany({ where: { id, status: { in: ['DRAFT', 'OPEN'] } }, data: { status: 'VOID' } });
+      const { count } = await tx.ccInvoice.updateMany({ where: { id, status: { in: ['DRAFT', 'OPEN'] } }, data: { status: 'VOID', voidedAt: new Date(), ...(why ? { voidReason: why } : {}) } });
       if (count > 0 && inv.couponCode) await tx.ccCoupon.updateMany({ where: { code: inv.couponCode, redeemedCount: { gt: 0 } }, data: { redeemedCount: { decrement: 1 } } });
     });
     return this.getInvoice(id);
@@ -249,9 +250,9 @@ export class CcBillingService {
     return { id: p.id, invoiceId: p.invoiceId, organizationId: p.organizationId, amount: num(p.amount), currency: p.currency, provider: p.provider, providerRef: p.providerRef, last4: p.last4, status: p.status, refundedAmount: num(p.refundedAmount), createdAt: p.createdAt.toISOString() };
   }
 
-  async listPayments(q: PageQuery & { status?: string; organizationId?: string; invoiceId?: string }) {
+  async listPayments(q: PageQuery & { status?: string; organizationId?: string; invoiceId?: string; minAmount?: string; maxAmount?: string; from?: string; to?: string }) {
     const { page, pageSize, skip, take } = paging(q);
-    const where: Prisma.CcPaymentWhereInput = { ...(q.status ? { status: q.status } : {}), ...(q.organizationId ? { organizationId: q.organizationId } : {}), ...(q.invoiceId ? { invoiceId: q.invoiceId } : {}) };
+    const where = paymentWhere(q);
     const [rows, total] = await Promise.all([this.prisma.ccPayment.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take }), this.prisma.ccPayment.count({ where })]);
     return { data: rows.map((p) => this.payOut(p)), page, pageSize, total };
   }
@@ -316,7 +317,8 @@ export class CcBillingService {
 
   async listCoupons(q: PageQuery & { status?: string }) {
     const { page, pageSize, skip, take } = paging(q);
-    const where: Prisma.CcCouponWhereInput = { ...(q.status && q.status !== 'EXPIRED' ? { status: q.status } : {}), ...(q.q ? { code: { contains: likeEscape(q.q), mode: 'insensitive' } } : {}) };
+    // Archived coupons stay out of the list unless asked for (status=ARCHIVED).
+    const where: Prisma.CcCouponWhereInput = { ...(q.status && q.status !== 'EXPIRED' ? { status: q.status } : { status: { not: 'ARCHIVED' } }), ...(q.q ? { code: { contains: likeEscape(q.q), mode: 'insensitive' } } : {}) };
     const [rows, total] = await Promise.all([this.prisma.ccCoupon.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take }), this.prisma.ccCoupon.count({ where })]);
     return { data: rows.map((c) => this.couponOut(c)), page, pageSize, total };
   }
