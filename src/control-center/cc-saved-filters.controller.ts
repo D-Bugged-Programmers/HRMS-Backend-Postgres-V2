@@ -1,6 +1,7 @@
 // Purpose: /api/v1/saved-filters - named list filters a Control Center admin keeps for a page (for example "Overdue invoices").
 // Important: each admin only ever sees and changes their own. Any signed-in admin may use it, so there is no role check.
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Public } from '../common/decorators/public.decorator';
 import { PRISMA_CLIENT } from '../prisma/prisma.module';
 import type { ExtendedPrismaClient } from '../prisma/prisma.module';
 import { CcAuthGuard, type CcRequest } from './cc-auth.guard';
@@ -8,6 +9,7 @@ import { CcAuthGuard, type CcRequest } from './cc-auth.guard';
 const MAX_PER_PAGE = 20;
 const PAGE_OK = /^\/[a-z0-9\-/]{0,80}$/;
 
+@Public()
 @UseGuards(CcAuthGuard)
 @Controller('api/v1')
 export class CcSavedFiltersController {
